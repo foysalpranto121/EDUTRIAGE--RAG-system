@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens — neutral, Geist-style palette. Light values first, dark overrides below. */
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  --surface: #fafafa;
+  --subtle: #f4f4f5;
+  --hover: #f2f2f2;
+  --muted-foreground: #666666;
+  --faint-foreground: #8f8f8f;
+  --border: #ebebeb;
+  --border-strong: #d6d6d6;
+  --popover: #ffffff;
+  --primary: #171717;
+  --primary-foreground: #ffffff;
+  --ring: #0a72ef;
+
+  --blue: #0062d1;
+  --blue-bg: #eef6ff;
+  --blue-border: #cbe2ff;
+  --green: #127c3c;
+  --green-bg: #ecfdf2;
+  --green-border: #c3ecd0;
+  --amber: #a04f00;
+  --amber-bg: #fff6e5;
+  --amber-border: #fbdfa7;
+  --red: #c8102e;
+  --red-bg: #fff0f0;
+  --red-border: #ffd0d3;
+  --purple: #7a2bd1;
+  --purple-bg: #f8f0ff;
+  --purple-border: #e6d2fb;
+
+  --chart-1: #0a72ef;
+  --chart-2: #7a2bd1;
+  --chart-3: #12a150;
+  --chart-4: #e8890c;
+  --chart-5: #d6337a;
+  --chart-6: #8f8f8f;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+.dark {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --surface: #0f0f0f;
+  --subtle: #1a1a1a;
+  --hover: #1f1f1f;
+  --muted-foreground: #a1a1a1;
+  --faint-foreground: #707070;
+  --border: #262626;
+  --border-strong: #363636;
+  --popover: #111111;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --ring: #3b8eff;
+
+  --blue: #52a8ff;
+  --blue-bg: #0b1a2e;
+  --blue-border: #12345c;
+  --green: #4ade80;
+  --green-bg: #0b2416;
+  --green-border: #14482a;
+  --amber: #f5b544;
+  --amber-bg: #2a1c05;
+  --amber-border: #4d3510;
+  --red: #ff6b70;
+  --red-bg: #2b0e11;
+  --red-border: #55181e;
+  --purple: #c48cff;
+  --purple-bg: #1f1030;
+  --purple-border: #3e1f63;
+
+  --chart-1: #3b8eff;
+  --chart-2: #b07cff;
+  --chart-3: #3ccf74;
+  --chart-4: #f2a33a;
+  --chart-5: #f0609e;
+  --chart-6: #8a8a8a;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-popover: var(--popover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+
+  --color-blue: var(--blue);
+  --color-blue-bg: var(--blue-bg);
+  --color-blue-border: var(--blue-border);
+  --color-green: var(--green);
+  --color-green-bg: var(--green-bg);
+  --color-green-border: var(--green-border);
+  --color-amber: var(--amber);
+  --color-amber-bg: var(--amber-bg);
+  --color-amber-border: var(--amber-border);
+  --color-red: var(--red);
+  --color-red-bg: var(--red-bg);
+  --color-red-border: var(--red-border);
+  --color-purple: var(--purple);
+  --color-purple-bg: var(--purple-bg);
+  --color-purple-border: var(--purple-border);
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "liga" 1, "calt" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--ring) 22%, transparent);
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button, [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, var(--border) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

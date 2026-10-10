@@ -1,0 +1,562 @@
+/**
+ * API types. These mirror the pipeline contract (implementation plan §6) and the
+ * data model (§7.2). When the Django backend exists, replace this file with types
+ * generated from its OpenAPI schema (openapi-typescript).
+ */
+
+/* ---------- common ---------- */
+export type Role = "student" | "teacher" | "researcher" | "annotator" | "admin";
+
+export interface User {
+  id: number;
+  email: string;
+  display_name: string;
+  role: Role;
+  grade_level: number | null;
+  institution: string | null;
+}
+
+export interface TokenPair {
+  access: string;
+  refresh: string;
+}
+
+export interface Paginated<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  field_errors?: Record<string, string[]>;
+}
+
+/* ---------- curriculum ---------- */
+export type TextbookStatus = "uploaded" | "processing" | "ready" | "failed";
+export type TextbookSource = "TQA" | "OpenBookQA" | "SciQ" | "local";
+
+export interface Textbook {
+  id: number;
+  title: string;
+  subject: string;
+  grade_level: number | null;
+  source: TextbookSource;
+  license_note: string;
+  status: TextbookStatus;
+  chapter_count: number;
+  lesson_count: number;
+  chunk_count: number;
+  created_at: string;
+  created_by: string;
+  ingestion_job_id: number | null;
+}
+
+export interface LessonSummary {
+  id: number;
+  title: string;
+  order: number;
+  chunk_count: number;
+}
+
+export interface Chapter {
+  id: number;
+  number: number;
+  title: string;
+  lessons: LessonSummary[];
+}
+
+export interface TextbookStructure {
+  textbook: Textbook;
+  chapters: Chapter[];
+}
+
+export interface Breadcrumb {
+  textbook_id: number;
+  textbook: string;
+  chapter_number: number;
+  chapter: string;
+  lesson_id: number;
+  lesson: string;
+}
+
+export interface Chunk {
+  id: number;
+  lesson_id: number;
+  order: number;
+  text: string;
+  word_count: number;
+  breadcrumb: Breadcrumb;
+}
+
+export interface LessonDetail {
+  id: number;
+  title: string;
+  breadcrumb: Breadcrumb;
+  chunks: Chunk[];
+}
+
+export interface GlossaryTerm {
+  id: number;
+  term: string;
+  definition: string;
+  lesson_title: string | null;
+}
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export interface IngestionJob {
+  id: number;
+  textbook_id: number;
+  status: JobStatus;
+  progress: number;
+  log: string[];
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export type CorpusStatus = "draft" | "building" | "ready" | "failed";
+
+export interface CorpusVersion {
+  id: number;
+  name: string;
+  textbooks: { id: number; title: string }[];
+  held_out_lesson_ids: number[];
+  status: CorpusStatus;
+  build_progress: number;
+  built_at: string | null;
+  created_at: string;
+  embedding_model: string;
+  chunk_size_words: number;
+  chunk_count: number;
+}
+
+/* ---------- pipeline contract ---------- */
+export type Outcome = "answered" | "premise_corrected" | "deferred";
+export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type Stage = "retrieve" | "premise_check" | "draft" | "verify" | "triage" | "action" | "gate" | "output";
+export type ActionName =
+  | "re_retrieve"
+  | "reground"
+  | "decompose"
+  | "repair_claims"
+  | "correct_premise"
+  | "rescope"
+  | "defer";
+export type FailureType =
+  | "retrieval_miss"
+  | "grounding_failure"
+  | "compositional_gap"
+  | "partial_hallucination"
+  | "false_premise"
+  | "scope_drift"
+  | "out_of_syllabus";
+export type DeferralReason = "out_of_syllabus" | "low_reliability" | "budget_exhausted";
+
+export interface Citation {
+  chunk_id: number;
+  support_score: number;
+  label: string;
+}
+
+export interface ExplanationSentence {
+  text: string;
+  citations: Citation[];
+}
+
+export interface NearestLesson {
+  id: number;
+  title: string;
+  chapter_number: number;
+  chapter_title: string;
+}
+
+export interface PipelineResponse {
+  id: number;
+  run_id: string;
+  outcome: Outcome;
+  short_answer: string;
+  explanation: ExplanationSentence[];
+  premise: { statement: string; correction: string; citation: Citation | null } | null;
+  deferral: { reason: DeferralReason; message: string; nearest_lesson: NearestLesson | null } | null;
+  reliability_score: number;
+  gate_threshold: number;
+  released: boolean;
+  failure_type: FailureType | null;
+  feedback: { helpful: boolean | null; flagged: boolean };
+  review: { id: number; status: ReviewStatus; teacher_answer: string | null } | null;
+}
+
+export interface RunCost {
+  llm_calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms: number;
+  peak_vram_mb: number;
+  stage_latency_ms: Partial<Record<Stage, number>>;
+}
+
+export interface PipelineRun {
+  id: string;
+  status: RunStatus;
+  system_key: string;
+  system_name: string;
+  question_text: string;
+  queue_position: number | null;
+  current_stage: Stage | null;
+  current_action: ActionName | null;
+  round: number;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  elapsed_ms: number;
+  model_name: string;
+  corpus_version: string;
+  cost: RunCost | null;
+  response: PipelineResponse | null;
+  error: { code: string; message: string } | null;
+}
+
+export interface TriageDecision {
+  kind: "triage";
+  chosen: "accept" | ActionName;
+  failure_type: FailureType | null;
+  probabilities: Record<string, number>;
+}
+
+export interface GateDecision {
+  kind: "gate";
+  r: number;
+  lambda_hat: number;
+  alpha: number;
+  released: boolean;
+}
+
+export interface TraceStep {
+  order: number;
+  stage: Stage;
+  action: ActionName | null;
+  round: number;
+  started_at: string;
+  duration_ms: number;
+  summary: string;
+  signals: Record<string, number | string | boolean>;
+  decision: TriageDecision | GateDecision | null;
+  payload: Record<string, unknown> | null;
+}
+
+export interface Trace {
+  run_id: string;
+  steps: TraceStep[];
+}
+
+/* ---------- tutor ---------- */
+export interface Question {
+  id: number;
+  text: string;
+  created_at: string;
+  run: PipelineRun;
+}
+
+export interface Conversation {
+  id: number;
+  textbook: { id: number; title: string };
+  scope_max_chapter: { number: number; title: string };
+  created_at: string;
+  updated_at: string;
+  question_count: number;
+  last_question: string | null;
+  last_outcome: Outcome | null;
+}
+
+export interface ConversationDetail extends Conversation {
+  questions: Question[];
+}
+
+export interface HistoryItem {
+  question_id: number;
+  conversation_id: number;
+  text: string;
+  textbook_title: string;
+  status: RunStatus;
+  outcome: Outcome | null;
+  latency_ms: number | null;
+  created_at: string;
+}
+
+/* ---------- teacher ---------- */
+export type ReviewStatus = "open" | "answered" | "dismissed";
+
+export interface TeacherReview {
+  id: number;
+  status: ReviewStatus;
+  reason: "deferred" | "flagged";
+  question_text: string;
+  student_name: string;
+  student_grade: number | null;
+  textbook_title: string;
+  student_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  response: PipelineResponse;
+  teacher_answer: string | null;
+}
+
+export interface InsightItem {
+  label: string;
+  count: number;
+  detail?: string;
+}
+
+export interface Insights {
+  totals: { questions: number; answered: number; premise_corrected: number; deferred: number };
+  misconceptions: InsightItem[];
+  deferred_topics: InsightItem[];
+  outcomes_by_day: { date: string; answered: number; premise_corrected: number; deferred: number }[];
+}
+
+/* ---------- research ---------- */
+export type SystemKind = "ours" | "baseline" | "ablation" | "mock";
+
+export interface SystemConfig {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  kind: SystemKind;
+  params: Record<string, string | number | boolean>;
+  is_active: boolean;
+  est_seconds_per_question: number;
+}
+
+export type Slice = "S1" | "S2" | "S3" | "S4" | "S5";
+export type Split = "train" | "calibration" | "dev" | "test";
+
+export interface Dataset {
+  id: number;
+  name: string;
+  slice: Slice;
+  source: string;
+  split: Split;
+  corpus_version: string;
+  item_count: number;
+  license_note: string;
+  description: string;
+  created_at: string;
+}
+
+export interface DatasetItem {
+  id: number;
+  external_id: string;
+  question: string;
+  options: string[];
+  gold_answer: string;
+  gold_option: number | null;
+  lesson_title: string | null;
+  scope_max_chapter: number | null;
+  is_answerable: boolean;
+  has_false_premise: boolean;
+  false_premise_statement: string | null;
+}
+
+export type ExperimentStatus = "draft" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface MetricValue {
+  value: number;
+  ci_low?: number;
+  ci_high?: number;
+}
+
+export interface Metrics {
+  accuracy: MetricValue;
+  harmful_rate: MetricValue;
+  coverage: MetricValue;
+  aurc: MetricValue;
+  premise_detection: MetricValue;
+  abstention_recall: MetricValue;
+  over_abstention: MetricValue;
+  osr: MetricValue;
+  mean_latency_ms: MetricValue;
+  mean_llm_calls: MetricValue;
+}
+
+export interface Experiment {
+  id: string;
+  name: string;
+  system: { key: string; name: string; kind: SystemKind };
+  datasets: { id: number; name: string; slice: Slice }[];
+  corpus_version: string;
+  generator_model: string;
+  seed: number;
+  status: ExperimentStatus;
+  items_done: number;
+  items_total: number;
+  eta_seconds: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  created_by: string;
+  notes: string;
+  metrics: Metrics | null;
+}
+
+export interface ItemResult {
+  id: number;
+  item_id: number;
+  question: string;
+  slice: Slice;
+  outcome: Outcome;
+  predicted_answer: string;
+  gold_answer: string;
+  is_correct: boolean;
+  is_harmful: boolean;
+  abstained: boolean;
+  premise_detected: boolean | null;
+  osr: number;
+  latency_ms: number;
+  llm_calls: number;
+  run_id: string;
+  judge_source: "rule" | "nli" | "llm";
+}
+
+export interface SliceBreakdown {
+  slice: Slice;
+  n: number;
+  accuracy: number;
+  harmful_rate: number;
+  abstention_rate: number;
+}
+
+export interface CompareData {
+  experiments: Experiment[];
+  risk_coverage: Array<{ coverage: number } & Record<string, number>>;
+  failure_types: Array<{ failure_type: FailureType } & Record<string, number>>;
+  per_slice: Array<{ slice: Slice } & Record<string, number>>;
+}
+
+export interface GateCalibration {
+  id: number;
+  system_key: string;
+  alpha: number;
+  lambda_hat: number;
+  n: number;
+  computed_at: string;
+  is_active: boolean;
+}
+
+/* ---------- annotation ---------- */
+export type AnnotationTaskType =
+  | "premise_validation"
+  | "oos_verification"
+  | "claim_support"
+  | "response_rating"
+  | "judge_validation";
+
+export interface LabelOption {
+  value: string;
+  label: string;
+  shortcut: string;
+  description?: string;
+  tone?: "green" | "red" | "amber" | "gray" | "blue";
+}
+
+export interface RatingScale {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  low_label: string;
+  high_label: string;
+}
+
+export interface LabelSchema {
+  kind: "choice" | "ratings";
+  options?: LabelOption[];
+  scales?: RatingScale[];
+  allow_comment: boolean;
+}
+
+export interface AnnotationTask {
+  id: number;
+  type: AnnotationTaskType;
+  title: string;
+  description: string;
+  guidelines: string;
+  label_schema: LabelSchema;
+  blind: boolean;
+  status: "draft" | "active" | "completed";
+  item_count: number;
+  my_done: number;
+  my_target: number;
+  created_at: string;
+  created_by: string;
+  annotators: { name: string; done: number; target: number }[];
+}
+
+export interface AnnotationPayload {
+  question: string;
+  statement?: string;
+  response?: {
+    system_label: string | null;
+    short_answer: string;
+    explanation: string[];
+    outcome?: Outcome;
+  };
+  evidence?: { text: string; source: string }[];
+  claim?: string;
+  gold_answer?: string;
+  note?: string;
+}
+
+export interface AnnotationItem {
+  id: number;
+  task_id: number;
+  position: number;
+  payload: AnnotationPayload;
+}
+
+export interface NextItem {
+  item: AnnotationItem | null;
+  done: number;
+  total: number;
+}
+
+export interface AnnotationInput {
+  labels: Record<string, string | number>;
+  comment?: string;
+  time_spent_ms: number;
+  skipped?: boolean;
+}
+
+export interface Agreement {
+  metric: "cohen_kappa" | "krippendorff_alpha";
+  value: number;
+  interpretation: string;
+  overlap_items: number;
+  label_distribution: { label: string; count: number }[];
+}
+
+/* ---------- system ---------- */
+export interface QueueJob {
+  id: string;
+  kind: "question" | "experiment_batch" | "index_build" | "ingestion" | "metrics";
+  label: string;
+  enqueued_at: string;
+  priority: "high" | "normal";
+}
+
+export interface SystemHealth {
+  mock: boolean;
+  database: { status: "ok" | "down"; engine: string; latency_ms: number; size_mb: number };
+  worker: { status: "online" | "offline"; last_heartbeat: string | null; concurrency: number };
+  llm_server: {
+    status: "online" | "offline" | "not_started";
+    model: string | null;
+    base_url: string;
+    tokens_per_second: number | null;
+  };
+  gpu: { name: string; vram_total_mb: number; vram_used_mb: number } | null;
+  queue: { running: QueueJob | null; waiting: QueueJob[] };
+}
