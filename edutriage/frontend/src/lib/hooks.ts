@@ -23,6 +23,8 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>, enab
       const handler = ref.current[key];
       if (!handler) return;
       if (typing && key !== "Escape") return;
+      // Enter on a focused button or link already activates it; don't fire twice.
+      if (key === "Enter" && el && (el.tagName === "BUTTON" || el.tagName === "A")) return;
       handler(e);
     };
     window.addEventListener("keydown", onKey);

@@ -9,7 +9,6 @@ import { PageContainer } from "@/app/layout";
 import { AnswerCard } from "@/components/domain/answer-card";
 import { PipelineProgress } from "@/components/domain/pipeline-progress";
 import { ScopeSelector, type Scope } from "@/components/domain/scope-selector";
-import { SystemKindBadge } from "@/components/domain/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label, Textarea } from "@/components/ui/input";
@@ -135,14 +134,6 @@ export default function PlaygroundPage() {
           <Callout tone="gray" className="mt-4" title="Reading the comparison">
             Look for baselines that accept a false premise, answer beyond the learner's level, or answer out-of-syllabus questions
             without a flag. Open a trace to see which step caught the problem.
-            {systems && (
-              <span className="mt-2 flex flex-wrap gap-1">
-                {runs.map((r) => {
-                  const s = systems.find((x) => x.key === r.system_key);
-                  return s ? <SystemKindBadge key={r.id} kind={s.kind} /> : null;
-                })}
-              </span>
-            )}
           </Callout>
         </>
       )}
