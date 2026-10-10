@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/menu";
 import { Avatar, StatusDot } from "@/components/ui/misc";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn, isMockMode } from "@/lib/utils";
 import { hasRole, ROLE_LABEL, useAuth, useUser } from "./auth";
 import { navFor } from "./navigation";
@@ -218,6 +219,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
           </Tooltip>
         )}
         <HealthIndicator />
+        <ThemeToggle />
       </div>
     </header>
   );
