@@ -30,7 +30,7 @@ import {
   type DbUser,
 } from "../db";
 import { suggestionsFor } from "../data/scenarios";
-import { materializeRun, materializeTrace, planRun, runState, type PlannedRun } from "../pipeline";
+import { materializeRun, materializeTrace, runState, type PlannedRun } from "../pipeline";
 import { seedActivity } from "../activity";
 import { createRun, resolveRun } from "../runs";
 import { apiError, guard, issueTokens, json, latency, paginate, param, u } from "../http";

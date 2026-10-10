@@ -493,7 +493,7 @@ function planScenario(
   o: { premiseOn: boolean; scopeOn: boolean; lambda: number },
 ): ResponseDraft {
   const rand = p.rand;
-  const { textbookId, scope } = input;
+  const { textbookId } = input;
   const explanation = scenarioExplanation(s, textbookId, rand);
 
   if (s.kind === "premise" && !o.premiseOn) {

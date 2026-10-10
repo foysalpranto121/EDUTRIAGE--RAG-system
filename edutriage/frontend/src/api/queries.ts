@@ -172,11 +172,12 @@ export function useAskQuestion(conversationId: number) {
   });
 }
 
-export const useRun = (id: string | null | undefined, enabled = true) =>
+export const useRun = (id: string | null | undefined, enabled = true, initialData?: PipelineRun) =>
   useQuery({
     queryKey: qk.run(id ?? ""),
     queryFn: () => api.get<PipelineRun>(`runs/${id}/`),
     enabled: !!id && enabled,
+    initialData,
     refetchInterval: (q) => (q.state.data && FINAL_RUN.has(q.state.data.status) ? false : 900),
   });
 
