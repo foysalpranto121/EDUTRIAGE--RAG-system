@@ -148,6 +148,24 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
 
+/** Download a file (e.g. CSV export) from an authenticated endpoint. */
+export async function downloadFile(path: string, filename: string, retried = false): Promise<void> {
+  const res = await fetch(buildUrl(path), {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  if (res.status === 401 && !retried && (await refreshAccessToken())) return downloadFile(path, filename, true);
+  if (!res.ok) throw new ApiError(res.status, { message: "Download failed." });
+  const blob = await res.blob();
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;

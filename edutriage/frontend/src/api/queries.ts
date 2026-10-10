@@ -84,6 +84,14 @@ export const useTextbookStructure = (id: number | undefined) =>
     enabled: !!id,
   });
 
+export const useSuggestedQuestions = (textbookId: number | undefined) =>
+  useQuery({
+    queryKey: ["textbooks", textbookId ?? 0, "suggestions"],
+    queryFn: () => api.get<{ question: string; tag: string }[]>(`textbooks/${textbookId}/suggested-questions/`),
+    enabled: !!textbookId,
+    staleTime: Infinity,
+  });
+
 export const useGlossary = (id: number) =>
   useQuery({ queryKey: qk.glossary(id), queryFn: () => api.get<GlossaryTerm[]>(`textbooks/${id}/glossary/`) });
 
