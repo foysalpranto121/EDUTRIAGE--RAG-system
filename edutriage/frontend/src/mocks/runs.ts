@@ -3,7 +3,7 @@
  * ("run-<experiment>-<n>"); those runs are planned on first access so the
  * inspector can open any result.
  */
-import { getDb, nextId, save } from "./db";
+import { getDb, nextId, retrieve, save } from "./db";
 import { planRun, type PlannedRun } from "./pipeline";
 import { findExperimentByPrefix, generateResults } from "./experiments";
 
@@ -56,9 +56,13 @@ export function resolveRun(id: string): PlannedRun | undefined {
   return run;
 }
 
+/** Picks the textbook whose passages best match the question (falls back to Life Science). */
 function guessTextbook(question: string): number {
-  const q = question.toLowerCase();
-  if (/(moon|season|cloud|rock|water cycle|wind|earthquake|volcano|eclipse|sun)/.test(q)) return 2;
-  if (/(fall|gravity|ice|circuit|energy|density|matter|force|metal|friction|reactor|boil)/.test(q)) return 3;
-  return 1;
+  const db = getDb();
+  let best = { id: 1, score: 0 };
+  for (const tb of db.textbooks.filter((t) => t.source === "TQA")) {
+    const score = retrieve(tb.id, question, null, 1)[0]?.score ?? 0;
+    if (score > best.score) best = { id: tb.id, score };
+  }
+  return best.id;
 }

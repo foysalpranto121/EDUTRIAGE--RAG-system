@@ -24,6 +24,7 @@ import {
   lessonByTitle,
   retrieve,
   textbookById,
+  tokenize,
   type ScoredChunk,
 } from "./db";
 import { findScenario, type EvidenceRef, type Scenario } from "./data/scenarios";
@@ -160,7 +161,7 @@ function retrieveStep(p: Plan, results: ScoredChunk[], query: string, scope: str
     summary:
       note ??
       (results.length
-        ? `Retrieved ${results.length} passages from ${lessons} lesson${lessons === 1 ? "" : "s"} (top score ${topNorm.toFixed(2)})`
+        ? `Retrieved ${results.length} passage${results.length === 1 ? "" : "s"} from ${lessons} lesson${lessons === 1 ? "" : "s"} (top score ${topNorm.toFixed(2)})`
         : "No passage in your textbook matched the question"),
     signals: {
       top1_score: r2(topNorm),
@@ -339,15 +340,14 @@ function splitSentences(text: string): string[] {
 }
 
 function extractive(results: ScoredChunk[], question: string, rand: () => number) {
-  const q = new Set(question.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 3));
+  const q = new Set(tokenize(question));
   const candidates: { text: string; chunkId: number; score: number }[] = [];
-  for (const r of results.slice(0, 3)) {
+  results.slice(0, 3).forEach((r, rank) => {
     for (const s of splitSentences(r.chunk.text)) {
-      const words = s.toLowerCase().split(/\W+/);
-      const score = words.filter((w) => q.has(w)).length + r.score * 0.3;
-      candidates.push({ text: s, chunkId: r.chunk.id, score });
+      const overlap = tokenize(s).filter((w) => q.has(w)).length;
+      candidates.push({ text: s, chunkId: r.chunk.id, score: overlap + r.score * 0.4 - rank * 0.3 });
     }
-  }
+  });
   candidates.sort((a, b) => b.score - a.score);
   const short = candidates[0];
   const rest = candidates.slice(1, 3);

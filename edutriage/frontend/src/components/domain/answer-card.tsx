@@ -358,7 +358,13 @@ function AnswerBody({
       <div className={cn("grid gap-4", compact ? "p-4" : "p-5")}>
         <div className="flex flex-wrap items-center gap-2">
           {header}
-          <OutcomeBadge outcome={response.outcome} long size="md" />
+          {response.outcome === "answered" && response.gate_threshold === 0 ? (
+            <Badge tone="gray" size="md" title="This system has no verification step">
+              Answered · not verified
+            </Badge>
+          ) : (
+            <OutcomeBadge outcome={response.outcome} long size="md" />
+          )}
           {response.failure_type && response.outcome === "answered" && showTrace && (
             <Badge tone="gray" size="md">
               Fixed: {FAILURE_LABEL[response.failure_type].toLowerCase()}
@@ -409,12 +415,12 @@ function AnswerBody({
                   <Check />
                   {response.review.status === "answered" ? "Your teacher answered" : "Sent to your teacher"}
                 </Badge>
-              ) : (
+              ) : feedback ? (
                 <Button size="sm" onClick={onSend}>
                   <Send />
                   Send to my teacher
                 </Button>
-              )}
+              ) : null}
             </div>
             {response.review?.teacher_answer && (
               <div className="ml-12 rounded-md border border-border bg-surface p-3.5">

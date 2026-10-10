@@ -385,9 +385,10 @@ export function useCreateTask() {
 }
 
 /* ---------------- system ---------------- */
-export const useHealth = (poll = true) =>
+export const useHealth = (enabled = true) =>
   useQuery({
     queryKey: qk.health,
     queryFn: () => api.get<SystemHealth>("system/health/"),
-    refetchInterval: poll ? 5000 : false,
+    enabled,
+    refetchInterval: enabled ? 5000 : false,
   });

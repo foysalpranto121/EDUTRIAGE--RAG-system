@@ -95,7 +95,7 @@ export function SheetContent({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { side?: "right" | "left" }) {
   return (
     <DialogPrimitive.Portal>
-      <Overlay className="backdrop-blur-0 bg-black/25" />
+      <Overlay className="bg-black/25 backdrop-blur-none" />
       <DialogPrimitive.Content
         className={cn(
           "fixed inset-y-0 z-50 flex w-full flex-col border-border bg-popover shadow-lg outline-none",

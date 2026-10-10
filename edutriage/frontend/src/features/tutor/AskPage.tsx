@@ -81,7 +81,10 @@ export default function AskPage() {
               <button
                 key={s.question}
                 type="button"
-                onClick={() => setDraft(s.question)}
+                onClick={() => {
+                  setDraft(s.question);
+                  requestAnimationFrame(() => document.getElementById("composer")?.focus());
+                }}
                 className="group flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3.5 py-3 text-left text-[13px] shadow-sm transition-colors hover:border-border-strong hover:bg-surface"
               >
                 <span className="font-medium leading-snug">{s.question}</span>

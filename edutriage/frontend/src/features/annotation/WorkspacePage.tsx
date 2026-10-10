@@ -199,7 +199,7 @@ export default function WorkspacePage() {
           />
         ) : (
           <div key={item.id} className="grid animate-fade-in gap-6 lg:grid-cols-[1fr_360px]">
-            <div className="rounded-lg border border-border bg-background p-6 shadow-sm">
+            <div className="self-start rounded-lg border border-border bg-background p-6 shadow-sm">
               <p className="mb-4 font-mono text-xs text-faint">Item {item.position}</p>
               <ItemView item={item} task={task} />
             </div>

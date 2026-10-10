@@ -46,7 +46,7 @@ export default function NewExperimentPage() {
 
   React.useEffect(() => {
     if (corpora?.length && !watch("corpus_version_id")) {
-      const ready = corpora.find((c) => c.status === "ready");
+      const ready = corpora.find((c) => c.status === "ready" && c.name.startsWith("TQA full")) ?? corpora.find((c) => c.status === "ready");
       if (ready) setValue("corpus_version_id", String(ready.id));
     }
   }, [corpora, setValue, watch]);
