@@ -2,7 +2,7 @@
 
 **Project:** An Adaptive Self-Correcting Agentic RAG Framework for Reliable Educational Question Answering
 **Document:** Implementation plan for the web application (React frontend + Django REST Framework backend)
-**Version:** v1.1 · 10 October 2026 (database changed to PostgreSQL)
+**Version:** v1.2 · 10 October 2026 (PostgreSQL; frontend UI stack changed to Tailwind + Radix for a Vercel-style look; frontend built in `edutriage/frontend`)
 **Companion document:** `EduTriage_Research_Proposal.docx` (research design, experiments, benchmark)
 
 ---
@@ -12,7 +12,7 @@
 | Item | Decision |
 |---|---|
 | What we build first | The web application: a student tutor, curriculum management, research tooling (pipeline inspector, experiment runner) and annotation tools |
-| Frontend | React + TypeScript (Vite), React Router, TanStack Query, MUI, Recharts |
+| Frontend | React + TypeScript (Vite), React Router, TanStack Query, Tailwind CSS + Radix UI (shadcn-style components), Geist font, Recharts |
 | Backend | Django 5.2 LTS + Django REST Framework, SimpleJWT, drf-spectacular, Huey job queue |
 | Database | PostgreSQL 17 or 18 from day 1 (development and demo), installed natively on Windows |
 | AI pipeline | A **mock pipeline** first, swapped for the real EduTriage pipeline later through a fixed interface (the "pipeline contract") |
@@ -126,7 +126,7 @@ The web app has two jobs:
 | Frontend build | Vite + React + TypeScript | Fast dev server; TypeScript catches API contract mistakes |
 | Routing | React Router (data router) | Standard, supports per-role route guards |
 | Server state | TanStack Query | Caching, polling (`refetchInterval`) and retries built in, which suits polling run status |
-| UI library | MUI (Material UI) + MUI X DataGrid (free tier) | Ready-made tables, dialogs, forms and steppers; fastest for dashboard-heavy screens |
+| UI library | Tailwind CSS v4 + Radix UI primitives, with our own shadcn-style components; Geist and Geist Mono fonts; lucide icons; sonner toasts | Vercel-style professional look; accessible primitives (dialogs, menus, selects, tabs); full control over the design tokens, light and dark themes |
 | Forms | React Hook Form + Zod | Validation with little re-rendering |
 | Charts | Recharts | Risk–coverage curves, bar charts, metric trends |
 | API types | `openapi-typescript`, generated from the backend's OpenAPI schema | Frontend types always match the backend |
@@ -365,6 +365,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 | GET | `lessons/{id}/` | Lesson with its chunks | All logged in |
 | GET | `chunks/{id}/` | One chunk with breadcrumb (opened from a citation) | All logged in |
 | GET | `textbooks/{id}/glossary/` | Glossary terms | All logged in |
+| GET | `textbooks/{id}/suggested-questions/` | Example questions shown on the Ask page (with a tag: direct, misconception, out-of-syllabus …) | All logged in |
 | GET | `ingestion-jobs/{id}/` | Ingestion progress | Teacher, researcher |
 | GET, POST | `corpus-versions/` | List or create corpus versions (with held-out lessons) | Researcher |
 | POST | `corpus-versions/{id}/build-index/` | Build BM25 and dense indexes in the background | Researcher |
@@ -381,6 +382,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 | POST | `runs/{id}/cancel/` | Cancel a queued or running job | Owner, researcher |
 | POST | `responses/{id}/feedback/` | Helpful / not helpful / flag | Owner |
 | POST | `responses/{id}/send-to-teacher/` | Create a teacher review from a deferral or flag | Owner |
+| GET | `history/` | The current user's questions across conversations (filter by outcome, search) | Logged in |
 
 #### Teacher
 
@@ -388,8 +390,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 |---|---|---|---|
 | GET | `reviews/` | Review queue (filter by status) | Teacher |
 | PATCH | `reviews/{id}/` | Answer or dismiss | Teacher |
-| GET | `insights/misconceptions/` | Most frequent corrected premises (*Could*) | Teacher |
-| GET | `insights/deferred-topics/` | Most frequent out-of-syllabus topics (*Could*) | Teacher |
+| GET | `insights/` | Totals, outcomes per day, most frequent corrected premises and out-of-syllabus topics (*Could*) | Teacher |
 
 #### Research
 
@@ -406,6 +407,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 | POST | `experiments/{id}/start/` · `cancel/` · `resume/` | Control the run | Researcher |
 | GET | `experiments/{id}/results/` | Per-item results (filter by slice, outcome, correct, harmful) | Researcher |
 | GET | `experiments/{id}/metrics/` | Latest metric snapshot | Researcher |
+| GET | `experiments/{id}/breakdown/` | Per-slice accuracy, harmful rate and deferral rate | Researcher |
 | POST | `experiments/{id}/metrics/recompute/` | Recompute metrics, including bootstrap CIs, in the background | Researcher |
 | GET | `experiments/compare/?ids=…` | Side-by-side metrics, risk–coverage data, failure-type counts | Researcher |
 | GET | `experiments/{id}/export/` | CSV export of results | Researcher |
@@ -587,7 +589,7 @@ After login, redirect to the role's home page. Route guards block pages the role
 
 ### 8.4 Shared components
 
-Status badge (run, experiment and ingestion states), outcome badge, citation chip, evidence drawer, progress stepper, trace timeline, signals table, metric card, data table wrapper (on MUI DataGrid), risk–coverage chart, empty state, error panel, confirm dialog, scope selector, file upload with progress.
+Status badge (run, experiment and ingestion states), outcome badge, citation chip, evidence drawer, progress stepper, trace timeline, signals table, metric card, table and pagination components, risk–coverage chart, empty state, error panel, confirm dialog, scope selector, file upload with progress.
 
 ### 8.5 Data fetching and state
 
@@ -651,7 +653,7 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** a navigable app shell with working login.
 
-- [ ] Vite + React + TypeScript project; MUI theme; app layout with a role-based sidebar
+- [ ] Vite + React + TypeScript project; Tailwind design tokens (light and dark); app layout with a role-based sidebar
 - [ ] React Router with route guards and role home pages
 - [ ] HTTP client with token refresh; TanStack Query provider
 - [ ] Generated API types from the backend schema (MSW mocks until endpoints exist)
