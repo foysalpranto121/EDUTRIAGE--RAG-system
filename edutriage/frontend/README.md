@@ -2,11 +2,11 @@
 
 React + TypeScript web app for EduTriage: the student tutor, teacher review queue, curriculum management, research workbench (experiments, pipeline inspector, compare, playground) and annotation tools.
 
-It runs today against an **in-browser mock API** (MSW), so every screen works before the Django backend exists. Switching to the real backend is one environment variable.
+The dev server talks to the **Django backend** (`../backend`). An **in-browser mock API** (MSW) is still available. It covers every screen, including those whose backend endpoints don't exist yet, and the Vercel demo uses it. Switching between the two is one environment variable.
 
 ## Quick start
 
-Requirements: Node 20 or newer (tested with Node 24).
+Requirements: Node 20 or newer (tested with Node 24). Start the backend first (see `../backend/README.md`, including `seed_demo`), then:
 
 ```bash
 cd edutriage/frontend
@@ -14,7 +14,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and pick a demo account on the login page (password `demo1234` for all):
+Open http://localhost:5173 and log in with a demo account (password `demo1234` for all). With the mock API, the login page also shows one-click buttons for these accounts.
 
 | Account | Role | Lands on |
 |---|---|---|
@@ -24,7 +24,7 @@ Open http://localhost:5173 and pick a demo account on the login page (password `
 | annotator@edutriage.dev | Annotator | My tasks |
 | admin@edutriage.dev | Admin | System health (sees everything) |
 
-Things to try as a student: open a "Try asking" suggestion. They cover a direct answer, a repaired answer, a misconception ("Why do heavier objects fall faster?"), an answer beyond the student's level, and an out-of-syllabus question. Click a citation number to see the textbook passage. A question containing the word "fail" simulates an LLM-server failure.
+Things to try as a student (mock API only until the backend's tutor endpoints exist, Phase 3): open a "Try asking" suggestion. They cover a direct answer, a repaired answer, a misconception ("Why do heavier objects fall faster?"), an answer beyond the student's level, and an out-of-syllabus question. Click a citation number to see the textbook passage. A question containing the word "fail" simulates an LLM-server failure.
 
 ## Scripts
 
@@ -39,7 +39,7 @@ Things to try as a student: open a "Try asking" suggestion. They cover a direct 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VITE_USE_MOCKS` | `true` (in `.env.development`) | `true` = in-browser mock API; `false` = real backend |
+| `VITE_USE_MOCKS` | `false` in `.env.development` (dev server); `true` in `.env.production` (Vercel demo) | `true` = in-browser mock API; `false` = real backend |
 | `VITE_API_URL` | `/api/v1` | Base path of the REST API |
 
 With `VITE_USE_MOCKS=false`, the dev server proxies `/api` to `http://localhost:8000` (see `vite.config.ts`), so Django needs no CORS setup during development.

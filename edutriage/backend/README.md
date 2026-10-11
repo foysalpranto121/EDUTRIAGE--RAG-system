@@ -56,13 +56,9 @@ It also loads the five demo textbooks, their suggested questions and four draft 
 
 ## Using it from the frontend
 
-The Vite dev server proxies `/api` to `http://localhost:8000`. Create `edutriage/frontend/.env.development.local` (git-ignored) with:
+`npm run dev` uses this backend by default (`VITE_USE_MOCKS=false` in `frontend/.env.development`). The Vite dev server proxies `/api` to `http://localhost:8000`, so start Django first.
 
-```
-VITE_USE_MOCKS=false
-```
-
-Then restart `npm run dev`. Only the endpoints below exist so far, so login, textbooks and system health work against Django. Pages for later phases (Ask, experiments, annotation and so on) still need the mock API.
+Only the endpoints below exist so far. Login, registration, textbooks, corpus versions and system health work against Django. Pages for later phases (asking questions, history, reviews, experiments, annotation) show empty states until their endpoints exist.
 
 ## Endpoints (all under `/api/v1/`)
 

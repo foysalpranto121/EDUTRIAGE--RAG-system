@@ -15,9 +15,10 @@ def test_health_reports_postgres(client_for):
 
     assert res.status_code == 200
     body = res.json()
-    assert body["mock"] is True
+    assert body["mock"] is False  # real measurements, so the frontend hides its "simulated" banner
     assert body["database"]["status"] == "ok"
     assert body["database"]["engine"].startswith("PostgreSQL ")
+    assert body["database"]["size_mb"] > 0
     assert body["worker"]["status"] == "offline"
     assert body["llm_server"]["status"] == "not_started"
     assert body["queue"] == {"running": None, "waiting": []}
