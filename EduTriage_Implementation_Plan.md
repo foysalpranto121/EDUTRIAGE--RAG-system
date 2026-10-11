@@ -634,18 +634,18 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** authenticated API with roles, curriculum models and API docs.
 
-- [ ] Django project with split settings (base, dev, prod) and django-environ
-- [ ] Connect Django to PostgreSQL through psycopg 3; enable `django.contrib.postgres`; persistent connections for the API
-- [ ] Custom user model with roles **before the first migration**
-- [ ] SimpleJWT login, refresh and current-user endpoints; registration for students
-- [ ] CORS for the Vite dev server; DRF defaults (pagination, filtering, error format, throttling)
-- [ ] drf-spectacular schema and Swagger UI
-- [ ] Curriculum models and Django admin screens
-- [ ] Role-based permission classes
-- [ ] `seed_demo` command
-- [ ] System health endpoint (database only for now)
-- [ ] Nightly `pg_dump` backup script, and one tested restore with `pg_restore`
-- [ ] Tests for auth, permissions and curriculum endpoints, running against PostgreSQL
+- [x] Django project with split settings (base, dev, prod) and django-environ
+- [x] Connect Django to PostgreSQL through psycopg 3; enable `django.contrib.postgres`; persistent connections for the API
+- [x] Custom user model with roles **before the first migration**
+- [x] SimpleJWT login, refresh and current-user endpoints; registration for students
+- [x] CORS for the Vite dev server; DRF defaults (pagination, filtering, error format, throttling)
+- [x] drf-spectacular schema and Swagger UI
+- [x] Curriculum models and Django admin screens
+- [x] Role-based permission classes
+- [x] `seed_demo` command
+- [x] System health endpoint (database only for now)
+- [x] Nightly `pg_dump` backup script, and one tested restore with `pg_restore`
+- [x] Tests for auth, permissions and curriculum endpoints, running against PostgreSQL
 
 **Done when:** Swagger UI lists the auth and curriculum endpoints, the demo users can log in, the tests pass on PostgreSQL, and a backup has been restored successfully once.
 
