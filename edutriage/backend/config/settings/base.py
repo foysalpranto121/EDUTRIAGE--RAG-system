@@ -157,6 +157,9 @@ SPECTACULAR_SETTINGS = {
 PIPELINE_MODE = env("PIPELINE_MODE", default="mock")
 LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://localhost:8080")
 
+# Where the React app runs; the API server's root page links to it.
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

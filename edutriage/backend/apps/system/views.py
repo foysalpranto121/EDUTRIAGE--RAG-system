@@ -3,6 +3,7 @@ import time
 from django.conf import settings
 from django.core.cache import cache
 from django.db import DatabaseError, connection
+from django.shortcuts import render
 from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +14,13 @@ from apps.common.permissions import role_required
 from .serializers import SystemHealthSerializer
 
 DB_SIZE_CACHE_SECONDS = 60
+
+
+def home(request):
+    """Root page of the API server: points people to the web app, the API docs and the admin."""
+    return render(
+        request, "system/home.html", {"frontend_url": settings.FRONTEND_URL, "show_dev_hint": settings.DEBUG}
+    )
 
 
 def _database_size_mb() -> float:

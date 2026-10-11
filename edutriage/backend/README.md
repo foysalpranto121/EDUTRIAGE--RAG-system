@@ -26,9 +26,15 @@ copy .env.example .env      # then set DJANGO_SECRET_KEY and DB_PASSWORD
 .venv\Scripts\python manage.py runserver
 ```
 
-- API: http://localhost:8000/api/v1/
-- Swagger UI: http://localhost:8000/api/v1/docs/ (raw schema at `/api/v1/schema/`)
-- Django admin: http://localhost:8000/admin/ (user management happens here)
+- API: <http://localhost:8000/api/v1/>
+- Swagger UI: <http://localhost:8000/api/v1/docs/> (raw schema at `/api/v1/schema/`)
+- Django admin: <http://localhost:8000/admin/> (user management happens here)
+
+### Daily start
+
+After setup, double-click `edutriage\scripts\start_dev.cmd`, or run it from any terminal. It opens two windows, the backend (port 8000) and the app (port 5173), and opens the app in your browser. Close a window to stop that server.
+
+Always run backend commands from `edutriage\backend` with `.venv\Scripts\python`. A plain `python` (for example Conda's `(base)`) doesn't have Django installed.
 
 ### Secrets
 
@@ -63,7 +69,7 @@ Only the endpoints below exist so far. Login, registration, textbooks, corpus ve
 ## Endpoints (all under `/api/v1/`)
 
 | Method | Path | Who |
-|---|---|---|
+| --- | --- | --- |
 | POST | `auth/register/` | Public (always creates a student) |
 | POST | `auth/token/` · `auth/token/refresh/` | Public |
 | GET | `auth/me/` | Logged in |
@@ -86,7 +92,7 @@ Admins pass every role check.
 
 ## Layout
 
-```
+```text
 config/settings/   base.py (shared, reads .env) · dev.py · prod.py · test.py
 apps/common/       error format, pagination, role permissions (plain package)
 apps/accounts/     custom user (email login, role), register / JWT / me

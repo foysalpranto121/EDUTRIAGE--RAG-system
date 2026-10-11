@@ -10,7 +10,7 @@
 ## 0. At a glance
 
 | Item | Decision |
-|---|---|
+| --- | --- |
 | What we build first | The web application: a student tutor, curriculum management, research tooling (pipeline inspector, experiment runner) and annotation tools |
 | Frontend | React + TypeScript (Vite), React Router, TanStack Query, Tailwind CSS + Radix UI (shadcn-style components), Geist font, Recharts |
 | Backend | Django 5.2 LTS + Django REST Framework, SimpleJWT, drf-spectacular, Huey job queue |
@@ -39,7 +39,7 @@ The web app has two jobs:
 ### 1.2 User roles
 
 | Role | What they do in the app |
-|---|---|
+| --- | --- |
 | **Student** | Chooses a textbook and chapter scope, asks questions, reads answers and citations, sends deferred questions to a teacher, gives feedback |
 | **Teacher** | Uploads or imports textbooks, answers deferred and flagged questions, sees common misconceptions |
 | **Researcher** | Manages system configurations, imports datasets, runs experiments, inspects traces, compares results, creates annotation tasks |
@@ -69,7 +69,7 @@ The web app has two jobs:
 
 ### 3.1 Components
 
-```
+```text
  ┌──────────────────────────┐        HTTPS/JSON         ┌──────────────────────────────┐
  │  React app (Vite)        │ ───────────────────────▶  │  Django + DRF API            │
  │  student / teacher /     │ ◀───────────────────────  │  auth, curriculum, tutor,    │
@@ -100,7 +100,7 @@ The web app has two jobs:
 ### 3.2 Processes running on the laptop
 
 | Process | Needed from | Uses | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | PostgreSQL service | Phase 0 | CPU, ~150–300 MB RAM | Native Windows service that starts automatically; holds all app data |
 | Django API server | Phase 1 | CPU, ~200 MB RAM | Development server locally; `waitress` for a LAN demo, because gunicorn does not run on Windows |
 | Huey worker | Phase 3 | CPU (+ GPU through llama-server) | Exactly one worker thread |
@@ -122,7 +122,7 @@ The web app has two jobs:
 ## 4. Tech stack and key decisions
 
 | Area | Choice | Why |
-|---|---|---|
+| --- | --- | --- |
 | Frontend build | Vite + React + TypeScript | Fast dev server; TypeScript catches API contract mistakes |
 | Routing | React Router (data router) | Standard, supports per-role route guards |
 | Server state | TanStack Query | Caching, polling (`refetchInterval`) and retries built in, which suits polling run status |
@@ -154,7 +154,7 @@ The web app has two jobs:
 
 One repository with three top-level parts: the backend, the frontend and the research core.
 
-```
+```text
 edutriage/
 ├── backend/
 │   ├── config/                 settings (base, dev, prod), root URLs, WSGI/ASGI
@@ -209,7 +209,7 @@ Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0
 ### 6.1 Pipeline input
 
 | Field | Meaning |
-|---|---|
+| --- | --- |
 | `run_id` | ID of the `PipelineRun`; used when writing trace steps |
 | `question` | The student's question text |
 | `scope.textbook_id` | Textbook the student is studying |
@@ -222,7 +222,7 @@ Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0
 ### 6.2 Pipeline output
 
 | Field | Meaning |
-|---|---|
+| --- | --- |
 | `outcome` | `answered`, `premise_corrected` or `deferred` |
 | `short_answer` | One-line answer (empty when deferred) |
 | `explanation` | 2–4 sentences, each with a list of citations (`chunk_id`, `support_score`) |
@@ -240,7 +240,7 @@ Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0
 ### 6.3 Trace step (one per pipeline stage)
 
 | Field | Meaning |
-|---|---|
+| --- | --- |
 | `order` | Position in the run (1, 2, 3 …) |
 | `stage` | `retrieve`, `premise_check`, `draft`, `verify`, `triage`, `action`, `gate`, `output` |
 | `action` | For `action` steps: `re_retrieve`, `reground`, `decompose`, `repair_claims`, `correct_premise`, `rescope`, `defer` |
@@ -256,7 +256,7 @@ Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0
 The mock must exercise every UI state, so it follows scripted scenarios:
 
 | Trigger | Scenario | Simulated duration |
-|---|---|---|
+| --- | --- | --- |
 | Question contains a known misconception phrase, e.g. "Moon make its own light" | Premise corrected, 1 repair round | ~8 s |
 | Question mentions a topic absent from the textbook | Deferred (out of syllabus) with a nearest lesson | ~5 s |
 | Question contains the word "fail" (test hook) | Run fails with an error | ~2 s |
@@ -271,7 +271,7 @@ The mock uses real chunks from the database once curriculum import exists (Phase
 ### 7.1 Apps and responsibilities
 
 | App | Responsibility |
-|---|---|
+| --- | --- |
 | `accounts` | Custom user model with role, grade and institution; registration; JWT login and refresh; current-user endpoint |
 | `curriculum` | Textbooks and their structure; text chunks; glossary; corpus versions and index builds; ingestion jobs |
 | `tutor` | Conversations, questions, pipeline runs, trace steps, responses, citations, student feedback, teacher reviews |
@@ -287,14 +287,14 @@ Shown as fields and relations only. "FK" means a foreign key.
 #### accounts
 
 | Model | Key fields |
-|---|---|
+| --- | --- |
 | **User** (extends Django's user) | role (student / teacher / researcher / annotator / admin), display name, grade level (optional), institution (optional) |
 | **Classroom** (optional, *Could*) | name, teacher FK, textbook FK, students (many-to-many) |
 
 #### curriculum
 
 | Model | Key fields |
-|---|---|
+| --- | --- |
 | **Subject** | name, code |
 | **Textbook** | subject FK, title, grade level, source (TQA / OpenBookQA / SciQ / local), licence note, uploaded file, status (uploaded / processing / ready / failed), created by |
 | **Chapter** | textbook FK, number, title, order |
@@ -309,7 +309,7 @@ Shown as fields and relations only. "FK" means a foreign key.
 #### tutor
 
 | Model | Key fields |
-|---|---|
+| --- | --- |
 | **Conversation** | student FK, textbook FK, scope max chapter FK, created at |
 | **Question** | conversation FK, text, created at |
 | **PipelineRun** (UUID key) | question FK (empty for experiment items), system config FK, corpus version FK, status (queued / running / succeeded / failed / cancelled), queued at, started at, finished at, latency ms, LLM calls, tokens in, tokens out, peak VRAM MB, error code, error message, model name |
@@ -322,7 +322,7 @@ Shown as fields and relations only. "FK" means a foreign key.
 #### research
 
 | Model | Key fields |
-|---|---|
+| --- | --- |
 | **SystemConfig** | key (e.g. `B3`, `B9`, `edutriage`, `abl_no_premise`), name, description, pipeline class path, parameters (JSON: budget B, α, verifier, top-k, generator model), is baseline, is active |
 | **Dataset** | name, slice (S1–S5), source, split (train / calibration / dev / test), corpus version FK, item count, licence note |
 | **DatasetItem** | dataset FK, external ID, question, options (JSON), gold answer, gold option, lesson FK (optional), scope max chapter FK, is answerable, has false premise, false-premise statement, metadata |
@@ -335,7 +335,7 @@ Shown as fields and relations only. "FK" means a foreign key.
 #### annotation
 
 | Model | Key fields |
-|---|---|
+| --- | --- |
 | **AnnotationTask** | type (premise validation / OOS verification / claim support / response rating / judge validation), title, guidelines (Markdown), label schema (JSON: allowed labels or rating scales), blind mode, status, created by |
 | **AnnotationItem** | task FK, payload (JSON: question, response, evidence), source dataset item FK (optional), source item result FK (optional), display order (randomised per annotator in blind mode) |
 | **Assignment** | task FK, annotator FK, target count |
@@ -348,7 +348,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Auth and users
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | POST | `auth/register/` | Create a student account | Public |
 | POST | `auth/token/` | Log in (returns access + refresh tokens) | Public |
 | POST | `auth/token/refresh/` | Get a new access token | Logged in |
@@ -357,7 +357,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Curriculum
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET, POST | `textbooks/` | List or upload textbooks | Teacher, researcher |
 | GET, PATCH | `textbooks/{id}/` | Textbook detail or edit | Teacher, researcher |
 | POST | `textbooks/{id}/ingest/` | Start parsing and chunking | Teacher, researcher |
@@ -373,7 +373,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Tutor
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET, POST | `conversations/` | List own conversations or start one (textbook + scope) | Student |
 | GET | `conversations/{id}/` | Conversation with questions and responses | Owner |
 | POST | `conversations/{id}/questions/` | Ask a question. Returns **202** with the run ID | Owner |
@@ -387,7 +387,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Teacher
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET | `reviews/` | Review queue (filter by status) | Teacher |
 | PATCH | `reviews/{id}/` | Answer or dismiss | Teacher |
 | GET | `insights/` | Totals, outcomes per day, most frequent corrected premises and out-of-syllabus topics (*Could*) | Teacher |
@@ -395,7 +395,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Research
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET, POST | `systems/` | List or add system configurations | Researcher |
 | GET, PATCH | `systems/{id}/` | View or edit a configuration | Researcher |
 | POST | `playground/` | Run one question through several systems side by side (returns several run IDs) | Researcher |
@@ -417,7 +417,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### Annotation
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET, POST | `annotation-tasks/` | List own tasks or create a task | Annotator (own), researcher (all) |
 | POST | `annotation-tasks/{id}/items/import/` | Fill a task from dataset items or experiment results | Researcher |
 | GET | `annotation-tasks/{id}/next-item/` | Next unlabelled item for the current annotator | Annotator |
@@ -429,14 +429,14 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 #### System
 
 | Method | Path | Purpose | Who |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET | `system/health/` | Database, worker heartbeat, LLM server reachable, model loaded, free VRAM | Admin, researcher |
 | GET | `system/queue/` | Jobs waiting and the job running now | Admin, researcher |
 
 ### 7.4 Background jobs
 
 | Topic | Design |
-|---|---|
+| --- | --- |
 | Queue | Huey with its small SQLite queue file in `data/` (job messages only); **one** worker thread, because there is one GPU. Job results, runs and traces are written to PostgreSQL |
 | Database connections | Jobs use Huey's Django database-task helper so each job closes its PostgreSQL connection when it finishes; long experiment batches never hold one connection open for hours |
 | Job types | Answer a question; build a corpus index; ingest a textbook; run an experiment batch; recompute metrics; calibrate the gate |
@@ -451,7 +451,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 ### 7.5 Permissions
 
 | Capability | Student | Teacher | Researcher | Annotator | Admin |
-|---|:-:|:-:|:-:|:-:|:-:|
+| --- | :---: | :---: | :---: | :---: | :---: |
 | Ask questions, see own history | ✓ | ✓ | ✓ | — | ✓ |
 | See own run's simple progress | ✓ | ✓ | ✓ | — | ✓ |
 | See full trace (signals, payloads) | — | — | ✓ | — | ✓ |
@@ -476,7 +476,7 @@ Keep these settings in `.env`, with a `.env.example` committed to git:
 ### 7.7 PostgreSQL setup and usage
 
 | Topic | Plan |
-|---|---|
+| --- | --- |
 | Version | PostgreSQL 17 or 18. Every team member installs the **same major version** so migrations and dumps behave identically |
 | Install | Official EDB installer for Windows, running as a Windows service. Do not use Docker (RAM cost). Use the bundled pgAdmin, or DBeaver, to browse data |
 | Encoding and time | Create the database with UTF-8 encoding (needed later for Bengali or other national-language textbooks); store all timestamps in UTC with Django's time-zone support on |
@@ -496,7 +496,7 @@ Keep these settings in `.env`, with a `.env.example` committed to git:
 These let experiments run without the UI. They are also how you load data.
 
 | Command | Purpose |
-|---|---|
+| --- | --- |
 | `seed_demo` | Create demo users for each role, one small textbook and a few conversations |
 | `import_tqa` / `import_openbookqa` / `import_sciq` | Load the source corpora as textbooks, and their questions as dataset items |
 | `import_edurel` | Load prepared EduRel slices (S3 false-premise and S4 out-of-syllabus) from JSONL |
@@ -522,7 +522,7 @@ These let experiments run without the UI. They are also how you load data.
 ### 8.1 Pages and routes
 
 | Route | Role | Purpose | Phase | Priority |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `/login`, `/register` | Public | Sign in, create a student account | 2 | MVP |
 | `/ask` | Student | Pick a textbook and chapter scope, then ask | 3 | MVP |
 | `/ask/:conversationId` | Student | Continue a conversation; answer cards with citations | 3 | MVP |
@@ -554,7 +554,8 @@ After login, redirect to the role's home page. Route guards block pages the role
 
 ### 8.3 Key screens in detail
 
-**Ask (student)**
+#### Ask (student)
+
 - A scope selector (textbook → "studied up to chapter N") stays visible above the conversation.
 - While waiting, a stepper shows: Searching your textbook → Checking the question → Writing an answer → Checking the answer → Fixing problems (round k) → Final check. It is driven by the latest trace stage. When queued, show "You are number 2 in line".
 - The answer card has three layouts:
@@ -564,24 +565,28 @@ After login, redirect to the role's home page. Route guards block pages the role
 - Clicking a citation chip opens a side drawer with the chunk text, its breadcrumb (Textbook › Chapter › Lesson) and the support score.
 - Feedback buttons (helpful / not helpful / flag) sit under each card.
 
-**Pipeline inspector (researcher)**
+#### Pipeline inspector (researcher)
+
 - A header with the system, model, corpus version, outcome and total cost (LLM calls, tokens, latency, peak VRAM).
 - A vertical timeline of trace steps with durations. Each step expands to its signals table and truncated payload.
 - The triage step shows a bar chart of class probabilities and the chosen action.
 - The gate step shows a meter of r against λ̂ and whether the answer was released.
 - This screen supplies example traces for the paper's figures and qualitative analysis.
 
-**Experiment detail (researcher)**
+#### Experiment detail (researcher)
+
 - Status, progress bar and estimated time remaining.
 - Metric cards: accuracy, harmful-response rate, coverage, AURC, premise detection, abstention recall, mean latency, mean LLM calls.
 - A results table with filters (slice, outcome, correct, harmful). Clicking a row opens the inspector for that item's run.
 - Buttons for Start, Cancel, Resume, Recompute metrics and Export CSV.
 
-**Compare (researcher)**
+#### Compare (researcher)
+
 - Choose 2–6 experiments, then see a metrics table with differences and confidence intervals.
 - Charts: risk–coverage curves (one line per system), failure-type distribution (stacked bars), and per-slice accuracy (grouped bars).
 
-**Annotation workspace (annotator)**
+#### Annotation workspace (annotator)
+
 - The item on the left (question, response, evidence) and the labelling controls on the right, built from the task's label schema.
 - Keyboard shortcuts: 1–5 to choose a rating or label, Enter to save and go to the next item, S to skip, G to open the guidelines.
 - Blind mode hides system names and shuffles item order per annotator.
@@ -757,7 +762,7 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 The app is built first. The research work from the proposal runs alongside it where people are available. With 4 people (2 app developers, 1 system/ML lead, 1 data lead), the proposal's 12-week research plan holds. With only 2–3 people, expect the research track to slip by about 3–4 weeks. In that case, cut every *Should* and *Could* item.
 
 | Week | Backend developer | Frontend developer | Research track (ML lead + data lead) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | Phase 0 + Phase 1 | Phase 0 + Phase 2 (with MSW mocks) | Agree the contract (days 1–2); GPU pilot (tokens/s, VRAM); download TQA, OpenBookQA, SciQ |
 | 2 | Phase 3 backend (mock pipeline, Huey, runs, trace) | Phase 3 frontend (Ask, answer card, stepper, drawer) | Retrieval in `edutriage_core` (BM25, dense, fusion, gating); recall@k |
 | 3 | Phase 4 (importers, corpus versions, index build); Phase 7 backend for premise validation and OOS verification | Phase 7 workspace for those two task types; textbook pages | Build EduRel S3/S4 and label them in the annotation tool; baselines B1–B3 |
@@ -771,7 +776,7 @@ The app is built first. The research work from the proposal runs alongside it wh
 ## 11. Team split and working in parallel
 
 | Person | Owns | Hands over |
-|---|---|---|
+| --- | --- | --- |
 | Backend developer | Django apps, API, jobs, permissions, importers, metrics endpoints | OpenAPI schema (regenerated on every API change); Swagger UI |
 | Frontend developer | All React screens, API client, route guards, charts, tests | Screenshots per phase for review |
 | System / ML lead | `edutriage_core` (retrieval, generation, verification, triage, gate, baselines) | Each component behind the contract, with a contract test |
@@ -792,7 +797,7 @@ Three habits keep the tracks unblocked:
 ### 12.1 Memory budget during development
 
 | Situation | What runs | Approx. RAM |
-|---|---|---|
+| --- | --- | --- |
 | App development (Phases 0–7) | Windows, VS Code, browser, PostgreSQL, Django, Huey, Vite | 5.7–6.8 GB (fits) |
 | Pipeline development (Phase 8) | The above plus llama-server, verifier models on CPU | Tight; close extra browser tabs, close pgAdmin, and use the production frontend build instead of Vite |
 | Overnight experiments | PostgreSQL, Huey, llama-server (Django optional) | ~4.7 GB; close VS Code, pgAdmin and the browser |
@@ -821,7 +826,7 @@ Document this in the README as a numbered list. Optionally add one helper script
 ## 13. Conventions
 
 | Topic | Convention |
-|---|---|
+| --- | --- |
 | Branches | `main` always runs; feature branches named `feat/…`, `fix/…`, `docs/…` |
 | Commits | Short imperative subject ("Add run status endpoint"); one logical change per commit |
 | Pull requests | Description, screenshots for UI changes, tests updated, API types regenerated if the API changed, reviewed by one other person |
@@ -837,7 +842,7 @@ Document this in the README as a numbered list. Optionally add one helper script
 ## 14. Risks and mitigations (app-specific)
 
 | Risk | Mitigation |
-|---|---|
+| --- | --- |
 | App work eats research time | Build MVP items only until Phase 8 is done; *Should* and *Could* items wait. Experiments never depend on UI polish |
 | The contract changes late and breaks both sides | Freeze it before Phase 3; changes need sign-off from all tracks; contract tests run in CI or pre-commit |
 | Long LLM jobs make the UI feel broken | Return 202 immediately, show queue position and a stage-by-stage stepper; enforce a 120 s timeout with a clear message |
@@ -870,7 +875,7 @@ Document this in the README as a numbered list. Optionally add one helper script
 ## Appendix A. Terms used in this plan
 
 | Term | Meaning |
-|---|---|
+| --- | --- |
 | **EduTriage** | The proposed framework: diagnoses why an answer is unreliable and applies a targeted fix |
 | **Pipeline contract** | The fixed input, output and trace format shared by the mock, the real pipeline and the baselines |
 | **Trace step** | A record of one pipeline stage, with timing, signals and decisions |

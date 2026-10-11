@@ -6,7 +6,7 @@ The dev server talks to the **Django backend** (`../backend`). An **in-browser m
 
 ## Quick start
 
-Requirements: Node 20 or newer (tested with Node 24). Start the backend first (see `../backend/README.md`, including `seed_demo`), then:
+Requirements: Node 20 or newer (tested with Node 24). The quickest way to start the backend and the app together is `edutriage\scripts\start_dev.cmd` (after the one-time backend setup in `../backend/README.md`). To start only the app, with the backend already running:
 
 ```bash
 cd edutriage/frontend
@@ -14,22 +14,22 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and log in with a demo account (password `demo1234` for all). With the mock API, the login page also shows one-click buttons for these accounts.
+Open <http://localhost:5173> and log in with a demo account (password `demo1234` for all). With the mock API, the login page also shows one-click buttons for these accounts.
 
 | Account | Role | Lands on |
-|---|---|---|
-| student@edutriage.dev | Student | Ask |
-| teacher@edutriage.dev | Teacher | Review queue |
-| researcher@edutriage.dev | Researcher | Experiments |
-| annotator@edutriage.dev | Annotator | My tasks |
-| admin@edutriage.dev | Admin | System health (sees everything) |
+| --- | --- | --- |
+| <student@edutriage.dev> | Student | Ask |
+| <teacher@edutriage.dev> | Teacher | Review queue |
+| <researcher@edutriage.dev> | Researcher | Experiments |
+| <annotator@edutriage.dev> | Annotator | My tasks |
+| <admin@edutriage.dev> | Admin | System health (sees everything) |
 
 Things to try as a student (mock API only until the backend's tutor endpoints exist, Phase 3): open a "Try asking" suggestion. They cover a direct answer, a repaired answer, a misconception ("Why do heavier objects fall faster?"), an answer beyond the student's level, and an out-of-syllabus question. Click a citation number to see the textbook passage. A question containing the word "fail" simulates an LLM-server failure.
 
 ## Scripts
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `npm run dev` | Dev server on port 5173 |
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run preview` | Serve the production build (lighter on RAM than the dev server) |
@@ -38,7 +38,7 @@ Things to try as a student (mock API only until the backend's tutor endpoints ex
 ## Mock API vs. Django backend
 
 | Variable | Default | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `VITE_USE_MOCKS` | `false` in `.env.development` (dev server); `true` in `.env.production` (Vercel demo) | `true` = in-browser mock API; `false` = real backend |
 | `VITE_API_URL` | `/api/v1` | Base path of the REST API |
 
@@ -50,7 +50,7 @@ With `VITE_USE_MOCKS=false`, the dev server proxies `/api` to `http://localhost:
 
 ## Project structure
 
-```
+```text
 src/
 ├── api/            types.ts (contract + data model), client.ts (fetch, JWT refresh), queries.ts (React Query hooks)
 ├── app/            router, auth, theme, layout (sidebar + top bar), navigation per role, route guards
@@ -79,7 +79,7 @@ src/
 ## Main routes
 
 | Route | Role |
-|---|---|
+| --- | --- |
 | `/ask`, `/ask/:conversationId`, `/history` | Student, teacher, researcher |
 | `/reviews`, `/insights` | Teacher |
 | `/textbooks`, `/textbooks/:id` | Teacher, researcher |
