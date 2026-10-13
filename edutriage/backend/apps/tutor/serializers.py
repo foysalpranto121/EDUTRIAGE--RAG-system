@@ -1,0 +1,442 @@
+"""Tutor serializers – shapes match frontend types.ts (plan §6 pipeline contract)."""
+
+from datetime import datetime, timezone
+
+from django.utils import timezone as dj_timezone
+from rest_framework import serializers
+
+from apps.curriculum.models import Chapter, Chunk, Lesson
+
+from .models import Conversation, Feedback, PipelineRun, Question, Response, TeacherReview, TraceStep
+
+
+# ---------------------------------------------------------------------------
+# Nested helpers
+# ---------------------------------------------------------------------------
+
+
+class CitationSerializer(serializers.Serializer):
+    chunk_id = serializers.IntegerField()
+    support_score = serializers.FloatField()
+    label = serializers.CharField()
+
+
+class ExplanationSentenceSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    citations = CitationSerializer(many=True)
+
+
+class NearestLessonSerializer(serializers.ModelSerializer):
+    chapter_number = serializers.IntegerField(source="chapter.number")
+    chapter_title = serializers.CharField(source="chapter.title")
+
+    class Meta:
+        model = Lesson
+        fields = ["id", "title", "chapter_number", "chapter_title"]
+
+
+# ---------------------------------------------------------------------------
+# TraceStep
+# ---------------------------------------------------------------------------
+
+
+class TraceStepSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TraceStep
+        fields = [
+            "order",
+            "stage",
+            "action",
+            "round",
+            "started_at",
+            "duration_ms",
+            "summary",
+            "signals",
+            "decision",
+            "payload",
+        ]
+
+
+class TraceSerializer(serializers.Serializer):
+    run_id = serializers.UUIDField()
+    steps = TraceStepSerializer(many=True)
+
+
+# ---------------------------------------------------------------------------
+# Response
+# ---------------------------------------------------------------------------
+
+
+class PipelineResponseSerializer(serializers.ModelSerializer):
+    """Matches the PipelineResponse type in types.ts."""
+
+    run_id = serializers.UUIDField(source="run_id")
+    explanation = ExplanationSentenceSerializer(many=True)
+    premise = serializers.SerializerMethodField()
+    deferral = serializers.SerializerMethodField()
+    nearest_lesson = NearestLessonSerializer(read_only=True)
+    feedback = serializers.SerializerMethodField()
+    review = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Response
+        fields = [
+            "id",
+            "run_id",
+            "outcome",
+            "short_answer",
+            "explanation",
+            "premise",
+            "deferral",
+            "reliability_score",
+            "gate_threshold",
+            "released",
+            "failure_type",
+            "feedback",
+            "review",
+        ]
+
+    def get_premise(self, obj):
+        if obj.outcome != Response.Outcome.PREMISE_CORRECTED:
+            return None
+        return {
+            "statement": obj.premise_statement,
+            "correction": obj.premise_correction,
+            "citation": obj.premise_citation,
+        }
+
+    def get_deferral(self, obj):
+        if obj.outcome != Response.Outcome.DEFERRED:
+            return None
+        nearest = None
+        if obj.nearest_lesson_id:
+            nearest = NearestLessonSerializer(obj.nearest_lesson).data
+        return {
+            "reason": obj.deferral_reason,
+            "message": obj.deferral_message,
+            "nearest_lesson": nearest,
+        }
+
+    def get_feedback(self, obj):
+        try:
+            fb = obj.feedback
+            return {"helpful": fb.helpful, "flagged": fb.flagged}
+        except Feedback.DoesNotExist:
+            return {"helpful": None, "flagged": False}
+
+    def get_review(self, obj):
+        review = obj.teacher_reviews.order_by("-created_at").first()
+        if review is None:
+            return None
+        return {
+            "id": review.id,
+            "status": review.status,
+            "teacher_answer": review.teacher_answer or None,
+        }
+
+
+# ---------------------------------------------------------------------------
+# PipelineRun
+# ---------------------------------------------------------------------------
+
+
+class RunCostSerializer(serializers.Serializer):
+    llm_calls = serializers.IntegerField()
+    tokens_in = serializers.IntegerField()
+    tokens_out = serializers.IntegerField()
+    latency_ms = serializers.IntegerField()
+    peak_vram_mb = serializers.IntegerField()
+    stage_latency_ms = serializers.DictField(child=serializers.IntegerField())
+
+
+class PipelineRunSerializer(serializers.ModelSerializer):
+    """Matches the PipelineRun type in types.ts."""
+
+    id = serializers.UUIDField()
+    question_text = serializers.SerializerMethodField()
+    queue_position = serializers.SerializerMethodField()
+    current_stage = serializers.SerializerMethodField()
+    current_action = serializers.SerializerMethodField()
+    round = serializers.SerializerMethodField()
+    elapsed_ms = serializers.SerializerMethodField()
+    corpus_version = serializers.SerializerMethodField()
+    cost = serializers.SerializerMethodField()
+    response = serializers.SerializerMethodField()
+    error = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PipelineRun
+        fields = [
+            "id",
+            "status",
+            "system_key",
+            "system_name",
+            "question_text",
+            "queue_position",
+            "current_stage",
+            "current_action",
+            "round",
+            "queued_at",
+            "started_at",
+            "finished_at",
+            "elapsed_ms",
+            "model_name",
+            "corpus_version",
+            "cost",
+            "response",
+            "error",
+        ]
+
+    def get_question_text(self, obj):
+        return obj.question.text if obj.question_id else ""
+
+    def get_queue_position(self, obj):
+        if obj.status != PipelineRun.Status.QUEUED:
+            return None
+        return (
+            PipelineRun.objects.filter(status=PipelineRun.Status.QUEUED, queued_at__lt=obj.queued_at).count()
+            + 1
+        )
+
+    def _latest_step(self, obj):
+        # Use prefetched data if available, else query
+        if hasattr(obj, "_prefetched_objects_cache") and "trace_steps" in obj._prefetched_objects_cache:
+            steps = obj._prefetched_objects_cache["trace_steps"]
+            return max(steps, key=lambda s: s.order) if steps else None
+        return obj.trace_steps.order_by("-order").first()
+
+    def get_current_stage(self, obj):
+        if obj.status not in (PipelineRun.Status.QUEUED, PipelineRun.Status.RUNNING):
+            return None
+        step = self._latest_step(obj)
+        return step.stage if step else None
+
+    def get_current_action(self, obj):
+        if obj.status != PipelineRun.Status.RUNNING:
+            return None
+        step = self._latest_step(obj)
+        return (step.action or None) if step else None
+
+    def get_round(self, obj):
+        step = self._latest_step(obj)
+        return step.round if step else 0
+
+    def get_elapsed_ms(self, obj):
+        if obj.finished_at and obj.started_at:
+            return int((obj.finished_at - obj.started_at).total_seconds() * 1000)
+        if obj.started_at:
+            return int((dj_timezone.now() - obj.started_at).total_seconds() * 1000)
+        return 0
+
+    def get_corpus_version(self, obj):
+        return obj.corpus_version.name if obj.corpus_version_id else "default"
+
+    def get_cost(self, obj):
+        if obj.status != PipelineRun.Status.SUCCEEDED:
+            return None
+        return {
+            "llm_calls": obj.llm_calls,
+            "tokens_in": obj.tokens_in,
+            "tokens_out": obj.tokens_out,
+            "latency_ms": obj.latency_ms or 0,
+            "peak_vram_mb": obj.peak_vram_mb,
+            "stage_latency_ms": {},
+        }
+
+    def get_response(self, obj):
+        if obj.status != PipelineRun.Status.SUCCEEDED:
+            return None
+        try:
+            return PipelineResponseSerializer(obj.response).data
+        except Response.DoesNotExist:
+            return None
+
+    def get_error(self, obj):
+        if obj.status == PipelineRun.Status.FAILED and obj.error_code:
+            return {"code": obj.error_code, "message": obj.error_message}
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Question
+# ---------------------------------------------------------------------------
+
+
+class QuestionSerializer(serializers.ModelSerializer):
+    run = PipelineRunSerializer(read_only=True)
+
+    class Meta:
+        model = Question
+        fields = ["id", "text", "created_at", "run"]
+
+
+# ---------------------------------------------------------------------------
+# Conversation
+# ---------------------------------------------------------------------------
+
+
+class ScopeSummarySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Chapter
+        fields = ["number", "title"]
+
+
+class ConversationSerializer(serializers.ModelSerializer):
+    textbook = serializers.SerializerMethodField()
+    scope_max_chapter = ScopeSummarySerializer(read_only=True)
+    question_count = serializers.SerializerMethodField()
+    last_question = serializers.SerializerMethodField()
+    last_outcome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Conversation
+        fields = [
+            "id",
+            "textbook",
+            "scope_max_chapter",
+            "created_at",
+            "updated_at",
+            "question_count",
+            "last_question",
+            "last_outcome",
+        ]
+
+    def get_textbook(self, obj):
+        return {"id": obj.textbook_id, "title": obj.textbook.title}
+
+    def get_question_count(self, obj):
+        return obj.questions.count()
+
+    def get_last_question(self, obj):
+        q = obj.questions.order_by("-created_at").first()
+        return q.text if q else None
+
+    def get_last_outcome(self, obj):
+        q = obj.questions.order_by("-created_at").first()
+        if q is None:
+            return None
+        try:
+            return q.run.response.outcome
+        except Exception:
+            return None
+
+
+class ConversationDetailSerializer(ConversationSerializer):
+    questions = QuestionSerializer(many=True, read_only=True)
+
+    class Meta(ConversationSerializer.Meta):
+        fields = ConversationSerializer.Meta.fields + ["questions"]
+
+
+class ConversationCreateSerializer(serializers.Serializer):
+    textbook_id = serializers.IntegerField()
+    scope_chapter_number = serializers.IntegerField(min_value=1)
+
+    def validate(self, data):
+        from apps.curriculum.models import Textbook
+
+        try:
+            textbook = Textbook.objects.get(pk=data["textbook_id"])
+        except Textbook.DoesNotExist:
+            raise serializers.ValidationError({"textbook_id": "Textbook not found."})
+        try:
+            chapter = Chapter.objects.get(textbook=textbook, number=data["scope_chapter_number"])
+        except Chapter.DoesNotExist:
+            raise serializers.ValidationError(
+                {"scope_chapter_number": "No chapter with this number in the selected textbook."}
+            )
+        data["textbook"] = textbook
+        data["scope_max_chapter"] = chapter
+        return data
+
+
+class QuestionCreateSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=2000)
+
+
+# ---------------------------------------------------------------------------
+# Feedback
+# ---------------------------------------------------------------------------
+
+
+class FeedbackCreateSerializer(serializers.Serializer):
+    helpful = serializers.BooleanField(required=False, allow_null=True)
+    flagged = serializers.BooleanField(required=False, default=False)
+    flag_reason = serializers.ChoiceField(choices=Feedback.FlagReason.choices, required=False, allow_blank=True)
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
+# ---------------------------------------------------------------------------
+# Teacher review
+# ---------------------------------------------------------------------------
+
+
+class SendToTeacherSerializer(serializers.Serializer):
+    student_note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
+class TeacherReviewSerializer(serializers.ModelSerializer):
+    question_text = serializers.SerializerMethodField()
+    student_name = serializers.SerializerMethodField()
+    student_grade = serializers.SerializerMethodField()
+    textbook_title = serializers.SerializerMethodField()
+    response = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TeacherReview
+        fields = [
+            "id",
+            "status",
+            "reason",
+            "question_text",
+            "student_name",
+            "student_grade",
+            "textbook_title",
+            "student_note",
+            "created_at",
+            "resolved_at",
+            "response",
+            "teacher_answer",
+        ]
+
+    def get_question_text(self, obj):
+        try:
+            return obj.response.run.question.text
+        except Exception:
+            return ""
+
+    def get_student_name(self, obj):
+        return obj.requested_by.display_name
+
+    def get_student_grade(self, obj):
+        return obj.requested_by.grade_level
+
+    def get_textbook_title(self, obj):
+        try:
+            return obj.response.run.question.conversation.textbook.title
+        except Exception:
+            return ""
+
+    def get_response(self, obj):
+        return PipelineResponseSerializer(obj.response).data
+
+
+class TeacherReviewUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=["answered", "dismissed"])
+    teacher_answer = serializers.CharField(required=False, allow_blank=True, max_length=5000)
+
+
+# ---------------------------------------------------------------------------
+# History
+# ---------------------------------------------------------------------------
+
+
+class HistoryItemSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField()
+    conversation_id = serializers.IntegerField()
+    text = serializers.CharField()
+    textbook_title = serializers.CharField()
+    status = serializers.CharField()
+    outcome = serializers.CharField(allow_null=True)
+    latency_ms = serializers.IntegerField(allow_null=True)
+    created_at = serializers.DateTimeField()

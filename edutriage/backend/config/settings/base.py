@@ -1,5 +1,6 @@
 """Settings shared by every environment. Machine-specific values and secrets come from .env."""
 
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -7,6 +8,11 @@ import environ
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]  # edutriage/backend
 PROJECT_DIR = BACKEND_DIR.parent  # edutriage/
+
+# Make edutriage_core and pipeline_adapter importable from the project root.
+_CORE_PATH = str(PROJECT_DIR)
+if _CORE_PATH not in sys.path:
+    sys.path.insert(0, _CORE_PATH)
 
 env = environ.Env()
 environ.Env.read_env(BACKEND_DIR / ".env")
@@ -37,7 +43,9 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "apps.accounts",
     "apps.curriculum",
+    "apps.tutor",
     "apps.system",
+    "huey.contrib.djhuey",
 ]
 
 MIDDLEWARE = [
@@ -157,8 +165,34 @@ SPECTACULAR_SETTINGS = {
 PIPELINE_MODE = env("PIPELINE_MODE", default="mock")
 LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://localhost:8080")
 
+# Set to True in test/dev to skip mock pipeline sleeps (plan §7.4).
+HUEY_FAST_MOCK = env.bool("HUEY_FAST_MOCK", default=False)
+
 # Where the React app runs; the API server's root page links to it.
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+
+# Huey queue (plan §7.4): SqliteHuey – no Redis or Docker needed, works on Windows.
+# Job messages go to a small SQLite file in data/; all results go to PostgreSQL.
+HUEY = {
+    "huey_class": "huey.SqliteHuey",  # ships with huey, no extra install needed
+    "name": "edutriage",
+    "filename": str(DATA_DIR / "huey_queue.db"),
+    "results": False,       # We don't need Huey's result store; we write to PostgreSQL
+    "store_none": False,
+    "immediate": env.bool("HUEY_IMMEDIATE", default=False),  # True in tests
+    "immediate_use_memory": True,
+    "consumer": {
+        "workers": 1,
+        "worker_type": "thread",  # Required on Windows (plan §12.2)
+        "initial_delay": 0.1,
+        "backoff": 1.15,
+        "max_delay": 10.0,
+        "scheduler_interval": 1,
+        "periodic": False,
+        "check_worker_health": True,
+        "health_check_interval": 10,
+    },
+}
 
 LOGGING = {
     "version": 1,
