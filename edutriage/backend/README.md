@@ -82,6 +82,35 @@ Only the endpoints below exist so far. Login, registration, textbooks, corpus ve
 | POST | `corpus-versions/` | Researcher (`name`, `textbook_ids`, `held_out_percent`) |
 | GET | `system/health/` | Researcher |
 
+### Search endpoint
+
+* **URL**: `GET /api/v1/search/`
+* **Parameters**:
+  * `corpus_id` (int, required) – the corpus version to search.
+  * `q` (string, required) – query text.
+  * `page` (int, optional) – pagination page number (default 1).
+  * `page_size` (int, optional) – results per page (default 10, max 100).
+* **Response** (paginated):
+```json
+{
+  "count": 42,
+  "next": "http://.../api/v1/search/?corpus_id=1&q=test&page=2",
+  "previous": null,
+  "results": [
+    {"chunk_id": 7, "score": 0.92},
+    {"chunk_id": 12, "score": 0.87}
+  ]
+}
+```
+* **Weight configuration** – relevance = `bm25_score * SEARCH_BM25_WEIGHT + dense_score * SEARCH_DENSE_WEIGHT`. Adjust via env vars:
+  * `SEARCH_BM25_WEIGHT` (default `0.5`)
+  * `SEARCH_DENSE_WEIGHT` (default `0.5`)
+* **Example**:
+```bash
+curl "http://localhost:8000/api/v1/search/?corpus_id=1&q=moon" \
+  -H "Authorization: Bearer <access_token>"
+```
+
 Admins pass every role check.
 
 ### Conventions
