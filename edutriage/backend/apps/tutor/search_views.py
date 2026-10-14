@@ -18,6 +18,7 @@ class SearchViewSet(viewsets.GenericViewSet):
     Returns a list of matching chunk IDs with scores.
     """
     permission_classes = [IsAuthenticated]
+    pagination_class = SearchPagination
 
     @action(detail=False, methods=["get"], url_path="search")
     def search(self, request):
@@ -32,4 +33,7 @@ class SearchViewSet(viewsets.GenericViewSet):
         results = core_search(corpus_id, query)
         # results is list of (chunk_id, score)
         payload = [{"chunk_id": cid, "score": score} for cid, score in results]
+        page = self.paginate_queryset(payload)
+        if page is not None:
+            return self.get_paginated_response(page)
         return DRFResponse({"results": payload})
