@@ -10,6 +10,7 @@ from .views import (
     ResponseActionViewSet,
     TeacherReviewViewSet,
 )
+from .search_views import SearchViewSet
 
 router = DefaultRouter()
 router.register("conversations", ConversationViewSet, basename="conversation")
@@ -21,4 +22,6 @@ urlpatterns = [
     path("", include(router.urls)),
     # /history/ is a list-only view not a ViewSet detail, so wire it up separately
     path("history/", HistoryViewSet.as_view({"get": "list"}), name="history"),
+    # Search endpoint
+    path("search/", SearchViewSet.as_view({"get": "search"}), name="search"),
 ]
