@@ -48,6 +48,19 @@ class TextbookViewSet(
     serializer_class = TextbookSerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+    @action(detail=True, methods=["post"], url_path="ingest")
+    def ingest(self, request, pk=None):
+        """Start an ingestion job for this textbook.
+        Returns 202 Accepted and creates an IngestionJob.
+        """
+        textbook = self.get_object()
+        # Create a job record
+        job = IngestionJob.objects.create(textbook=textbook, status=IngestionJob.Status.QUEUED)
+        # Enqueue background task (Huey) – actual implementation in tasks.py
+        from .tasks import ingest_textbook_task
+        ingest_textbook_task.schedule((job.id,))
+        return Response(IngestionJobSerializer(job).data, status=202)
     pagination_class = None  # the frontend expects a plain list of textbooks
 
     def get_queryset(self):
@@ -139,6 +152,21 @@ class CorpusVersionViewSet(
 
     def get_serializer_class(self):
         return CorpusVersionCreateSerializer if self.action == "create" else CorpusVersionSerializer
+
+    @action(detail=True, methods=["post"], url_path="build-index")
+    def build_index(self, request, pk=None):
+        """Trigger building of the index for this corpus version.
+        Returns 202 Accepted and updates status to BUILDING.
+        """
+        corpus = self.get_object()
+        # Mark as building
+        corpus.status = CorpusVersion.Status.BUILDING
+        corpus.build_progress = 0
+        corpus.save(update_fields=["status", "build_progress"])
+        from .tasks import build_corpus_index_task
+        build_corpus_index_task.schedule((corpus.id,))
+        return Response(CorpusVersionSerializer(corpus).data, status=202)
+
 
     def get_permissions(self):
         if self.action == "create":
