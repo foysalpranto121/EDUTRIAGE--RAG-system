@@ -6,7 +6,7 @@ import uuid
 
 from django.db import transaction
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -63,9 +63,8 @@ class ConversationViewSet(
         return ConversationSerializer
 
     def get_queryset(self):
-        return (
-            Conversation.objects.filter(student=self.request.user)
-            .select_related("textbook", "scope_max_chapter")
+        return Conversation.objects.filter(student=self.request.user).select_related(
+            "textbook", "scope_max_chapter"
         )
 
     def create(self, request, *args, **kwargs):
@@ -113,10 +112,12 @@ class ConversationViewSet(
         # Enqueue the Huey job (outside the transaction so the DB row is committed first)
         try:
             from pipeline_adapter.jobs import enqueue_question_job
+
             enqueue_question_job(str(run.id))
         except Exception:
             # If Huey is not available (e.g. in tests with immediate mode), the job runs inline
             import logging
+
             logging.getLogger(__name__).exception("Failed to enqueue question job for run %s", run.id)
 
         return DRFResponse(PipelineRunSerializer(run).data, status=status.HTTP_202_ACCEPTED)
@@ -157,6 +158,7 @@ class PipelineRunViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
         # Non-researchers see only summaries (no payload, no signals detail)
         if not request.user.has_role(Role.RESEARCHER):
             from .serializers import TraceStepSerializer
+
             slim = [
                 {
                     "order": s.order,
@@ -174,12 +176,17 @@ class PipelineRunViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
             ]
             return DRFResponse({"run_id": str(run.id), "steps": slim})
         from .serializers import TraceStepSerializer
+
         return DRFResponse({"run_id": str(run.id), "steps": TraceStepSerializer(steps, many=True).data})
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         run = self.get_object()
-        if run.status in (PipelineRun.Status.SUCCEEDED, PipelineRun.Status.FAILED, PipelineRun.Status.CANCELLED):
+        if run.status in (
+            PipelineRun.Status.SUCCEEDED,
+            PipelineRun.Status.FAILED,
+            PipelineRun.Status.CANCELLED,
+        ):
             return DRFResponse(
                 {"code": "already_final", "message": f"Run is already {run.status}."},
                 status=status.HTTP_409_CONFLICT,
@@ -204,9 +211,7 @@ class ResponseActionViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Response.objects.select_related(
-            "run__question__conversation"
-        )
+        return Response.objects.select_related("run__question__conversation")
 
     def _get_response(self, pk):
         try:
@@ -253,7 +258,9 @@ class ResponseActionViewSet(viewsets.GenericViewSet):
         review = TeacherReview.objects.create(
             response=obj,
             requested_by=request.user,
-            reason=TeacherReview.Reason.DEFERRED if obj.outcome == Response.Outcome.DEFERRED else TeacherReview.Reason.FLAGGED,
+            reason=TeacherReview.Reason.DEFERRED
+            if obj.outcome == Response.Outcome.DEFERRED
+            else TeacherReview.Reason.FLAGGED,
             student_note=serializer.validated_data.get("student_note", ""),
         )
         return DRFResponse(TeacherReviewSerializer(review).data, status=status.HTTP_201_CREATED)
@@ -292,21 +299,26 @@ class HistoryViewSet(viewsets.GenericViewSet):
         for q in questions:
             try:
                 run = q.run
-                items.append({
-                    "question_id": q.id,
-                    "conversation_id": q.conversation_id,
-                    "text": q.text,
-                    "textbook_title": q.conversation.textbook.title,
-                    "status": run.status,
-                    "outcome": run.response.outcome if run.status == PipelineRun.Status.SUCCEEDED else None,
-                    "latency_ms": run.latency_ms,
-                    "created_at": q.created_at,
-                })
+                items.append(
+                    {
+                        "question_id": q.id,
+                        "conversation_id": q.conversation_id,
+                        "text": q.text,
+                        "textbook_title": q.conversation.textbook.title,
+                        "status": run.status,
+                        "outcome": run.response.outcome
+                        if run.status == PipelineRun.Status.SUCCEEDED
+                        else None,
+                        "latency_ms": run.latency_ms,
+                        "created_at": q.created_at,
+                    }
+                )
             except PipelineRun.DoesNotExist:
                 pass
 
         # Manual pagination
         from apps.common.pagination import StandardPagination
+
         paginator = StandardPagination()
         paginator.request = request
         page = paginator.paginate_queryset(items, request)

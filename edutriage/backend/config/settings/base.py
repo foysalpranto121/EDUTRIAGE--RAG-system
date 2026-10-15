@@ -181,7 +181,7 @@ HUEY = {
     "huey_class": "huey.SqliteHuey",  # ships with huey, no extra install needed
     "name": "edutriage",
     "filename": str(DATA_DIR / "huey_queue.db"),
-    "results": False,       # We don't need Huey's result store; we write to PostgreSQL
+    "results": False,  # We don't need Huey's result store; we write to PostgreSQL
     "store_none": False,
     "immediate": env.bool("HUEY_IMMEDIATE", default=False),  # True in tests
     "immediate_use_memory": True,

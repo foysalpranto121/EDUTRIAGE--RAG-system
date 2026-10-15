@@ -59,8 +59,10 @@ class TextbookViewSet(
         job = IngestionJob.objects.create(textbook=textbook, status=IngestionJob.Status.QUEUED)
         # Enqueue background task (Huey) – actual implementation in tasks.py
         from .tasks import ingest_textbook_task
+
         ingest_textbook_task.schedule((job.id,))
         return Response(IngestionJobSerializer(job).data, status=202)
+
     pagination_class = None  # the frontend expects a plain list of textbooks
 
     def get_queryset(self):
@@ -164,9 +166,9 @@ class CorpusVersionViewSet(
         corpus.build_progress = 0
         corpus.save(update_fields=["status", "build_progress"])
         from .tasks import build_corpus_index_task
+
         build_corpus_index_task.schedule((corpus.id,))
         return Response(CorpusVersionSerializer(corpus).data, status=202)
-
 
     def get_permissions(self):
         if self.action == "create":

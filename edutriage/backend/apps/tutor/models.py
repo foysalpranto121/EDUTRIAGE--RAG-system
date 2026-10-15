@@ -69,9 +69,7 @@ class PipelineRun(models.Model):
         CorpusVersion, null=True, blank=True, on_delete=models.SET_NULL, related_name="runs"
     )
 
-    status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.QUEUED, db_index=True
-    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED, db_index=True)
 
     queued_at = models.DateTimeField(auto_now_add=True, db_index=True)
     started_at = models.DateTimeField(null=True, blank=True)

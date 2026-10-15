@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import random
 import time
-from dataclasses import replace
 
 from edutriage_core.contract.schemas import (
     CitationOut,
@@ -32,8 +31,8 @@ from edutriage_core.contract.schemas import (
     PipelineInput,
     PipelineOutput,
     PremiseOut,
-    TraceStep,
     TraceSink,
+    TraceStep,
     TriageDecision,
     null_sink,
 )
@@ -90,9 +89,15 @@ def _step(
 DUMMY_CHUNKS = [
     {"id": 1, "text": "The Moon orbits Earth and does not produce its own light; it reflects sunlight."},
     {"id": 2, "text": "Photosynthesis converts light energy into chemical energy stored in glucose."},
-    {"id": 3, "text": "Newton's first law states that an object at rest stays at rest unless acted upon by a net force."},
+    {
+        "id": 3,
+        "text": "Newton's first law states that an object at rest stays at rest unless acted upon by a net force.",
+    },
     {"id": 4, "text": "Water molecules consist of two hydrogen atoms covalently bonded to one oxygen atom."},
-    {"id": 5, "text": "The mitochondria are the powerhouse of the cell, producing ATP through cellular respiration."},
+    {
+        "id": 5,
+        "text": "The mitochondria are the powerhouse of the cell, producing ATP through cellular respiration.",
+    },
 ]
 
 
@@ -103,6 +108,7 @@ def _citation(chunk_id: int, score: float) -> CitationOut:
 # ---------------------------------------------------------------------------
 # Scenario helpers
 # ---------------------------------------------------------------------------
+
 
 def _scenario_answered(
     sink: TraceSink,
@@ -117,35 +123,55 @@ def _scenario_answered(
     # --- Stage 1: retrieve ---
     _sleep(0.8, fast)
     chunk_ids = rng.sample([c["id"] for c in DUMMY_CHUNKS], k=3)
-    _step(sink, run_id, 1, "retrieve",
-          f"Retrieved {len(chunk_ids)} chunks (top score {rng.uniform(0.65, 0.92):.2f})",
-          duration_ms=int(rng.uniform(400, 900)),
-          signals={"top_rerank_score": round(rng.uniform(0.65, 0.92), 3), "n_chunks": len(chunk_ids)},
-          payload={"chunk_ids": chunk_ids})
+    _step(
+        sink,
+        run_id,
+        1,
+        "retrieve",
+        f"Retrieved {len(chunk_ids)} chunks (top score {rng.uniform(0.65, 0.92):.2f})",
+        duration_ms=int(rng.uniform(400, 900)),
+        signals={"top_rerank_score": round(rng.uniform(0.65, 0.92), 3), "n_chunks": len(chunk_ids)},
+        payload={"chunk_ids": chunk_ids},
+    )
 
     # --- Stage 2: premise_check ---
     _sleep(0.5, fast)
-    _step(sink, run_id, 2, "premise_check",
-          "No false premise detected in the question.",
-          duration_ms=int(rng.uniform(200, 400)),
-          signals={"false_premise_prob": round(rng.uniform(0.01, 0.12), 3)})
+    _step(
+        sink,
+        run_id,
+        2,
+        "premise_check",
+        "No false premise detected in the question.",
+        duration_ms=int(rng.uniform(200, 400)),
+        signals={"false_premise_prob": round(rng.uniform(0.01, 0.12), 3)},
+    )
 
     # --- Stage 3: draft ---
     _sleep(1.2, fast)
-    _step(sink, run_id, 3, "draft",
-          "First draft generated.",
-          duration_ms=int(rng.uniform(800, 1500)),
-          signals={"draft_tokens": rng.randint(60, 200)},
-          payload={"draft": f"[Mock answer to: {question[:80]}]"})
+    _step(
+        sink,
+        run_id,
+        3,
+        "draft",
+        "First draft generated.",
+        duration_ms=int(rng.uniform(800, 1500)),
+        signals={"draft_tokens": rng.randint(60, 200)},
+        payload={"draft": f"[Mock answer to: {question[:80]}]"},
+    )
 
     # --- Stage 4: verify ---
     _sleep(0.6, fast)
     if need_repair:
         verify_score = round(rng.uniform(0.30, 0.54), 3)
-        _step(sink, run_id, 4, "verify",
-              f"Claim support low ({verify_score}). Flagging for repair.",
-              duration_ms=int(rng.uniform(400, 700)),
-              signals={"claim_support": verify_score, "answer_support": round(rng.uniform(0.35, 0.55), 3)})
+        _step(
+            sink,
+            run_id,
+            4,
+            "verify",
+            f"Claim support low ({verify_score}). Flagging for repair.",
+            duration_ms=int(rng.uniform(400, 700)),
+            signals={"claim_support": verify_score, "answer_support": round(rng.uniform(0.35, 0.55), 3)},
+        )
 
         # --- Stage 5: triage ---
         _sleep(0.3, fast)
@@ -161,36 +187,56 @@ def _scenario_answered(
                 "defer": round(rng.uniform(0.02, 0.08), 3),
             },
         )
-        _step(sink, run_id, 5, "triage",
-              f"Triage: {failure_type} → action: reground (round 1)",
-              duration_ms=int(rng.uniform(150, 300)),
-              decision=triage_decision)
+        _step(
+            sink,
+            run_id,
+            5,
+            "triage",
+            f"Triage: {failure_type} → action: reground (round 1)",
+            duration_ms=int(rng.uniform(150, 300)),
+            decision=triage_decision,
+        )
 
         # --- Stage 6: action (repair round 1) ---
         _sleep(1.0, fast)
-        _step(sink, run_id, 6, "action",
-              "Regrounding: re-aligning answer to retrieved evidence.",
-              duration_ms=int(rng.uniform(600, 1200)),
-              action="reground",
-              round_=1,
-              payload={"repaired_draft": f"[Repaired answer to: {question[:80]}]"})
+        _step(
+            sink,
+            run_id,
+            6,
+            "action",
+            "Regrounding: re-aligning answer to retrieved evidence.",
+            duration_ms=int(rng.uniform(600, 1200)),
+            action="reground",
+            round_=1,
+            payload={"repaired_draft": f"[Repaired answer to: {question[:80]}]"},
+        )
 
         # --- Stage 7: verify round 2 ---
         _sleep(0.5, fast)
         verify_score2 = round(rng.uniform(0.72, 0.91), 3)
-        _step(sink, run_id, 7, "verify",
-              f"Claim support after repair: {verify_score2}. Accepted.",
-              duration_ms=int(rng.uniform(400, 700)),
-              round_=1,
-              signals={"claim_support": verify_score2, "answer_support": round(rng.uniform(0.70, 0.90), 3)})
+        _step(
+            sink,
+            run_id,
+            7,
+            "verify",
+            f"Claim support after repair: {verify_score2}. Accepted.",
+            duration_ms=int(rng.uniform(400, 700)),
+            round_=1,
+            signals={"claim_support": verify_score2, "answer_support": round(rng.uniform(0.70, 0.90), 3)},
+        )
 
         order_next = 8
     else:
         verify_score = round(rng.uniform(0.72, 0.95), 3)
-        _step(sink, run_id, 4, "verify",
-              f"Claim support: {verify_score}. First draft accepted.",
-              duration_ms=int(rng.uniform(400, 700)),
-              signals={"claim_support": verify_score, "answer_support": round(rng.uniform(0.72, 0.95), 3)})
+        _step(
+            sink,
+            run_id,
+            4,
+            "verify",
+            f"Claim support: {verify_score}. First draft accepted.",
+            duration_ms=int(rng.uniform(400, 700)),
+            signals={"claim_support": verify_score, "answer_support": round(rng.uniform(0.72, 0.95), 3)},
+        )
         order_next = 5
 
     # --- Gate stage ---
@@ -198,17 +244,20 @@ def _scenario_answered(
     r = round(rng.uniform(0.72, 0.95), 3)
     lambda_hat = 0.50
     gate_decision = GateDecision(kind="gate", r=r, lambda_hat=lambda_hat, alpha=0.10, released=True)
-    _step(sink, run_id, order_next, "gate",
-          f"Gate passed (r={r} ≥ λ̂={lambda_hat}). Answer released.",
-          duration_ms=int(rng.uniform(50, 150)),
-          signals={"r": r, "lambda_hat": lambda_hat},
-          decision=gate_decision)
+    _step(
+        sink,
+        run_id,
+        order_next,
+        "gate",
+        f"Gate passed (r={r} ≥ λ̂={lambda_hat}). Answer released.",
+        duration_ms=int(rng.uniform(50, 150)),
+        signals={"r": r, "lambda_hat": lambda_hat},
+        decision=gate_decision,
+    )
     order_next += 1
 
     # --- Output stage ---
-    _step(sink, run_id, order_next, "output",
-          "Response assembled.",
-          duration_ms=20)
+    _step(sink, run_id, order_next, "output", "Response assembled.", duration_ms=20)
 
     chunk_a, chunk_b = chunk_ids[0], chunk_ids[1]
     return PipelineOutput(
@@ -241,16 +290,26 @@ def _scenario_premise_corrected(
 ) -> PipelineOutput:
     """Premise-corrected outcome (misconception detected)."""
     _sleep(0.7, fast)
-    _step(sink, run_id, 1, "retrieve",
-          "Retrieved 4 chunks (top score 0.88).",
-          duration_ms=560,
-          signals={"top_rerank_score": 0.88, "n_chunks": 4})
+    _step(
+        sink,
+        run_id,
+        1,
+        "retrieve",
+        "Retrieved 4 chunks (top score 0.88).",
+        duration_ms=560,
+        signals={"top_rerank_score": 0.88, "n_chunks": 4},
+    )
 
     _sleep(0.8, fast)
-    _step(sink, run_id, 2, "premise_check",
-          "False premise detected: question assumes the Moon produces its own light.",
-          duration_ms=620,
-          signals={"false_premise_prob": 0.94, "osr": 0.02})
+    _step(
+        sink,
+        run_id,
+        2,
+        "premise_check",
+        "False premise detected: question assumes the Moon produces its own light.",
+        duration_ms=620,
+        signals={"false_premise_prob": 0.94, "osr": 0.02},
+    )
 
     _sleep(0.5, fast)
     triage_decision = TriageDecision(
@@ -259,26 +318,41 @@ def _scenario_premise_corrected(
         failure_type="false_premise",
         probabilities={"correct_premise": 0.91, "accept": 0.04, "defer": 0.05},
     )
-    _step(sink, run_id, 3, "triage",
-          "Triage: false_premise → correct_premise",
-          duration_ms=220,
-          decision=triage_decision)
+    _step(
+        sink,
+        run_id,
+        3,
+        "triage",
+        "Triage: false_premise → correct_premise",
+        duration_ms=220,
+        decision=triage_decision,
+    )
 
     _sleep(1.2, fast)
-    _step(sink, run_id, 4, "action",
-          "Correcting false premise and generating corrected answer.",
-          duration_ms=1100,
-          action="correct_premise",
-          round_=1)
+    _step(
+        sink,
+        run_id,
+        4,
+        "action",
+        "Correcting false premise and generating corrected answer.",
+        duration_ms=1100,
+        action="correct_premise",
+        round_=1,
+    )
 
     _sleep(0.5, fast)
     r = 0.85
     gate_decision = GateDecision(kind="gate", r=r, lambda_hat=0.50, alpha=0.10, released=True)
-    _step(sink, run_id, 5, "gate",
-          f"Gate passed (r={r} ≥ λ̂=0.50). Premise-corrected response released.",
-          duration_ms=80,
-          signals={"r": r, "lambda_hat": 0.50},
-          decision=gate_decision)
+    _step(
+        sink,
+        run_id,
+        5,
+        "gate",
+        f"Gate passed (r={r} ≥ λ̂=0.50). Premise-corrected response released.",
+        duration_ms=80,
+        signals={"r": r, "lambda_hat": 0.50},
+        decision=gate_decision,
+    )
 
     _step(sink, run_id, 6, "output", "Response assembled.", duration_ms=15)
 
@@ -313,16 +387,26 @@ def _scenario_deferred(
 ) -> PipelineOutput:
     """Out-of-syllabus deferral."""
     _sleep(0.5, fast)
-    _step(sink, run_id, 1, "retrieve",
-          "Retrieved 2 chunks; out-of-scope term ratio high (0.72).",
-          duration_ms=420,
-          signals={"top_rerank_score": 0.38, "n_chunks": 2, "osr": 0.72})
+    _step(
+        sink,
+        run_id,
+        1,
+        "retrieve",
+        "Retrieved 2 chunks; out-of-scope term ratio high (0.72).",
+        duration_ms=420,
+        signals={"top_rerank_score": 0.38, "n_chunks": 2, "osr": 0.72},
+    )
 
     _sleep(0.4, fast)
-    _step(sink, run_id, 2, "premise_check",
-          "No false premise detected.",
-          duration_ms=200,
-          signals={"false_premise_prob": 0.08})
+    _step(
+        sink,
+        run_id,
+        2,
+        "premise_check",
+        "No false premise detected.",
+        duration_ms=200,
+        signals={"false_premise_prob": 0.08},
+    )
 
     _sleep(0.4, fast)
     triage_decision = TriageDecision(
@@ -331,19 +415,29 @@ def _scenario_deferred(
         failure_type="out_of_syllabus",
         probabilities={"defer": 0.88, "re_retrieve": 0.07, "accept": 0.05},
     )
-    _step(sink, run_id, 3, "triage",
-          "Triage: out_of_syllabus → defer",
-          duration_ms=180,
-          decision=triage_decision)
+    _step(
+        sink,
+        run_id,
+        3,
+        "triage",
+        "Triage: out_of_syllabus → defer",
+        duration_ms=180,
+        decision=triage_decision,
+    )
 
     _sleep(0.3, fast)
     r = 0.22
     gate_decision = GateDecision(kind="gate", r=r, lambda_hat=0.50, alpha=0.10, released=False)
-    _step(sink, run_id, 4, "gate",
-          f"Gate blocked (r={r} < λ̂=0.50). Deferring to teacher.",
-          duration_ms=60,
-          signals={"r": r, "lambda_hat": 0.50},
-          decision=gate_decision)
+    _step(
+        sink,
+        run_id,
+        4,
+        "gate",
+        f"Gate blocked (r={r} < λ̂=0.50). Deferring to teacher.",
+        duration_ms=60,
+        signals={"r": r, "lambda_hat": 0.50},
+        decision=gate_decision,
+    )
 
     _step(sink, run_id, 5, "output", "Deferral response assembled.", duration_ms=10)
 
@@ -370,6 +464,7 @@ def _scenario_deferred(
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 def run_mock_pipeline(
     pipeline_input: PipelineInput,
     trace_sink: TraceSink = null_sink,
@@ -386,9 +481,15 @@ def run_mock_pipeline(
     # Failure hook
     if "fail" in q:
         _sleep(1.0, fast)
-        _step(trace_sink, pipeline_input.run_id, 1, "retrieve",
-              "LLM server unreachable.", duration_ms=800,
-              signals={"error": "connection_refused"})
+        _step(
+            trace_sink,
+            pipeline_input.run_id,
+            1,
+            "retrieve",
+            "LLM server unreachable.",
+            duration_ms=800,
+            signals={"error": "connection_refused"},
+        )
         return PipelineOutput(
             outcome="deferred",  # safety fallback
             released=False,
@@ -405,7 +506,9 @@ def run_mock_pipeline(
         "plants make food from water",
     ]
     if any(t in q for t in misconception_triggers):
-        return _scenario_premise_corrected(trace_sink, pipeline_input.run_id, pipeline_input.question, rng, fast)
+        return _scenario_premise_corrected(
+            trace_sink, pipeline_input.run_id, pipeline_input.question, rng, fast
+        )
 
     # Out-of-syllabus deferral
     oos_triggers = [

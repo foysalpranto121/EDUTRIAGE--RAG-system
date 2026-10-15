@@ -3,6 +3,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .search_views import SearchViewSet
 from .views import (
     ConversationViewSet,
     HistoryViewSet,
@@ -10,7 +11,6 @@ from .views import (
     ResponseActionViewSet,
     TeacherReviewViewSet,
 )
-from .search_views import SearchViewSet
 
 router = DefaultRouter()
 router.register("conversations", ConversationViewSet, basename="conversation")

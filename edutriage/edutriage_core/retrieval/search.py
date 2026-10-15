@@ -1,17 +1,20 @@
 # Search orchestrator that combines BM25 and dense results.
 # Configurable weighting (defaults to 0.5 each) read from Django settings.
 
-from .bm25 import search_bm25
-from .dense import search_dense
 import logging
 
+from .bm25 import search_bm25
+from .dense import search_dense
+
 logger = logging.getLogger(__name__)
+
 
 def search(corpus_id: int, query: str, top_k: int = 10):
     """Unified search across BM25 and dense indexes.
     We pull configurable weights from Django settings (default 0.5 each).
     """
     from django.conf import settings
+
     BM25_WEIGHT = getattr(settings, "SEARCH_BM25_WEIGHT", 0.5)
     DENSE_WEIGHT = getattr(settings, "SEARCH_DENSE_WEIGHT", 0.5)
 

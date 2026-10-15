@@ -13,8 +13,9 @@ No Django imports anywhere in this package.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 # ---------------------------------------------------------------------------
 # Shared constants (also used in serializers / migration choices)

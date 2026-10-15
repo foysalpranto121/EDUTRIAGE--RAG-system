@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timezone
 
 from django.conf import settings
 from django.utils import timezone as dj_timezone
@@ -27,6 +26,7 @@ logger = logging.getLogger(__name__)
 def _get_huey():
     """Import huey lazily so this module can be imported in tests without huey installed."""
     from huey.contrib.djhuey import HUEY as huey
+
     return huey
 
 
@@ -59,12 +59,13 @@ def _execute_question(run_id: str) -> None:
     Worker-side logic: load the run, call the pipeline, persist the response.
     Called inside the Huey worker thread.
     """
-    from apps.tutor.models import PipelineRun, Response, Citation, Chunk
     from edutriage_core.contract.schemas import (
         PipelineInput,
         PipelineScope,
         PipelineSystem,
     )
+
+    from apps.tutor.models import Citation, PipelineRun, Response
     from pipeline_adapter.registry import get as get_pipeline
     from pipeline_adapter.trace_sink import django_trace_sink
 
@@ -119,10 +120,17 @@ def _execute_question(run_id: str) -> None:
         run.latency_ms = elapsed_ms
         run.status = PipelineRun.Status.SUCCEEDED
         run.finished_at = dj_timezone.now()
-        run.save(update_fields=[
-            "status", "finished_at", "latency_ms",
-            "llm_calls", "tokens_in", "tokens_out", "peak_vram_mb",
-        ])
+        run.save(
+            update_fields=[
+                "status",
+                "finished_at",
+                "latency_ms",
+                "llm_calls",
+                "tokens_in",
+                "tokens_out",
+                "peak_vram_mb",
+            ]
+        )
 
         # Persist the response
         nearest_lesson_id = None
@@ -132,6 +140,7 @@ def _execute_question(run_id: str) -> None:
         premise_citation = None
         if output.premise and output.premise.citation:
             from dataclasses import asdict
+
             premise_citation = asdict(output.premise.citation)
 
         response = Response.objects.create(
@@ -139,7 +148,17 @@ def _execute_question(run_id: str) -> None:
             outcome=output.outcome,
             short_answer=output.short_answer,
             explanation=[
-                {"text": s.text, "citations": [{"chunk_id": c.chunk_id, "support_score": c.support_score, "label": c.label} for c in s.citations]}
+                {
+                    "text": s.text,
+                    "citations": [
+                        {
+                            "chunk_id": c.chunk_id,
+                            "support_score": c.support_score,
+                            "label": c.label,
+                        }
+                        for c in s.citations
+                    ],
+                }
                 for s in output.explanation
             ],
             premise_statement=output.premise.statement if output.premise else "",

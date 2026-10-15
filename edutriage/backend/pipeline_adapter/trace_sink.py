@@ -9,7 +9,7 @@ the API's read queries.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from edutriage_core.contract.schemas import TraceStep as CoreTraceStep
 
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 def _to_dt(unix_ts: float):
     """Convert a Unix timestamp (float) to a timezone-aware datetime."""
-    return datetime.fromtimestamp(unix_ts, tz=timezone.utc)
+    return datetime.fromtimestamp(unix_ts, tz=UTC)
 
 
 def django_trace_sink(run_id: str, step: CoreTraceStep) -> None:
@@ -30,12 +30,14 @@ def django_trace_sink(run_id: str, step: CoreTraceStep) -> None:
     It is only called from within the worker thread, after Django is set up.
     """
     # Import inside the function so this module can be imported safely in edutriage_core tests
-    from apps.tutor.models import PipelineRun, TraceStep as DbTraceStep
+    from apps.tutor.models import PipelineRun
+    from apps.tutor.models import TraceStep as DbTraceStep
 
     try:
         decision_data = None
         if step.decision is not None:
             from dataclasses import asdict
+
             decision_data = asdict(step.decision)
 
         DbTraceStep.objects.create(

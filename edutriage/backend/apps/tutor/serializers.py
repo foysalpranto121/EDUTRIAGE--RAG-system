@@ -1,14 +1,11 @@
 """Tutor serializers – shapes match frontend types.ts (plan §6 pipeline contract)."""
 
-from datetime import datetime, timezone
-
 from django.utils import timezone as dj_timezone
 from rest_framework import serializers
 
-from apps.curriculum.models import Chapter, Chunk, Lesson
+from apps.curriculum.models import Chapter, Lesson
 
 from .models import Conversation, Feedback, PipelineRun, Question, Response, TeacherReview, TraceStep
-
 
 # ---------------------------------------------------------------------------
 # Nested helpers
@@ -338,13 +335,13 @@ class ConversationCreateSerializer(serializers.Serializer):
         try:
             textbook = Textbook.objects.get(pk=data["textbook_id"])
         except Textbook.DoesNotExist:
-            raise serializers.ValidationError({"textbook_id": "Textbook not found."})
+            raise serializers.ValidationError({"textbook_id": "Textbook not found."}) from None
         try:
             chapter = Chapter.objects.get(textbook=textbook, number=data["scope_chapter_number"])
         except Chapter.DoesNotExist:
             raise serializers.ValidationError(
                 {"scope_chapter_number": "No chapter with this number in the selected textbook."}
-            )
+            ) from None
         data["textbook"] = textbook
         data["scope_max_chapter"] = chapter
         return data
@@ -362,7 +359,9 @@ class QuestionCreateSerializer(serializers.Serializer):
 class FeedbackCreateSerializer(serializers.Serializer):
     helpful = serializers.BooleanField(required=False, allow_null=True)
     flagged = serializers.BooleanField(required=False, default=False)
-    flag_reason = serializers.ChoiceField(choices=Feedback.FlagReason.choices, required=False, allow_blank=True)
+    flag_reason = serializers.ChoiceField(
+        choices=Feedback.FlagReason.choices, required=False, allow_blank=True
+    )
     comment = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 

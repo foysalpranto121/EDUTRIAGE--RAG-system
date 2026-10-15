@@ -1,12 +1,13 @@
 import logging
 from datetime import datetime
+
 from django.utils import timezone
-from django.conf import settings
-from huey import crontab
 from huey.contrib.djhuey import task
-from .models import IngestionJob, CorpusVersion
+
+from .models import CorpusVersion, IngestionJob
 
 logger = logging.getLogger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # Ingestion task (placeholder implementation)
@@ -34,6 +35,7 @@ def ingest_textbook_task(job_id: int):
         logger.info(f"Ingestion job {job_id} completed")
     except IngestionJob.DoesNotExist:
         logger.error(f"Ingestion job {job_id} not found")
+
 
 # ---------------------------------------------------------------------------
 # Corpus index building task (placeholder implementation)

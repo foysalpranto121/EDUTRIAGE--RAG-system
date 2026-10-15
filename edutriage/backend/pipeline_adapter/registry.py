@@ -9,7 +9,7 @@ Only "mock" is registered here.  Real pipelines and baselines are added in Phase
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, TraceSink
 
