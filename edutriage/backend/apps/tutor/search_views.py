@@ -1,11 +1,12 @@
-# Search endpoint for tutor app – uses core retrieval utilities.
+# Search endpoint for tutor app – uses the Django side of the retrieval layer.
 
-from edutriage_core.retrieval.search import search as core_search
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response as DRFResponse
+
+from apps.curriculum.retrieval import search_corpus
 
 
 class SearchPagination(PageNumberPagination):
@@ -32,7 +33,7 @@ class SearchViewSet(viewsets.GenericViewSet):
             corpus_id = int(corpus_id)
         except ValueError:
             return DRFResponse({"error": "corpus_id must be integer"}, status=400)
-        results = core_search(corpus_id, query)
+        results = search_corpus(corpus_id, query)
         # results is list of (chunk_id, score)
         payload = [{"chunk_id": cid, "score": score} for cid, score in results]
         page = self.paginate_queryset(payload)

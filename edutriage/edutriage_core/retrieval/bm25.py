@@ -1,69 +1,88 @@
-# BM25 search utilities using Whoosh (pure python).
-# This is a lightweight implementation that builds an in‑memory index
-# from Chunk objects of a given CorpusVersion and provides a simple
-# `search(query, top_k=10)` function.
+"""Okapi BM25 over plain documents – pure Python, no Django, no third-party deps.
 
-import logging
-import os
+The index is built from the documents handed over by the caller, so the same
+code works for the tutor, for an experiment batch and for a notebook.
+"""
 
-from django.conf import settings
-from whoosh.analysis import StemmingAnalyzer
-from whoosh.fields import ID, NUMERIC, TEXT, Schema
-from whoosh.index import create_in, open_dir
-from whoosh.qparser import MultifieldParser
+from __future__ import annotations
 
-from ..apps.curriculum.models import Chunk, CorpusVersion
+import math
+from collections import Counter
+from dataclasses import dataclass, field
 
-logger = logging.getLogger(__name__)
+from .documents import Document
+from .tokenize import tokenize
 
-INDEX_ROOT = getattr(settings, "BM25_INDEX_ROOT", "bm25_index")
+K1 = 1.5
+B = 0.75
 
 
-def _build_schema() -> Schema:
-    return Schema(
-        id=ID(stored=True, unique=True),
-        text=TEXT(analyzer=StemmingAnalyzer(), stored=True),
-        lesson_id=NUMERIC(stored=True),
-    )
+@dataclass
+class Bm25Index:
+    """Pre-computed BM25 statistics for a document collection."""
+
+    chunk_ids: list[int] = field(default_factory=list)
+    doc_tokens: list[list[str]] = field(default_factory=list)
+    doc_len: list[int] = field(default_factory=list)
+    doc_freq: Counter = field(default_factory=Counter)
+    avgdl: float = 0.0
+
+    @classmethod
+    def build(cls, documents: list[Document]) -> "Bm25Index":
+        index = cls()
+        for doc in documents:
+            tokens = tokenize(doc.text)
+            index.chunk_ids.append(doc.chunk_id)
+            index.doc_tokens.append(tokens)
+            index.doc_len.append(len(tokens))
+            index.doc_freq.update(set(tokens))
+        total = sum(index.doc_len)
+        index.avgdl = (total / len(index.doc_len)) if index.doc_len else 0.0
+        return index
+
+    @property
+    def n_docs(self) -> int:
+        return len(self.chunk_ids)
+
+    def idf(self, term: str) -> float:
+        df = self.doc_freq.get(term, 0)
+        if df == 0:
+            return 0.0
+        return math.log(1.0 + (self.n_docs - df + 0.5) / (df + 0.5))
+
+    def score_document(self, doc_index: int, query_terms: list[str]) -> float:
+        if self.avgdl <= 0:
+            return 0.0
+        tokens = self.doc_tokens[doc_index]
+        if not tokens:
+            return 0.0
+        counts = Counter(tokens)
+        dl = self.doc_len[doc_index]
+        score = 0.0
+        for term in query_terms:
+            freq = counts.get(term, 0)
+            if not freq:
+                continue
+            denom = freq + K1 * (1.0 - B + B * dl / self.avgdl)
+            score += self.idf(term) * (freq * (K1 + 1.0)) / denom
+        return score
+
+    def search(self, query_terms: list[str], top_k: int = 10) -> list[tuple[int, float]]:
+        if not query_terms or not self.n_docs:
+            return []
+        scored = []
+        for i in range(self.n_docs):
+            score = self.score_document(i, query_terms)
+            if score > 0:
+                scored.append((self.chunk_ids[i], score))
+        scored.sort(key=lambda pair: (-pair[1], pair[0]))
+        return scored[:top_k]
 
 
-def _get_index_path(corpus_id: int) -> str:
-    return os.path.join(INDEX_ROOT, f"corpus_{corpus_id}")
+def build_bm25_index(documents: list[Document]) -> Bm25Index:
+    return Bm25Index.build(documents)
 
 
-def build_bm25_index(corpus_id: int) -> None:
-    """Create (or rebuild) a Whoosh BM25 index for the given ``corpus_id``.
-    The index lives under ``BM25_INDEX_ROOT`` and is recreated from all
-    ``Chunk`` rows that belong to textbooks linked to the ``CorpusVersion``.
-    ``held_out_lessons`` are omitted automatically via the ``Chunk`` query.
-    """
-    index_path = _get_index_path(corpus_id)
-    os.makedirs(index_path, exist_ok=True)
-    schema = _build_schema()
-    ix = create_in(index_path, schema)
-    writer = ix.writer()
-    corpus = CorpusVersion.objects.get(pk=corpus_id)
-    # Exclude held‑out lessons
-    held_out = corpus.held_out_lessons.values_list("id", flat=True)
-    lesson_ids = corpus.textbooks.values_list("chapters__lessons__id", flat=True)
-    chunks = Chunk.objects.filter(lesson__in=lesson_ids).exclude(lesson_id__in=held_out)
-    for c in chunks.iterator():
-        writer.add_document(id=str(c.id), text=c.text, lesson_id=c.lesson_id)
-    writer.commit()
-    logger.info("BM25 index built for corpus %s (%d chunks)", corpus_id, chunks.count())
-
-
-def search_bm25(corpus_id: int, query: str, top_k: int = 10) -> list[tuple[int, float]]:
-    """Search the BM25 index for *query* returning a list of ``(chunk_id, score)``.
-    If the index does not exist we build it on‑the‑fly (best‑effort).
-    """
-    index_path = _get_index_path(corpus_id)
-    if not os.path.isdir(index_path):
-        logger.warning("BM25 index missing for corpus %s – building on‑demand", corpus_id)
-        build_bm25_index(corpus_id)
-    ix = open_dir(index_path)
-    qp = MultifieldParser(["text"], schema=ix.schema)
-    q = qp.parse(query)
-    with ix.searcher() as searcher:
-        results = searcher.search(q, limit=top_k)
-        return [(int(r["id"]), r.score) for r in results]
+def search_bm25(documents: list[Document], query: str, top_k: int = 10) -> list[tuple[int, float]]:
+    """Search a document collection with BM25. Returns ``(chunk_id, score)`` pairs."""
+    return Bm25Index.build(documents).search(tokenize(query), top_k)

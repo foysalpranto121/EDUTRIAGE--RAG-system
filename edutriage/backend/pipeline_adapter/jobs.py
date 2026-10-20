@@ -1,15 +1,13 @@
 """
 Huey configuration and task definitions (plan §7.4).
 
-One thread, one GPU.  Question jobs get HIGH priority; experiment batches get NORMAL.
-All persistent data goes to PostgreSQL; only the job queue messages live in the
-SQLite file at data/huey_queue.db.
+One thread, one GPU.  A student question has a higher priority than an
+experiment batch, so an interactive question never waits behind a long run.
+All persistent data goes to PostgreSQL; only the job queue messages live in
+the SQLite file at data/huey_queue.db.
 
 Usage:
-    # From manage.py
     python manage.py run_huey --workers 1
-
-The Huey instance is configured in settings (HUEY dict) and imported here.
 """
 
 from __future__ import annotations
@@ -19,39 +17,48 @@ import time
 
 from django.conf import settings
 from django.utils import timezone as dj_timezone
+from huey.contrib.djhuey import task
 
 logger = logging.getLogger(__name__)
 
-
-def _get_huey():
-    """Import huey lazily so this module can be imported in tests without huey installed."""
-    from huey.contrib.djhuey import HUEY as huey
-
-    return huey
+# Huey processes the highest priority first (SqliteHuey orders the task table
+# by "priority desc, id asc").
+QUESTION_PRIORITY = 100
+EXPERIMENT_PRIORITY = 10
 
 
 # ---------------------------------------------------------------------------
-# Answer-question job
+# Tasks
 # ---------------------------------------------------------------------------
+
+
+@task(priority=QUESTION_PRIORITY)
+def run_question_job(run_id: str) -> None:
+    """Answer one student question."""
+    _execute_question(run_id)
+
+
+@task(priority=EXPERIMENT_PRIORITY)
+def run_experiment_job(experiment_id: str) -> None:
+    """Run one experiment batch."""
+    from pipeline_adapter.experiment_runner import run_experiment
+
+    run_experiment(experiment_id)
 
 
 def enqueue_question_job(run_id: str) -> None:
-    """Enqueue a high-priority job to run the pipeline for the given PipelineRun UUID."""
-    _run_question_job(str(run_id), priority=10)
+    """Enqueue a job to run the pipeline for the given PipelineRun UUID."""
+    run_question_job(str(run_id))
 
 
-def _run_question_job(run_id_str: str, priority: int = 10) -> None:
-    """
-    The actual Huey task.  Separated so it is easy to call directly in tests
-    (with Huey in immediate mode) or to schedule with priority.
-    """
-    huey = _get_huey()
+def enqueue_experiment_job(experiment_id: str) -> None:
+    """Enqueue the experiment runner for the given Experiment UUID."""
+    run_experiment_job(str(experiment_id))
 
-    @huey.task(priority=priority, context=True)
-    def _task(run_id: str):
-        _execute_question(run_id)
 
-    _task(run_id_str)
+# ---------------------------------------------------------------------------
+# Worker-side logic: answer a question
+# ---------------------------------------------------------------------------
 
 
 def _execute_question(run_id: str) -> None:
@@ -59,13 +66,9 @@ def _execute_question(run_id: str) -> None:
     Worker-side logic: load the run, call the pipeline, persist the response.
     Called inside the Huey worker thread.
     """
-    from edutriage_core.contract.schemas import (
-        PipelineInput,
-        PipelineScope,
-        PipelineSystem,
-    )
-
+    from apps.system.heartbeat import beat
     from apps.tutor.models import Citation, PipelineRun, Response
+    from pipeline_adapter.context import build_pipeline_input
     from pipeline_adapter.registry import get as get_pipeline
     from pipeline_adapter.trace_sink import django_trace_sink
 
@@ -80,18 +83,16 @@ def _execute_question(run_id: str) -> None:
         run.started_at = dj_timezone.now()
         run.save(update_fields=["status", "started_at"])
 
-        # Build the pipeline input
         conversation = run.question.conversation
-        pipeline_fn = get_pipeline(run.system_key)
+        beat("question", (run.question.text or "")[:80])
 
-        pipeline_input = PipelineInput(
+        pipeline_fn = get_pipeline(run.system_key)
+        pipeline_input = build_pipeline_input(
             run_id=run_id,
             question=run.question.text,
-            scope=PipelineScope(
-                textbook_id=conversation.textbook_id,
-                max_chapter=conversation.scope_max_chapter.number,
-            ),
-            system=PipelineSystem(key=run.system_key),
+            textbook=conversation.textbook,
+            max_chapter=conversation.scope_max_chapter.number,
+            system_key=run.system_key,
             corpus_version_id=run.corpus_version_id,
         )
 
@@ -185,7 +186,6 @@ def _execute_question(run_id: str) -> None:
                         label=cit.label,
                     )
                 except Exception:
-                    # chunk_id may not exist in the DB yet (Phase 3 mock uses dummy IDs)
                     logger.warning(
                         "_execute_question: skipping citation for chunk_id=%s (not in DB)", cit.chunk_id
                     )
@@ -204,3 +204,7 @@ def _execute_question(run_id: str) -> None:
             run.error_code = "internal_error"
             run.error_message = "An unexpected error occurred in the pipeline worker."
             run.save(update_fields=["status", "finished_at", "latency_ms", "error_code", "error_message"])
+    finally:
+        from apps.system.heartbeat import beat
+
+        beat()

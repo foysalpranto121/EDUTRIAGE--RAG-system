@@ -1,0 +1,182 @@
+"""Django side of the retrieval layer.
+
+Loads chunks from PostgreSQL, hands them to the Django-free core in
+``edutriage_core.retrieval`` and caches the built index per corpus version.
+
+A corpus version's index artifact (``data/index/corpus_<id>.json``) is a
+snapshot of the documents that belong to it.  It exists so experiments stay
+reproducible: the same corpus version always searches the same text.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+from django.conf import settings
+
+from edutriage_core.retrieval.documents import Document
+from edutriage_core.retrieval.search import Retriever
+
+from .models import Chunk, CorpusVersion, Textbook
+
+logger = logging.getLogger(__name__)
+
+# In-process cache: corpus id -> (chunk count, retriever).  The chunk count acts
+# as a cheap invalidation signal when the corpus changes.
+_retriever_cache: dict[int, tuple[int, Retriever]] = {}
+
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+
+
+def index_dir() -> Path:
+    return Path(settings.DATA_DIR) / "index"
+
+
+def index_path_for(corpus_id: int) -> Path:
+    return index_dir() / f"corpus_{corpus_id}.json"
+
+
+# ---------------------------------------------------------------------------
+# Documents
+# ---------------------------------------------------------------------------
+
+
+def _documents_from_queryset(queryset) -> list[Document]:
+    return [
+        Document(
+            chunk_id=chunk.id,
+            text=chunk.text,
+            lesson_id=chunk.lesson_id,
+            chapter_number=chunk.lesson.chapter.number,
+            textbook_id=chunk.lesson.chapter.textbook_id,
+        )
+        for chunk in queryset
+    ]
+
+
+def documents_for_corpus(corpus: CorpusVersion, max_chapter: int | None = None) -> list[Document]:
+    """Chunks of the corpus's textbooks, minus the held-out lessons, within the learner scope."""
+    queryset = (
+        Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all())
+        .exclude(lesson__in=corpus.held_out_lessons.all())
+        .select_related("lesson__chapter")
+        .order_by("lesson__chapter__number", "lesson__order", "order", "id")
+    )
+    if max_chapter is not None:
+        queryset = queryset.filter(lesson__chapter__number__lte=max_chapter)
+    return _documents_from_queryset(queryset)
+
+
+def documents_for_textbook(textbook: Textbook, max_chapter: int | None = None) -> list[Document]:
+    """Chunks of one textbook, within the learner scope."""
+    queryset = (
+        Chunk.objects.filter(lesson__chapter__textbook=textbook)
+        .select_related("lesson__chapter")
+        .order_by("lesson__chapter__number", "lesson__order", "order", "id")
+    )
+    if max_chapter is not None:
+        queryset = queryset.filter(lesson__chapter__number__lte=max_chapter)
+    return _documents_from_queryset(queryset)
+
+
+def documents_for_scope(
+    corpus: CorpusVersion | None,
+    textbook: Textbook | None,
+    max_chapter: int | None = None,
+) -> list[Document]:
+    """The documents a pipeline run may search: the corpus, or the plain textbook.
+
+    A tutor question is always about one textbook, so a corpus is narrowed to
+    that textbook; the held-out lessons are already excluded by the corpus.
+    """
+    if corpus is not None:
+        documents = documents_for_corpus(corpus, max_chapter=max_chapter)
+        if textbook is not None:
+            documents = [doc for doc in documents if doc.textbook_id == textbook.id]
+        return documents
+    if textbook is not None:
+        return documents_for_textbook(textbook, max_chapter=max_chapter)
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Index artifact
+# ---------------------------------------------------------------------------
+
+
+def load_index_artifact(corpus_id: int) -> list[Document] | None:
+    """Read the stored documents of a corpus version, or None when there is no artifact."""
+    path = index_path_for(corpus_id)
+    if not path.exists():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Index artifact for corpus %s is unreadable; rebuilding", corpus_id)
+        return None
+    documents = [Document.from_dict(entry) for entry in raw.get("documents", [])]
+    logger.info("Loaded index artifact for corpus %s (%d chunks)", corpus_id, len(documents))
+    return documents
+
+
+def save_index_artifact(corpus: CorpusVersion, documents: list[Document]) -> Path:
+    """Store the documents of a corpus version so later runs search the same text."""
+    path = index_path_for(corpus.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "corpus_id": corpus.id,
+        "name": corpus.name,
+        "chunk_count": len(documents),
+        "documents": [doc.to_dict() for doc in documents],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Retrievers
+# ---------------------------------------------------------------------------
+
+
+def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever:
+    """A cached retriever for a corpus version. The chunk count invalidates it."""
+    cached = _retriever_cache.get(corpus_id)
+    if cached is not None and cached[0] == len(documents):
+        return cached[1]
+    retriever = Retriever(documents)
+    _retriever_cache[corpus_id] = (len(documents), retriever)
+    return retriever
+
+
+def clear_retriever_cache() -> None:
+    _retriever_cache.clear()
+
+
+def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Document]:
+    """The documents of a corpus version: the artifact if there is one, else the database."""
+    artifact = load_index_artifact(corpus_id)
+    if artifact is not None:
+        if max_chapter is None:
+            return artifact
+        return [doc for doc in artifact if doc.chapter_number <= max_chapter]
+    corpus = CorpusVersion.objects.get(pk=corpus_id)
+    return documents_for_corpus(corpus, max_chapter=max_chapter)
+
+
+def search_corpus(corpus_id: int, query: str, top_k: int = 10) -> list[tuple[int, float]]:
+    """Search a corpus version. Returns ``(chunk_id, score)`` pairs."""
+    documents = corpus_documents(corpus_id)
+    if not documents:
+        return []
+    retriever = get_retriever(corpus_id, documents)
+    return retriever.search(
+        query,
+        top_k=top_k,
+        bm25_weight=getattr(settings, "SEARCH_BM25_WEIGHT", 0.5),
+        dense_weight=getattr(settings, "SEARCH_DENSE_WEIGHT", 0.5),
+    )

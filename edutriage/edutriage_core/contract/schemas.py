@@ -8,6 +8,9 @@ Every pipeline (mock, real EduTriage, baselines B1-B9) must:
 
 All fields mirror the implementation plan §6 and the frontend types.ts.
 No Django imports anywhere in this package.
+
+Contract v1.3 adds ``PipelineInput.documents``: the retrievable text travels
+with the input, so a pipeline can search without importing Django.
 """
 
 from __future__ import annotations
@@ -17,9 +20,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from edutriage_core.retrieval.documents import Document
+
 # ---------------------------------------------------------------------------
 # Shared constants (also used in serializers / migration choices)
 # ---------------------------------------------------------------------------
+
+CONTRACT_VERSION = "1.3"
 
 STAGES = Literal["retrieve", "premise_check", "draft", "verify", "triage", "action", "gate", "output"]
 
@@ -77,6 +84,10 @@ class PipelineInput:
     system: PipelineSystem
     corpus_version_id: int | None = None
     options: list[str] | None = None  # answer options for dataset items; never shown as hints
+    # Contract v1.3: the retrievable text travels with the input, so the pipeline
+    # never imports Django.  The caller fills the learner's scope and the
+    # held-out lessons are already excluded.
+    documents: list[Document] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

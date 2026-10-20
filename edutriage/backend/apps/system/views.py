@@ -11,6 +11,8 @@ from rest_framework.views import APIView
 from apps.accounts.models import User
 from apps.common.permissions import role_required
 
+from .heartbeat import worker_status
+from .queue import queue_status
 from .serializers import SystemHealthSerializer
 
 DB_SIZE_CACHE_SECONDS = 60
@@ -46,7 +48,7 @@ def database_health() -> dict:
 
 
 class HealthView(APIView):
-    """Database status. Worker, LLM server, GPU and queue checks arrive with Phases 3 and 8."""
+    """Database, worker heartbeat, queue and LLM server status."""
 
     permission_classes = [role_required(User.Role.RESEARCHER)]
 
@@ -58,7 +60,7 @@ class HealthView(APIView):
                 # Everything here is measured, so it is always false.
                 "mock": False,
                 "database": database_health(),
-                "worker": {"status": "offline", "last_heartbeat": None, "concurrency": 1},
+                "worker": worker_status(),
                 "llm_server": {
                     "status": "not_started",
                     "model": None,
@@ -66,6 +68,6 @@ class HealthView(APIView):
                     "tokens_per_second": None,
                 },
                 "gpu": None,
-                "queue": {"running": None, "waiting": []},
+                "queue": queue_status(),
             }
         )

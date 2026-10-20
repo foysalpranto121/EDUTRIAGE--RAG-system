@@ -19,7 +19,8 @@ if not exist "%ROOT%\frontend\node_modules" (
 )
 
 start "EduTriage backend - port 8000" /D "%ROOT%\backend" cmd /k .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+start "EduTriage worker" /D "%ROOT%\backend" cmd /k .venv\Scripts\python.exe manage.py run_huey --workers 1
 start "EduTriage app - port 5173" /D "%ROOT%\frontend" cmd /k npm run dev -- --open
 
-echo Started the backend and the app in two new windows.
+echo Started the backend, the worker and the app in three new windows.
 echo The app opens in your browser at http://localhost:5173 when it is ready.
