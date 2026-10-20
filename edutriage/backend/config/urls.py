@@ -11,6 +11,8 @@ api_v1 = [
     path("system/", include("apps.system.urls")),
     path("", include("apps.curriculum.urls")),
     path("", include("apps.tutor.urls")),
+    path("", include("apps.research.urls")),
+    path("", include("apps.annotation.urls")),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
 ]

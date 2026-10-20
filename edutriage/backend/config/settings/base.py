@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     "apps.curriculum",
     "apps.tutor",
     "apps.system",
+    "apps.research",
+    "apps.annotation",
     "huey.contrib.djhuey",
 ]
 
