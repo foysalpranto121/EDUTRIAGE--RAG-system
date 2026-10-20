@@ -1,7 +1,25 @@
 import pytest
 from rest_framework.test import APIClient
 
+from apps.curriculum.models import CorpusVersion
 from tests.factories import ChapterFactory, ChunkFactory, LessonFactory, TextbookFactory, UserFactory
+
+
+@pytest.fixture(autouse=True)
+def isolated_data_dir(settings, tmp_path):
+    """Keep index artifacts, uploads and queues out of the developer's data dir.
+
+    Every test gets its own DATA_DIR, and the in-process retriever cache is
+    dropped so one test's corpus never leaks into the next one.
+    """
+    settings.DATA_DIR = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "media"
+
+    from apps.curriculum.retrieval import clear_retriever_cache
+
+    clear_retriever_cache()
+    yield
+    clear_retriever_cache()
 
 
 @pytest.fixture
@@ -25,6 +43,19 @@ def client_for(db):
 
 
 @pytest.fixture
+def client_as(db):
+    """client_as(user) -> an API client logged in as an existing user."""
+
+    def make(user) -> APIClient:
+        client = APIClient()
+        client.force_authenticate(user)
+        client.user = user
+        return client
+
+    return make
+
+
+@pytest.fixture
 def textbook(db):
     """A ready textbook with 2 chapters; chapter 1 has 2 lessons, the first with 2 chunks."""
     book = TextbookFactory(title="Earth Science")
@@ -36,3 +67,11 @@ def textbook(db):
     ChunkFactory(lesson=moon, order=1)
     ChunkFactory(lesson=moon, order=2, text="One cycle of phases takes about 29.5 days.")
     return book
+
+
+@pytest.fixture
+def corpus(db, textbook):
+    """A corpus version over the demo textbook."""
+    version = CorpusVersion.objects.create(name="Test corpus v1")
+    version.textbooks.set([textbook])
+    return version

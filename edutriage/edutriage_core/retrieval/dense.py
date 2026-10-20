@@ -55,6 +55,10 @@ class DenseIndex:
             index.vectors.append(_normalise(vector))
         return index
 
+    @property
+    def n_docs(self) -> int:
+        return len(self.chunk_ids)
+
     def search(self, query_terms: list[str], top_k: int = 10) -> list[tuple[int, float]]:
         if not query_terms:
             return []

@@ -67,7 +67,9 @@ class Textbook(models.Model):
     file = models.FileField(
         upload_to="textbooks/%Y/%m/",
         blank=True,
-        validators=[FileExtensionValidator(["txt", "md", "pdf", "docx"])],
+        # Plain text and Markdown only for now; PDF and DOCX need extra parsers (Phase 4).
+        validators=[FileExtensionValidator(["txt", "md"])],
+        help_text="Upload a .txt or .md file.",
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.UPLOADED, db_index=True)
     created_by = models.ForeignKey(

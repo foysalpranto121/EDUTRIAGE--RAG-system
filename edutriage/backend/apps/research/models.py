@@ -72,6 +72,7 @@ class Dataset(models.Model):
         LOCAL = "local", "Local"
 
     name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
     slice = models.CharField(max_length=10, choices=Slice.choices, blank=True)
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.LOCAL)
     split = models.CharField(max_length=20, choices=Split.choices, default=Split.TEST)
@@ -183,6 +184,8 @@ class ItemResult(models.Model):
     abstained = models.BooleanField(default=False)
     premise_detected = models.BooleanField(null=True, blank=True)
     osr = models.FloatField(null=True, blank=True)  # out-of-scope term ratio
+    reliability = models.FloatField(null=True, blank=True)  # r, the pipeline's own confidence
+    failure_type = models.CharField(max_length=50, blank=True)
     latency_ms = models.PositiveIntegerField(null=True, blank=True)
     llm_calls = models.PositiveSmallIntegerField(default=0)
     judge_label = models.CharField(max_length=50, blank=True)

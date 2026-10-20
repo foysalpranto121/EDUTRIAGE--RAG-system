@@ -23,9 +23,9 @@ from .models import Chunk, CorpusVersion, Textbook
 
 logger = logging.getLogger(__name__)
 
-# In-process cache: corpus id -> (chunk count, retriever).  The chunk count acts
-# as a cheap invalidation signal when the corpus changes.
-_retriever_cache: dict[int, tuple[int, Retriever]] = {}
+# In-process cache: corpus id -> (fingerprint, retriever).  The fingerprint is a
+# cheap signal that the corpus changed, so a rebuilt index is not served stale.
+_retriever_cache: dict[int, tuple[tuple[int, int, int], Retriever]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -143,13 +143,30 @@ def save_index_artifact(corpus: CorpusVersion, documents: list[Document]) -> Pat
 # ---------------------------------------------------------------------------
 
 
+def _fingerprint(documents: list[Document]) -> tuple[int, int, int]:
+    """A cheap change signal for a document collection.
+
+    Chunk count alone is not enough: a corpus can be rebuilt with the same
+    number of chunks but different text, and the old index would then be
+    served.  The highest chunk id and the total text length catch that.
+    """
+    if not documents:
+        return (0, 0, 0)
+    return (
+        len(documents),
+        max(doc.chunk_id for doc in documents),
+        sum(len(doc.text) for doc in documents),
+    )
+
+
 def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever:
-    """A cached retriever for a corpus version. The chunk count invalidates it."""
+    """A cached retriever for a corpus version. The fingerprint invalidates it."""
+    fingerprint = _fingerprint(documents)
     cached = _retriever_cache.get(corpus_id)
-    if cached is not None and cached[0] == len(documents):
+    if cached is not None and cached[0] == fingerprint:
         return cached[1]
     retriever = Retriever(documents)
-    _retriever_cache[corpus_id] = (len(documents), retriever)
+    _retriever_cache[corpus_id] = (fingerprint, retriever)
     return retriever
 
 

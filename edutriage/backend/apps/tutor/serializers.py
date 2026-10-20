@@ -67,11 +67,10 @@ class TraceSerializer(serializers.Serializer):
 class PipelineResponseSerializer(serializers.ModelSerializer):
     """Matches the PipelineResponse type in types.ts."""
 
-    run_id = serializers.UUIDField(source="run_id")
+    run_id = serializers.UUIDField()
     explanation = ExplanationSentenceSerializer(many=True)
     premise = serializers.SerializerMethodField()
     deferral = serializers.SerializerMethodField()
-    nearest_lesson = NearestLessonSerializer(read_only=True)
     feedback = serializers.SerializerMethodField()
     review = serializers.SerializerMethodField()
 
@@ -326,24 +325,33 @@ class ConversationDetailSerializer(ConversationSerializer):
 
 
 class ConversationCreateSerializer(serializers.Serializer):
+    """Create a conversation.
+
+    ``scope_max_chapter`` is the chapter number the student has studied up to,
+    ``question`` is optional: when it is present the first question and its
+    pipeline run are created together (frontend contract, types.ts).
+    """
+
     textbook_id = serializers.IntegerField()
-    scope_chapter_number = serializers.IntegerField(min_value=1)
+    scope_max_chapter = serializers.IntegerField(min_value=1)
+    question = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def validate(self, data):
         from apps.curriculum.models import Textbook
 
+        chapter_number = data.pop("scope_max_chapter")
         try:
             textbook = Textbook.objects.get(pk=data["textbook_id"])
         except Textbook.DoesNotExist:
             raise serializers.ValidationError({"textbook_id": "Textbook not found."}) from None
         try:
-            chapter = Chapter.objects.get(textbook=textbook, number=data["scope_chapter_number"])
+            chapter = Chapter.objects.get(textbook=textbook, number=chapter_number)
         except Chapter.DoesNotExist:
             raise serializers.ValidationError(
-                {"scope_chapter_number": "No chapter with this number in the selected textbook."}
+                {"scope_max_chapter": "No chapter with this number in the selected textbook."}
             ) from None
         data["textbook"] = textbook
-        data["scope_max_chapter"] = chapter
+        data["scope_chapter"] = chapter
         return data
 
 
@@ -364,6 +372,12 @@ class FeedbackCreateSerializer(serializers.Serializer):
     )
     comment = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
+    def validate(self, data):
+        # A reason without the flag would be lost, so a reason implies a flag.
+        if data.get("flag_reason") and not data.get("flagged"):
+            data["flagged"] = True
+        return data
+
 
 # ---------------------------------------------------------------------------
 # Teacher review
@@ -371,7 +385,16 @@ class FeedbackCreateSerializer(serializers.Serializer):
 
 
 class SendToTeacherSerializer(serializers.Serializer):
+    """``student_note`` is canonical; ``note`` is accepted as an alias."""
+
     student_note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=2000, write_only=True)
+
+    def validate(self, data):
+        if not data.get("student_note") and data.get("note"):
+            data["student_note"] = data["note"]
+        data.pop("note", None)
+        return data
 
 
 class TeacherReviewSerializer(serializers.ModelSerializer):

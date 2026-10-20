@@ -7,8 +7,8 @@ from .models import Annotation, AnnotationItem, AnnotationTask, Assignment
 
 @admin.register(AnnotationTask)
 class AnnotationTaskAdmin(admin.ModelAdmin):
-    list_display = ["title", "type", "status", "blind_mode", "created_at"]
-    list_filter = ["type", "status", "blind_mode"]
+    list_display = ["title", "type", "status", "blind", "created_at"]
+    list_filter = ["type", "status", "blind"]
     search_fields = ["title"]
 
 

@@ -3,6 +3,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .insights import InsightsViewSet
 from .search_views import SearchViewSet
 from .views import (
     ConversationViewSet,
@@ -17,6 +18,7 @@ router.register("conversations", ConversationViewSet, basename="conversation")
 router.register("runs", PipelineRunViewSet, basename="run")
 router.register("responses", ResponseActionViewSet, basename="response")
 router.register("reviews", TeacherReviewViewSet, basename="review")
+router.register("insights", InsightsViewSet, basename="insight")
 
 urlpatterns = [
     path("", include(router.urls)),

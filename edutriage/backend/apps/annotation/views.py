@@ -19,10 +19,37 @@ from .serializers import (
     AnnotationTaskSerializer,
     AnnotationTaskWriteSerializer,
     AnnotationWriteSerializer,
+    AssignmentCreateSerializer,
     AssignmentSerializer,
+    NextItemSerializer,
 )
 
 CanResearch = role_required(User.Role.RESEARCHER)
+
+
+def _next_item_payload(task: AnnotationTask, annotator) -> dict:
+    """The next unlabelled item for an annotator, plus their progress."""
+    labelled_ids = Annotation.objects.filter(item__task=task, annotator=annotator).values_list(
+        "item_id", flat=True
+    )
+    remaining = AnnotationItem.objects.filter(task=task).exclude(id__in=labelled_ids)
+
+    if task.blind:
+        # Blind mode: a stable per-annotator shuffle.
+        ids = list(remaining.values_list("id", flat=True))
+        rng = random.Random(f"{task.id}-{annotator.id}")
+        rng.shuffle(ids)
+        item = AnnotationItem.objects.filter(id=ids[0]).first() if ids else None
+    else:
+        item = remaining.order_by("display_order", "id").first()
+
+    if item is not None and task.blind and isinstance(item.payload, dict):
+        # Blind mode: the system name is hidden from the annotator.
+        item.payload = {key: value for key, value in item.payload.items() if key != "system_key"}
+
+    total = task.items.count()
+    done = Annotation.objects.filter(item__task=task, annotator=annotator).count()
+    return {"item": item, "done": done, "total": total}
 
 
 class AnnotationTaskViewSet(
@@ -33,11 +60,12 @@ class AnnotationTaskViewSet(
     viewsets.GenericViewSet,
 ):
     """
-    GET    /annotation-tasks/            – list tasks (annotators see own; researchers see all)
+    GET    /annotation-tasks/            – list tasks (?scope=mine|all)
     GET    /annotation-tasks/{id}/       – task detail
     POST   /annotation-tasks/            – create a task (researcher)
     PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
     POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+    POST   /annotation-tasks/{id}/assignments/  – assign an annotator
     GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
     GET    /annotation-tasks/{id}/progress/     – progress per annotator
     GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
@@ -46,13 +74,24 @@ class AnnotationTaskViewSet(
 
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "head", "options"]
+    pagination_class = None  # the frontend reads tasks as a plain list
 
     def get_queryset(self):
         user = self.request.user
-        qs = AnnotationTask.objects.prefetch_related("items", "assignments")
-        if user.has_role(User.Role.RESEARCHER) or user.has_role(User.Role.ADMIN):
+        qs = AnnotationTask.objects.prefetch_related(
+            "items", "assignments__annotator", "items__annotations__annotator"
+        )
+        is_manager = user.has_role(User.Role.RESEARCHER) or user.has_role(User.Role.ADMIN)
+        scope = self.request.query_params.get("scope", "mine")
+
+        if scope == "all":
+            if not is_manager:
+                return qs.none()
             return qs
-        # Annotators and teachers only see tasks they are assigned to
+
+        # "mine": the tasks this user is assigned to (managers see all).
+        if is_manager:
+            return qs
         return qs.filter(assignments__annotator=user)
 
     def get_serializer_class(self):
@@ -69,7 +108,9 @@ class AnnotationTaskViewSet(
     def import_items(self, request, pk=None):
         task = self.get_object()
         if not request.user.has_role(User.Role.RESEARCHER):
-            return DRFResponse({"detail": "Only researchers can import items."}, status=status.HTTP_403_FORBIDDEN)
+            return DRFResponse(
+                {"detail": "Only researchers can import items."}, status=status.HTTP_403_FORBIDDEN
+            )
 
         source = request.data.get("source")  # "dataset_items" or "item_results"
         ids = request.data.get("ids", [])
@@ -78,10 +119,11 @@ class AnnotationTaskViewSet(
             from apps.research.models import DatasetItem
 
             items_to_create = []
-            for item in DatasetItem.objects.filter(id__in=ids):
+            for order, item in enumerate(DatasetItem.objects.filter(id__in=ids)):
                 items_to_create.append(
                     AnnotationItem(
                         task=task,
+                        display_order=order,
                         payload={
                             "question": item.question,
                             "options": item.options,
@@ -96,7 +138,11 @@ class AnnotationTaskViewSet(
             from apps.research.models import ItemResult
 
             items_to_create = []
-            for result in ItemResult.objects.filter(id__in=ids).select_related("dataset_item", "pipeline_run__response"):
+            for order, result in enumerate(
+                ItemResult.objects.filter(id__in=ids).select_related(
+                    "dataset_item", "pipeline_run__response"
+                )
+            ):
                 payload = {
                     "question": result.dataset_item.question,
                     "predicted_answer": result.predicted_answer,
@@ -110,6 +156,7 @@ class AnnotationTaskViewSet(
                 items_to_create.append(
                     AnnotationItem(
                         task=task,
+                        display_order=order,
                         payload=payload,
                         source_item_result=result,
                     )
@@ -123,37 +170,38 @@ class AnnotationTaskViewSet(
 
         return DRFResponse({"detail": f"Imported {len(ids)} items."}, status=status.HTTP_201_CREATED)
 
+    # --- Assign an annotator ---
+
+    @action(detail=True, methods=["post"])
+    def assignments(self, request, pk=None):
+        task = self.get_object()
+        if not request.user.has_role(User.Role.RESEARCHER):
+            return DRFResponse(
+                {"detail": "Only researchers can assign annotators."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = AssignmentCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        annotator = User.objects.filter(pk=serializer.validated_data["annotator"]).first()
+        if annotator is None:
+            return DRFResponse({"annotator": "Unknown user."}, status=status.HTTP_400_BAD_REQUEST)
+        assignment, created = Assignment.objects.update_or_create(
+            task=task,
+            annotator=annotator,
+            defaults={"target_count": serializer.validated_data["target_count"]},
+        )
+        return DRFResponse(
+            AssignmentSerializer(assignment).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
     # --- Next unlabelled item for the current annotator ---
 
     @action(detail=True, url_path="next-item")
     def next_item(self, request, pk=None):
         task = self.get_object()
-        annotator = request.user
-
-        labelled_ids = Annotation.objects.filter(
-            item__task=task, annotator=annotator
-        ).values_list("item_id", flat=True)
-
-        remaining = AnnotationItem.objects.filter(task=task).exclude(id__in=labelled_ids)
-
-        # In blind mode shuffle per annotator deterministically
-        if task.blind_mode:
-            ids = list(remaining.values_list("id", flat=True))
-            rng = random.Random(annotator.id)
-            rng.shuffle(ids)
-            item = AnnotationItem.objects.filter(id=ids[0]).first() if ids else None
-        else:
-            item = remaining.order_by("display_order", "id").first()
-
-        if item is None:
-            return DRFResponse({"detail": "No more items to label."}, status=status.HTTP_404_NOT_FOUND)
-
-        # Optionally hide system_key in blind mode
-        data = AnnotationItemSerializer(item).data
-        if task.blind_mode and "system_key" in data.get("payload", {}):
-            data["payload"].pop("system_key", None)
-
-        return DRFResponse(data)
+        payload = _next_item_payload(task, request.user)
+        return DRFResponse(NextItemSerializer(payload).data)
 
     # --- Progress ---
 
@@ -165,13 +213,14 @@ class AnnotationTaskViewSet(
         data = []
         for a in assignments:
             done = Annotation.objects.filter(item__task=task, annotator=a.annotator).count()
+            target = a.target_count or total_items
             data.append(
                 {
                     "annotator_id": a.annotator_id,
                     "annotator_name": a.annotator.display_name,
-                    "target": a.target_count or total_items,
+                    "target": target,
                     "done": done,
-                    "pct": round(done / (a.target_count or total_items) * 100, 1) if (a.target_count or total_items) else 0,
+                    "pct": round(done / target * 100, 1) if target else 0,
                 }
             )
         return DRFResponse(data)
@@ -180,24 +229,71 @@ class AnnotationTaskViewSet(
 
     @action(detail=True)
     def agreement(self, request, pk=None):
-        task = self.get_object()
-        # Simple Cohen's κ for two annotators; Krippendorff's α for more
-        # For now return a placeholder structure
-        annotations = Annotation.objects.filter(item__task=task)
-        if annotations.count() == 0:
-            return DRFResponse({"detail": "No annotations yet."}, status=status.HTTP_404_NOT_FOUND)
-
-        # Placeholder: compute basic agreement
-        annotator_ids = list(
-            annotations.values_list("annotator_id", flat=True).distinct()
+        """Cohen's κ for two annotators, Krippendorff's α for more."""
+        from edutriage_core.metrics.agreement import (
+            cohens_kappa,
+            interpret_kappa,
+            krippendorff_alpha_nominal,
+            label_distribution,
         )
+
+        task = self.get_object()
+        annotations = Annotation.objects.filter(item__task=task).select_related("item")
+        if not annotations.exists():
+            return DRFResponse(
+                {"detail": "No annotations yet."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        def _label_of(annotation) -> str:
+            labels = annotation.labels or {}
+            if isinstance(labels, dict):
+                for key in ("label", "value", "rating"):
+                    if key in labels:
+                        return str(labels[key])
+                return "|".join(f"{k}={v}" for k, v in sorted(labels.items()))
+            return str(labels)
+
+        # One entry per item: {annotator_id: label}
+        units: dict[int, dict[int, str]] = {}
+        for annotation in annotations:
+            units.setdefault(annotation.item_id, {})[annotation.annotator_id] = _label_of(annotation)
+
+        overlapping = {item_id: labels for item_id, labels in units.items() if len(labels) > 1}
+        annotator_ids = sorted(
+            {annotator_id for labels in units.values() for annotator_id in labels}
+        )
+        all_labels = [label for labels in units.values() for label in labels.values()]
+
+        if len(annotator_ids) >= 2 and overlapping:
+            units_list = list(overlapping.values())
+            if len(annotator_ids) == 2:
+                first, second = annotator_ids[0], annotator_ids[1]
+                pairs = [(labels.get(first), labels.get(second)) for labels in units_list]
+                pairs = [pair for pair in pairs if all(pair)]
+                value = cohens_kappa(pairs)
+                metric = "cohen_kappa"
+                overlap_items = len(pairs)
+            else:
+                value = krippendorff_alpha_nominal(units_list)
+                metric = "krippendorff_alpha"
+                overlap_items = len(units_list)
+            interpretation = interpret_kappa(value)
+        else:
+            value = None
+            metric = "cohen_kappa" if len(annotator_ids) == 2 else "krippendorff_alpha"
+            overlap_items = len(overlapping)
+            interpretation = (
+                "Not enough overlapping annotations yet. "
+                "Two annotators have to label the same items."
+            )
+
         return DRFResponse(
             {
-                "annotator_count": len(annotator_ids),
-                "annotation_count": annotations.count(),
-                "kappa": None,  # computed in Phase 7 when krippendorff is installed
-                "alpha": None,
-                "note": "Full inter-annotator agreement computation will be implemented in Phase 7.",
+                "metric": metric,
+                "value": value,
+                "interpretation": interpretation,
+                "overlap_items": overlap_items,
+                "label_distribution": label_distribution([{0: label} for label in all_labels]),
             }
         )
 
@@ -215,18 +311,31 @@ class AnnotationTaskViewSet(
 
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["annotation_id", "item_id", "annotator_id", "annotator", "labels", "comment", "time_spent_ms", "created_at"])
+        writer.writerow(
+            [
+                "annotation_id",
+                "item_id",
+                "annotator_id",
+                "annotator",
+                "labels",
+                "comment",
+                "time_spent_ms",
+                "created_at",
+            ]
+        )
         for a in annotations:
-            writer.writerow([
-                a.id,
-                a.item_id,
-                a.annotator_id,
-                a.annotator.display_name,
-                str(a.labels),
-                a.comment,
-                a.time_spent_ms,
-                a.created_at.isoformat(),
-            ])
+            writer.writerow(
+                [
+                    a.id,
+                    a.item_id,
+                    a.annotator_id,
+                    a.annotator.display_name,
+                    str(a.labels),
+                    a.comment,
+                    a.time_spent_ms,
+                    a.created_at.isoformat(),
+                ]
+            )
         response = HttpResponse(output.getvalue(), content_type="text/csv")
         response["Content-Disposition"] = f'attachment; filename="task_{pk}_annotations.csv"'
         return response
@@ -239,7 +348,10 @@ class AnnotationTaskViewSet(
 
 class AnnotationItemViewSet(viewsets.GenericViewSet):
     """
-    POST /annotation-items/{id}/annotations/ – save a label for one item
+    POST /annotation-items/{id}/annotations/ – save a label for one item.
+
+    Returns the next item for the annotator, so the workspace can move on
+    without another request.
     """
 
     permission_classes = [IsAuthenticated]
@@ -254,7 +366,11 @@ class AnnotationItemViewSet(viewsets.GenericViewSet):
         except AnnotationItem.DoesNotExist:
             return DRFResponse({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = AnnotationWriteSerializer(data={**request.data, "item": item.id}, context={"request": request})
+        serializer = AnnotationWriteSerializer(
+            data={**request.data, "item": item.id}, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
-        annotation = serializer.save(annotator=request.user)
-        return DRFResponse(AnnotationSerializer(annotation).data, status=status.HTTP_201_CREATED)
+        serializer.save(annotator=request.user)
+
+        payload = _next_item_payload(item.task, request.user)
+        return DRFResponse(NextItemSerializer(payload).data, status=status.HTTP_201_CREATED)

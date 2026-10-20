@@ -54,6 +54,7 @@ class ConversationViewSet(
     """
 
     permission_classes = [IsAuthenticated]
+    pagination_class = None  # the frontend reads conversations as a plain list
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -67,16 +68,51 @@ class ConversationViewSet(
             "textbook", "scope_max_chapter"
         )
 
+    @staticmethod
+    def _enqueue(run: PipelineRun) -> None:
+        """Hand the run to the worker. Never fails the request."""
+        try:
+            from pipeline_adapter.jobs import enqueue_question_job
+
+            enqueue_question_job(str(run.id))
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("Failed to enqueue question job for run %s", run.id)
+
     def create(self, request, *args, **kwargs):
+        """Start a conversation. The optional first question is answered too."""
         serializer = ConversationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        conv = Conversation.objects.create(
-            student=request.user,
-            textbook=data["textbook"],
-            scope_max_chapter=data["scope_max_chapter"],
+
+        with transaction.atomic():
+            conv = Conversation.objects.create(
+                student=request.user,
+                textbook=data["textbook"],
+                scope_max_chapter=data["scope_chapter"],
+            )
+            question_text = (data.get("question") or "").strip()
+            run = None
+            if question_text:
+                question = Question.objects.create(conversation=conv, text=question_text)
+                run = PipelineRun.objects.create(
+                    id=uuid.uuid4(),
+                    question=question,
+                    system_key="mock",
+                    system_name="Mock pipeline",
+                )
+
+        # Enqueue outside the transaction so the row is committed before the worker sees it.
+        if run is not None:
+            self._enqueue(run)
+
+        conv = (
+            Conversation.objects.select_related("textbook", "scope_max_chapter")
+            .prefetch_related("questions__run", "questions__run__response")
+            .get(pk=conv.pk)
         )
-        return DRFResponse(ConversationSerializer(conv).data, status=status.HTTP_201_CREATED)
+        return DRFResponse(ConversationDetailSerializer(conv).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
         request=QuestionCreateSerializer,
@@ -110,15 +146,7 @@ class ConversationViewSet(
             )
 
         # Enqueue the Huey job (outside the transaction so the DB row is committed first)
-        try:
-            from pipeline_adapter.jobs import enqueue_question_job
-
-            enqueue_question_job(str(run.id))
-        except Exception:
-            # If Huey is not available (e.g. in tests with immediate mode), the job runs inline
-            import logging
-
-            logging.getLogger(__name__).exception("Failed to enqueue question job for run %s", run.id)
+        self._enqueue(run)
 
         return DRFResponse(PipelineRunSerializer(run).data, status=status.HTTP_202_ACCEPTED)
 
@@ -343,6 +371,7 @@ class TeacherReviewViewSet(
 
     permission_classes = [CanTeach]
     http_method_names = ["get", "patch", "head", "options"]
+    pagination_class = None  # the frontend reads the review queue as a plain list
 
     def get_serializer_class(self):
         if self.action == "partial_update":

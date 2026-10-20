@@ -15,6 +15,11 @@ class SearchPagination(PageNumberPagination):
     max_page_size = 100
 
 
+# How many matches the endpoint scores before it paginates.  The count in the
+# response is the number of chunks that matched, so it must see the whole set.
+MAX_RESULTS = 500
+
+
 class SearchViewSet(viewsets.GenericViewSet):
     """GET /search/?corpus_id=<id>&q=<query>
     Returns a list of matching chunk IDs with scores.
@@ -33,7 +38,7 @@ class SearchViewSet(viewsets.GenericViewSet):
             corpus_id = int(corpus_id)
         except ValueError:
             return DRFResponse({"error": "corpus_id must be integer"}, status=400)
-        results = search_corpus(corpus_id, query)
+        results = search_corpus(corpus_id, query, top_k=MAX_RESULTS)
         # results is list of (chunk_id, score)
         payload = [{"chunk_id": cid, "score": score} for cid, score in results]
         page = self.paginate_queryset(payload)

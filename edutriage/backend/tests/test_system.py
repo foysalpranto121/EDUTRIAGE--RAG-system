@@ -28,7 +28,7 @@ def test_seed_demo_is_idempotent_and_demo_login_works(api):
     call_command("seed_demo", force=True, stdout=io.StringIO())
     call_command("seed_demo", force=True, stdout=io.StringIO())
 
-    assert User.objects.count() == 5
+    assert User.objects.count() == 6
     assert Textbook.objects.filter(status=Textbook.Status.READY).count() == 5
     assert Chunk.objects.count() == 30
     assert SuggestedQuestion.objects.count() == 13

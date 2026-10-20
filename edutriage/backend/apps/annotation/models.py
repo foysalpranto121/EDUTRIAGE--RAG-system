@@ -27,10 +27,11 @@ class AnnotationTask(models.Model):
 
     type = models.CharField(max_length=30, choices=TaskType.choices)
     title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, help_text="One line shown in the task list.")
     guidelines = models.TextField(blank=True, help_text="Markdown text shown in the annotation workspace.")
     # JSON: {labels: ["Yes","No"]} or {min:1,max:5,labels:["Poor","Fair","Good","Very good","Excellent"]}
     label_schema = models.JSONField(default=dict)
-    blind_mode = models.BooleanField(
+    blind = models.BooleanField(
         default=False,
         help_text="Hide system names and shuffle item order per annotator.",
     )

@@ -67,8 +67,9 @@ def _execute_question(run_id: str) -> None:
     Called inside the Huey worker thread.
     """
     from apps.system.heartbeat import beat
-    from apps.tutor.models import Citation, PipelineRun, Response
+    from apps.tutor.models import PipelineRun
     from pipeline_adapter.context import build_pipeline_input
+    from pipeline_adapter.persistence import persist_output
     from pipeline_adapter.registry import get as get_pipeline
     from pipeline_adapter.trace_sink import django_trace_sink
 
@@ -102,93 +103,9 @@ def _execute_question(run_id: str) -> None:
         end = time.time()
         elapsed_ms = int((end - start) * 1000)
 
-        # If the output has an error, mark the run failed
-        if output.error:
-            run.status = PipelineRun.Status.FAILED
-            run.finished_at = dj_timezone.now()
-            run.latency_ms = elapsed_ms
-            run.error_code = output.error.get("code", "unknown")
-            run.error_message = output.error.get("message", "")
-            run.save(update_fields=["status", "finished_at", "latency_ms", "error_code", "error_message"])
-            return
-
-        # Update cost stats
-        cost = output.cost
-        run.llm_calls = cost.llm_calls
-        run.tokens_in = cost.tokens_in
-        run.tokens_out = cost.tokens_out
-        run.peak_vram_mb = cost.peak_vram_mb
-        run.latency_ms = elapsed_ms
-        run.status = PipelineRun.Status.SUCCEEDED
+        persist_output(run, output, elapsed_ms)
         run.finished_at = dj_timezone.now()
-        run.save(
-            update_fields=[
-                "status",
-                "finished_at",
-                "latency_ms",
-                "llm_calls",
-                "tokens_in",
-                "tokens_out",
-                "peak_vram_mb",
-            ]
-        )
-
-        # Persist the response
-        nearest_lesson_id = None
-        if output.deferral and output.deferral.nearest_lesson_id:
-            nearest_lesson_id = output.deferral.nearest_lesson_id
-
-        premise_citation = None
-        if output.premise and output.premise.citation:
-            from dataclasses import asdict
-
-            premise_citation = asdict(output.premise.citation)
-
-        response = Response.objects.create(
-            run=run,
-            outcome=output.outcome,
-            short_answer=output.short_answer,
-            explanation=[
-                {
-                    "text": s.text,
-                    "citations": [
-                        {
-                            "chunk_id": c.chunk_id,
-                            "support_score": c.support_score,
-                            "label": c.label,
-                        }
-                        for c in s.citations
-                    ],
-                }
-                for s in output.explanation
-            ],
-            premise_statement=output.premise.statement if output.premise else "",
-            premise_correction=output.premise.correction if output.premise else "",
-            premise_citation=premise_citation,
-            deferral_reason=output.deferral.reason if output.deferral else "",
-            deferral_message=output.deferral.message if output.deferral else "",
-            nearest_lesson_id=nearest_lesson_id,
-            reliability_score=output.reliability_score,
-            gate_threshold=output.gate_threshold,
-            released=output.released,
-            failure_type=output.failure_type or "",
-        )
-
-        # Persist citations (sentence-level)
-        for s_idx, sentence in enumerate(output.explanation):
-            for cit in sentence.citations:
-                try:
-                    Citation.objects.create(
-                        response=response,
-                        sentence_index=s_idx,
-                        chunk_id=cit.chunk_id,
-                        support_score=cit.support_score,
-                        label=cit.label,
-                    )
-                except Exception:
-                    logger.warning(
-                        "_execute_question: skipping citation for chunk_id=%s (not in DB)", cit.chunk_id
-                    )
+        run.save(update_fields=["finished_at"])
 
         # Update conversation's updated_at
         conversation.save(update_fields=["updated_at"])
