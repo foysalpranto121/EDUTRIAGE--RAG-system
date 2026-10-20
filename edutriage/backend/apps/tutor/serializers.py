@@ -161,32 +161,11 @@ class PipelineRunSerializer(serializers.ModelSerializer):
     response = serializers.SerializerMethodField()
     error = serializers.SerializerMethodField()
 
-    class Meta:
-        model = PipelineRun
-        fields = [
-            "id",
-            "status",
-            "system_key",
-            "system_name",
-            "question_text",
-            "queue_position",
-            "current_stage",
-            "current_action",
-            "round",
-            "queued_at",
-            "started_at",
-            "finished_at",
-            "elapsed_ms",
-            "model_name",
-            "corpus_version",
-            "cost",
-            "response",
-            "error",
-        ]
-
+    @extend_schema_field(serializers.CharField())
     def get_question_text(self, obj):
         return obj.question.text if obj.question_id else ""
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_queue_position(self, obj):
         if obj.status != PipelineRun.Status.QUEUED:
             return None
@@ -202,22 +181,26 @@ class PipelineRunSerializer(serializers.ModelSerializer):
             return max(steps, key=lambda s: s.order) if steps else None
         return obj.trace_steps.order_by("-order").first()
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_current_stage(self, obj):
         if obj.status not in (PipelineRun.Status.QUEUED, PipelineRun.Status.RUNNING):
             return None
         step = self._latest_step(obj)
         return step.stage if step else None
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_current_action(self, obj):
         if obj.status != PipelineRun.Status.RUNNING:
             return None
         step = self._latest_step(obj)
         return (step.action or None) if step else None
 
+    @extend_schema_field(serializers.IntegerField())
     def get_round(self, obj):
         step = self._latest_step(obj)
         return step.round if step else 0
 
+    @extend_schema_field(serializers.IntegerField())
     def get_elapsed_ms(self, obj):
         if obj.finished_at and obj.started_at:
             return int((obj.finished_at - obj.started_at).total_seconds() * 1000)
@@ -225,9 +208,11 @@ class PipelineRunSerializer(serializers.ModelSerializer):
             return int((dj_timezone.now() - obj.started_at).total_seconds() * 1000)
         return 0
 
+    @extend_schema_field(serializers.CharField())
     def get_corpus_version(self, obj):
         return obj.corpus_version.name if obj.corpus_version_id else "default"
 
+    @extend_schema_field(RunCostSerializer(allow_null=True))
     def get_cost(self, obj):
         if obj.status != PipelineRun.Status.SUCCEEDED:
             return None
@@ -240,6 +225,7 @@ class PipelineRunSerializer(serializers.ModelSerializer):
             "stage_latency_ms": {},
         }
 
+    @extend_schema_field(PipelineResponseSerializer(allow_null=True))
     def get_response(self, obj):
         if obj.status != PipelineRun.Status.SUCCEEDED:
             return None
@@ -248,6 +234,7 @@ class PipelineRunSerializer(serializers.ModelSerializer):
         except Response.DoesNotExist:
             return None
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_error(self, obj):
         if obj.status == PipelineRun.Status.FAILED and obj.error_code:
             return {"code": obj.error_code, "message": obj.error_message}
@@ -298,16 +285,20 @@ class ConversationSerializer(serializers.ModelSerializer):
             "last_outcome",
         ]
 
+    @extend_schema_field(serializers.DictField())
     def get_textbook(self, obj):
         return {"id": obj.textbook_id, "title": obj.textbook.title}
 
+    @extend_schema_field(serializers.IntegerField())
     def get_question_count(self, obj):
         return obj.questions.count()
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_last_question(self, obj):
         q = obj.questions.order_by("-created_at").first()
         return q.text if q else None
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_last_outcome(self, obj):
         q = obj.questions.order_by("-created_at").first()
         if q is None:
