@@ -24,9 +24,7 @@ def make_run(text: str = "Why is the sky blue?", status=PipelineRun.Status.QUEUE
     student = UserFactory(role="student")
     book = TextbookFactory()
     chapter = ChapterFactory(textbook=book, number=1)
-    conversation = Conversation.objects.create(
-        student=student, textbook=book, scope_max_chapter=chapter
-    )
+    conversation = Conversation.objects.create(student=student, textbook=book, scope_max_chapter=chapter)
     question = Question.objects.create(conversation=conversation, text=text)
     return PipelineRun.objects.create(
         question=question, system_key="mock", system_name="Mock pipeline", status=status

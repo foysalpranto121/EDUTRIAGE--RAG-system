@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import (
@@ -200,6 +201,7 @@ class ExperimentSerializer(serializers.ModelSerializer):
             "metrics",
         ]
 
+    @extend_schema_field(serializers.DictField())
     def get_system(self, obj) -> dict:
         config = obj.system_config
         return {
@@ -208,22 +210,26 @@ class ExperimentSerializer(serializers.ModelSerializer):
             "kind": SystemConfigSerializer(config).data["kind"],
         }
 
+    @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_datasets(self, obj) -> list[dict]:
         return [
-            {"id": dataset.id, "name": dataset.name, "slice": dataset.slice}
-            for dataset in obj.datasets.all()
+            {"id": dataset.id, "name": dataset.name, "slice": dataset.slice} for dataset in obj.datasets.all()
         ]
 
+    @extend_schema_field(serializers.CharField())
     def get_corpus_version(self, obj) -> str:
         return obj.corpus_version.name if obj.corpus_version_id else ""
 
+    @extend_schema_field(serializers.CharField())
     def get_created_by(self, obj) -> str:
         return obj.created_by.display_name if obj.created_by else ""
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_metrics(self, obj):
         snapshot = obj.metric_snapshots.order_by("-computed_at").first()
         return snapshot.metrics if snapshot else None
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_eta_seconds(self, obj):
         if obj.status != Experiment.Status.RUNNING or not obj.items_total:
             return None
@@ -387,3 +393,17 @@ class TriageModelSerializer(serializers.ModelSerializer):
     class Meta:
         model = TriageModel
         fields = ["id", "version", "training_dataset", "file_path", "cv_metrics", "is_active", "created_at"]
+
+
+# ---------------------------------------------------------------------------
+# Playground
+# ---------------------------------------------------------------------------
+
+
+class PlaygroundRequestSerializer(serializers.Serializer):
+    """The body of POST /playground/."""
+
+    question = serializers.CharField()
+    textbook_id = serializers.IntegerField()
+    scope_max_chapter = serializers.IntegerField(required=False, default=1)
+    system_keys = serializers.ListField(child=serializers.CharField(), required=False, default=["mock"])

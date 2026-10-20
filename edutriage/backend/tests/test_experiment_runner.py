@@ -199,9 +199,7 @@ def test_the_metrics_match_a_hand_computed_example(mock_system, corpus):
     run_experiment(str(experiment.id))
     experiment.refresh_from_db()
 
-    results = {
-        result.dataset_item_id: result for result in ItemResult.objects.filter(experiment=experiment)
-    }
+    results = {result.dataset_item_id: result for result in ItemResult.objects.filter(experiment=experiment)}
     assert set(results) == {answered.id, unanswerable.id, false_premise.id, second_answered.id}
 
     metrics = MetricSnapshot.objects.get(experiment=experiment).metrics

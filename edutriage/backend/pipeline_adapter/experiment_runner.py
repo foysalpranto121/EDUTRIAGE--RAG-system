@@ -16,10 +16,8 @@ import logging
 import time
 import uuid
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.metrics import judge
 from edutriage_core.metrics.metrics import MetricInput, compute_metrics, slice_breakdown
@@ -91,9 +89,9 @@ def _cancelled(experiment_id) -> bool:
 
 def run_experiment(experiment_id: str) -> None:
     """Worker-side: run the experiment to the end (or until it is cancelled)."""
+    from apps.curriculum.retrieval import documents_for_scope
     from apps.research.models import Experiment, ItemResult, MetricSnapshot
     from apps.tutor.models import PipelineRun
-    from apps.curriculum.retrieval import documents_for_scope
     from pipeline_adapter.persistence import persist_output
     from pipeline_adapter.registry import get as get_pipeline
     from pipeline_adapter.trace_sink import django_trace_sink
@@ -213,12 +211,8 @@ def run_experiment(experiment_id: str) -> None:
         experiment.save(update_fields=["items_done"])
 
     # Metrics
-    results = list(
-        ItemResult.objects.filter(experiment=experiment).select_related("dataset_item__dataset")
-    )
-    metric_inputs = [
-        _metric_input(result, result.dataset_item) for result in results
-    ]
+    results = list(ItemResult.objects.filter(experiment=experiment).select_related("dataset_item__dataset"))
+    metric_inputs = [_metric_input(result, result.dataset_item) for result in results]
     metrics = compute_metrics(metric_inputs, seed=experiment.seed)
     metrics["per_slice"] = slice_breakdown(metric_inputs)
     MetricSnapshot.objects.create(experiment=experiment, metrics=metrics)

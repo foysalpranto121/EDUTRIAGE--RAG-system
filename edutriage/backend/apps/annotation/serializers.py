@@ -99,9 +99,7 @@ class AnnotationTaskSerializer(serializers.ModelSerializer):
             rows.append(
                 {
                     "name": assignment.annotator.display_name,
-                    "done": Annotation.objects.filter(
-                        item__task=obj, annotator=assignment.annotator
-                    ).count(),
+                    "done": Annotation.objects.filter(item__task=obj, annotator=assignment.annotator).count(),
                     "target": assignment.target_count or total,
                 }
             )
@@ -161,10 +159,7 @@ class AnnotationTaskWriteSerializer(serializers.ModelSerializer):
         )
         annotators = AccountUser.objects.filter(role=AccountUser.Role.ANNOTATOR, is_active=True)
         Assignment.objects.bulk_create(
-            [
-                Assignment(task=task, annotator=annotator, target_count=len(items))
-                for annotator in annotators
-            ],
+            [Assignment(task=task, annotator=annotator, target_count=len(items)) for annotator in annotators],
             ignore_conflicts=True,
         )
 

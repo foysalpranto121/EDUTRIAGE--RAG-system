@@ -65,7 +65,7 @@ def parse_textbook_text(text: str, chunk_size_words: int = DEFAULT_CHUNK_WORDS) 
         buffer = []
 
     def flush_chapter() -> None:
-        nonlocal current_chapter
+        nonlocal current_chapter, current_lesson
         flush_lesson()
         if current_chapter is not None:
             chapters.append(current_chapter)

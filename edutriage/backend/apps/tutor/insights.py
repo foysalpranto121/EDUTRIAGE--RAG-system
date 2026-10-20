@@ -10,9 +10,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.models import User
@@ -63,6 +61,7 @@ class InsightsViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     permission_classes = [CanTeach]
     serializer_class = InsightsSerializer
+    queryset = Question.objects.none()
 
     def list(self, request):
         questions = _questions_for(request)

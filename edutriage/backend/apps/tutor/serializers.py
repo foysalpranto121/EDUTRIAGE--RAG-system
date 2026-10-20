@@ -93,6 +93,7 @@ class PipelineResponseSerializer(serializers.ModelSerializer):
             "review",
         ]
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_premise(self, obj):
         if obj.outcome != Response.Outcome.PREMISE_CORRECTED:
             return None
@@ -102,6 +103,7 @@ class PipelineResponseSerializer(serializers.ModelSerializer):
             "citation": obj.premise_citation,
         }
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_deferral(self, obj):
         if obj.outcome != Response.Outcome.DEFERRED:
             return None
@@ -114,6 +116,7 @@ class PipelineResponseSerializer(serializers.ModelSerializer):
             "nearest_lesson": nearest,
         }
 
+    @extend_schema_field(serializers.DictField())
     def get_feedback(self, obj):
         try:
             fb = obj.feedback
@@ -121,6 +124,7 @@ class PipelineResponseSerializer(serializers.ModelSerializer):
         except Feedback.DoesNotExist:
             return {"helpful": None, "flagged": False}
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_review(self, obj):
         review = obj.teacher_reviews.order_by("-created_at").first()
         if review is None:
@@ -160,6 +164,29 @@ class PipelineRunSerializer(serializers.ModelSerializer):
     cost = serializers.SerializerMethodField()
     response = serializers.SerializerMethodField()
     error = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PipelineRun
+        fields = [
+            "id",
+            "status",
+            "system_key",
+            "system_name",
+            "question_text",
+            "queue_position",
+            "current_stage",
+            "current_action",
+            "round",
+            "queued_at",
+            "started_at",
+            "finished_at",
+            "elapsed_ms",
+            "model_name",
+            "corpus_version",
+            "cost",
+            "response",
+            "error",
+        ]
 
     @extend_schema_field(serializers.CharField())
     def get_question_text(self, obj):
@@ -412,24 +439,29 @@ class TeacherReviewSerializer(serializers.ModelSerializer):
             "teacher_answer",
         ]
 
+    @extend_schema_field(serializers.CharField())
     def get_question_text(self, obj):
         try:
             return obj.response.run.question.text
         except Exception:
             return ""
 
+    @extend_schema_field(serializers.CharField())
     def get_student_name(self, obj):
         return obj.requested_by.display_name
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_student_grade(self, obj):
         return obj.requested_by.grade_level
 
+    @extend_schema_field(serializers.CharField())
     def get_textbook_title(self, obj):
         try:
             return obj.response.run.question.conversation.textbook.title
         except Exception:
             return ""
 
+    @extend_schema_field(PipelineResponseSerializer())
     def get_response(self, obj):
         return PipelineResponseSerializer(obj.response).data
 

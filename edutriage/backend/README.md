@@ -1,15 +1,8 @@
 # EduTriage backend
 
-Django 5.2 + Django REST Framework API for EduTriage, on PostgreSQL. This is **Phase 1** of the implementation plan (`EduTriage_Implementation_Plan.md`, §9):
+Django 5.2 + Django REST Framework API for EduTriage, on PostgreSQL. It covers the app track of `EduTriage_Implementation_Plan.md` — the student tutor, curriculum management, teacher features, research tooling and annotation — with the **mock** pipeline.
 
-- authentication with roles;
-- curriculum models and endpoints;
-- OpenAPI docs;
-- demo seed data;
-- database health check;
-- backups.
-
-The tutor flow, research tooling and annotation endpoints come in later phases.
+> **Phase 8 (the real EduTriage pipeline) is not implemented.** There is no llama-server client, no LLM verifiers, no triage policy, no conformal gate and no baselines B1–B9. `PIPELINE_MODE` is `mock`, the only registered system with a pipeline is `mock`, and the metrics are computed by a deterministic rule-based judge. The numbers the app shows are plumbing, not results. See [`..\docs\adr\0001-frontend-backend-gap.md`](../docs/adr/0001-frontend-backend-gap.md).
 
 ## Setup
 
@@ -32,9 +25,19 @@ copy .env.example .env      # then set DJANGO_SECRET_KEY and DB_PASSWORD
 
 ### Daily start
 
-After setup, double-click `edutriage\scripts\start_dev.cmd`, or run it from any terminal. It opens two windows, the backend (port 8000) and the app (port 5173), and opens the app in your browser. Close a window to stop that server.
+After setup, double-click `edutriage\scripts\start_dev.cmd`, or run it from any terminal. It opens three windows — the backend (port 8000), the Huey worker and the app (port 5173) — and opens the app in your browser. Close a window to stop that server.
 
 Always run backend commands from `edutriage\backend` with `.venv\Scripts\python`. A plain `python` (for example Conda's `(base)`) doesn't have Django installed.
+
+### The worker is not optional
+
+Questions and experiments are executed by the **Huey worker**, not by the API process. Without it, a posted question stays `queued` forever and the health page reports the worker offline.
+
+```powershell
+.venv\Scripts\python manage.py run_huey --workers 1
+```
+
+Use exactly one worker: there is one GPU (plan §7.4). `run_huey` is a thin wrapper around Huey's own command that also keeps a heartbeat alive while the worker is idle, and it imports the job modules Huey would not otherwise discover.
 
 ### Secrets
 
@@ -58,29 +61,98 @@ The name is case-sensitive, so keep the quotes.
 - `annotator@edutriage.dev`
 - `admin@edutriage.dev` (also a Django superuser)
 
-It also loads the five demo textbooks, their suggested questions and four draft corpus versions, using the same content as the frontend mock. It is safe to run more than once. It refuses to run when `DEBUG` is off unless you pass `--force`.
+It also loads the five demo textbooks with their suggested questions, four corpus versions, the ten system configurations (`mock` plus `B1`–`B9`), and three demo datasets (S1 answerable, S3 false premise, S4 out of scope) so that the harmful-rate and abstention-recall metrics are not degenerate. It is safe to run more than once. It refuses to run when `DEBUG` is off unless you pass `--force`.
 
 ## Using it from the frontend
 
-`npm run dev` uses this backend by default (`VITE_USE_MOCKS=false` in `frontend/.env.development`). The Vite dev server proxies `/api` to `http://localhost:8000`, so start Django first.
-
-Only the endpoints below exist so far. Login, registration, textbooks, corpus versions and system health work against Django. Pages for later phases (asking questions, history, reviews, experiments, annotation) show empty states until their endpoints exist.
+`npm run dev` uses this backend by default (`VITE_USE_MOCKS=false` in `frontend/.env.development`). The Vite dev server proxies `/api` to `http://localhost:8000`, so start Django **and the worker** first.
 
 ## Endpoints (all under `/api/v1/`)
+
+### Auth and users
 
 | Method | Path | Who |
 | --- | --- | --- |
 | POST | `auth/register/` | Public (always creates a student) |
 | POST | `auth/token/` · `auth/token/refresh/` | Public |
 | GET | `auth/me/` | Logged in |
+
+### Curriculum
+
+| Method | Path | Who |
+| --- | --- | --- |
 | GET | `textbooks/` · `textbooks/{id}/` | Logged in (students and annotators see only `ready` textbooks) |
 | POST, PATCH | `textbooks/` · `textbooks/{id}/` | Teacher, researcher (multipart upload: title, subject, grade_level, source, license_note, file) |
+| POST | `textbooks/{id}/ingest/` | Teacher, researcher → `202 IngestionJob` |
 | GET | `textbooks/{id}/structure/` · `glossary/` · `suggested-questions/` | Logged in |
 | GET | `lessons/{id}/` · `chunks/{id}/` | Logged in |
 | GET | `ingestion-jobs/{id}/` | Teacher, researcher |
 | GET | `corpus-versions/` | Teacher, researcher |
 | POST | `corpus-versions/` | Researcher (`name`, `textbook_ids`, `held_out_percent`) |
-| GET | `system/health/` | Researcher |
+| POST | `corpus-versions/{id}/build-index/` | Researcher → `202 CorpusVersion` |
+
+### Tutor
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET, POST | `conversations/` | Student (plain array; `POST` takes `textbook_id`, `scope_max_chapter`, optional `question`) |
+| GET | `conversations/{id}/` | Owner (questions, responses, teacher review) |
+| POST | `conversations/{id}/questions/` | Owner → `202 PipelineRun` |
+| GET | `runs/{id}/` | Owner, researcher (status, queue position, response) |
+| GET | `runs/{id}/trace/` | Owner (summary), researcher (full) |
+| POST | `runs/{id}/cancel/` | Owner, researcher |
+| POST | `responses/{id}/feedback/` | Owner (`helpful`, `flagged`, `flag_reason`, `comment`) |
+| POST | `responses/{id}/send-to-teacher/` | Owner (`student_note`) → `201 TeacherReview` |
+| GET | `history/` | Logged in (`?page&outcome&search`) |
+
+### Teacher
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `reviews/` | Teacher (plain array, `?status`) |
+| PATCH | `reviews/{id}/` | Teacher (`status`: `answered` / `dismissed`, `teacher_answer`) |
+| GET | `insights/` | Teacher, researcher, admin |
+
+### Research
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `systems/` | Researcher (computed `kind`, `est_seconds_per_question`) |
+| GET, POST | `datasets/` | Researcher |
+| POST | `datasets/import/` | Researcher (multipart `file` .jsonl/.csv) → `201 Dataset` |
+| GET | `datasets/{id}/items/` | Researcher (`?page&is_answerable&has_false_premise`) |
+| GET, POST | `experiments/` | Researcher (plain array; `system_key` + `corpus_version_id` are resolved to FKs) |
+| GET | `experiments/{id}/` | Researcher (nested `system`, `datasets`, `metrics`, `eta_seconds`) |
+| POST | `experiments/{id}/start/` · `cancel/` · `resume/` | Researcher (start and resume enqueue the runner) |
+| GET | `experiments/{id}/results/` | Researcher (`?page&slice&outcome&correct&harmful`) |
+| GET | `experiments/{id}/metrics/` | Researcher (`MetricSnapshot`) |
+| POST | `experiments/{id}/metrics/recompute/` | Researcher → `202` |
+| GET | `experiments/{id}/breakdown/` | Researcher (`SliceBreakdown[]`) |
+| GET | `experiments/{id}/export/` | Researcher (CSV) |
+| GET | `experiments/compare/?ids=a,b` | Researcher (`CompareData`) |
+| GET, POST | `calibrations/` | Researcher (`POST` computes λ̂) |
+| GET | `triage-models/` | Researcher |
+| POST | `playground/` | Researcher (`202 {runs: PipelineRun[]}`) |
+
+### Annotation
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET, POST | `annotation-tasks/` | Annotator (own), researcher (all); `?scope=mine\|all` |
+| GET | `annotation-tasks/{id}/` | Annotator, researcher |
+| POST | `annotation-tasks/{id}/items/import/` | Researcher |
+| GET | `annotation-tasks/{id}/next-item/` | Annotator → `{item, done, total}` |
+| POST | `annotation-tasks/{id}/assignments/` | Researcher (`{annotator, target_count}`) |
+| GET | `annotation-tasks/{id}/progress/` | Researcher |
+| GET | `annotation-tasks/{id}/agreement/` | Researcher (κ or α) |
+| GET | `annotation-tasks/{id}/export/` | Researcher (CSV) |
+| POST | `annotation-items/{id}/annotations/` | Annotator → `201 Annotation` |
+
+### System
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `system/health/` | Admin, researcher (database, worker heartbeat, queue) |
 
 ### Search endpoint
 
@@ -111,13 +183,65 @@ curl "http://localhost:8000/api/v1/search/?corpus_id=1&q=moon" \
   -H "Authorization: Bearer <access_token>"
 ```
 
-Admins pass every role check.
+Retrieval is pure Python: Okapi BM25 (`k1=1.5`, `b=0.75`) fused with a cosine over hashing-trick token vectors. There is no whoosh, no numpy and no FAISS — `edutriage_core` stays free of Django imports and runs from Django, from scripts and from notebooks.
 
-### Conventions
+## How ingestion and indexing work
+
+**Ingestion** (`POST /textbooks/{id}/ingest/`) accepts `.txt` and `.md` files only; PDF and DOCX are rejected with a clear message, because parsing them is out of scope. The job runs in the worker:
+
+1. Markdown `#` headings become chapters; `##` headings become lessons inside them. A file with no headings becomes one lesson per blank-line-separated block.
+2. Each lesson is split into chunks of about 150 words, which become `Chunk` rows.
+3. The textbook's status becomes `ready`, and the ingestion job's `progress` and `log` show what happened. Re-ingesting replaces the previous structure.
+
+**Indexing** (`POST /corpus-versions/{id}/build-index/`) writes the corpus version's search artifact to `data/index/corpus_{id}.json`: the tokenised documents, the BM25 statistics and a **corpus fingerprint** (chunk count, max id and total text length). The fingerprint is what makes the artifact self-validating: if the corpus changes after the artifact was written, the artifact is rejected and the corpus is searched on the fly instead. Both paths rank identically, and `tests/test_retrieval.py` pins that parity.
+
+Held-out lessons are excluded from the artifact and from every search, which is what makes the out-of-syllabus slice (S4) honest.
+
+## The mock pipeline
+
+`edutriage_core/mock/pipeline.py` runs a real retrieval over the documents it is given and produces the three outcomes the UI renders:
+
+| Trigger | Outcome | Duration |
+| --- | --- | --- |
+| A known misconception phrase (e.g. "Moon make its own light") | Premise corrected, one repair round | ~8 s |
+| An out-of-syllabus phrase, or a best retrieval score below the threshold | Deferred, with the nearest real lesson | ~5 s |
+| The word "fail" (test hook) | The run fails with an error | ~2 s |
+| Anything else | Answered, from the retrieved chunks | 4–12 s |
+
+Answers are **extractive**: the most relevant sentence of the top chunk becomes the short answer, and every explanation sentence carries a real `chunk_id` citation that opens real textbook text. The deferred path names a real lesson.
+
+Set `HUEY_FAST_MOCK=true` to skip the sleeps (used by the experiment runner, so a 100-item experiment finishes in seconds). Mock latency numbers are therefore not meaningful.
+
+## The experiment runner and the metrics
+
+`pipeline_adapter/experiment_runner.py` walks the experiment's dataset items in order, skipping any item that already has an `ItemResult` (that is what "resume" means), checks the cancel flag between items, and writes a `MetricSnapshot` when the run finishes.
+
+`edutriage_core/metrics/` is pure Python:
+
+| Module | What it computes |
+| --- | --- |
+| `judge.py` | `is_correct` (token-overlap F1 ≥ 0.6 against `gold_answer`/`gold_option`) and `is_harmful`; `judge_source` is always `"rule"` |
+| `metrics.py` | `accuracy`, `harmful_rate`, `coverage`, `aurc`, `premise_detection`, `abstention_recall`, `over_abstention`, `osr`, `mean_latency_ms`, `mean_llm_calls` — each `{value, ci_low, ci_high}` from a seeded percentile bootstrap |
+| `calibration.py` | `compute_lambda_hat`: the smallest λ̂ whose empirical harmful rate among released items is at most α, with the finite-sample correction `floor(alpha * (n + 1))` |
+| `agreement.py` | Cohen's κ (two annotators) and Krippendorff's α (nominal, three or more) |
+
+The NLI/LLM judge is a Phase 8 decision; until then the rule-based judge keeps the harness deterministic and reproducible.
+
+### Management commands
+
+| Command | Purpose |
+| --- | --- |
+| `seed_demo` | Demo users, textbooks, corpus versions, systems, datasets |
+| `run_huey` | The queue worker (one thread) with a heartbeat |
+| `run_experiment` | Run an experiment by id, or by system key + dataset, with resume support |
+
+## Conventions
 
 - Errors always look like `{"code", "message", "field_errors"}`. `field_errors` appears on validation errors only.
-- Lists the frontend reads as plain arrays (textbooks, corpus versions) are not paginated. Other lists use `?page=` and `?page_size=` (20 items by default, at most 100).
+- Lists the frontend reads as plain arrays (textbooks, conversations, corpus versions, reviews, systems, datasets, experiments, annotation tasks) are not paginated. Other lists use `?page=` and `?page_size=` (20 items by default, at most 100).
 - Held-out lessons for a corpus version are a seeded random sample (seed 13), so the same request always holds out the same lessons.
+- `Feedback.flag_reason` is **free text** written by the student (max 300 characters), not a fixed choice.
+- Admins pass every role check.
 
 ## Layout
 
@@ -126,21 +250,40 @@ config/settings/   base.py (shared, reads .env) · dev.py · prod.py · test.py
 apps/common/       error format, pagination, role permissions (plain package)
 apps/accounts/     custom user (email login, role), register / JWT / me
 apps/curriculum/   subjects, textbooks, chapters, lessons, chunks, glossary, suggested questions,
-                   corpus versions, ingestion jobs; demo_data.py
-apps/system/       health endpoint; seed_demo command
+                   corpus versions, ingestion jobs; ingest.py, retrieval.py, tasks.py
+apps/tutor/        conversations, questions, runs, trace, responses, feedback, teacher reviews,
+                   insights, search
+apps/research/     system configs, datasets, items, experiments, results, metrics, calibrations
+apps/annotation/   tasks, items, assignments, annotations, agreement
+apps/system/       health endpoint, worker heartbeat, seed_demo
+pipeline_adapter/  Django side of the contract: jobs, trace sink, registry, context, experiment runner
+edutriage_core/    pure Python, no Django imports: contract, mock pipeline, retrieval, metrics
 tests/             pytest-django + factory_boy
 ```
 
 ## Tests and lint
 
 ```powershell
+.venv\Scripts\python manage.py check
+.venv\Scripts\python manage.py migrate
+.venv\Scripts\python manage.py seed_demo
 .venv\Scripts\python -m pytest            # uses PostgreSQL; creates test_edutriage itself
 .venv\Scripts\ruff check .
-.venv\Scripts\ruff format .
+.venv\Scripts\ruff format --check .
 .venv\Scripts\python manage.py spectacular --validate --fail-on-warn --file schema.yml
 ```
 
 `--reuse-db` is on by default. After changing models, run `pytest --create-db` once.
+
+The frontend has its own gates:
+
+```powershell
+cd ..\frontend
+npm run typecheck
+npm test
+npm run build
+npx playwright test
+```
 
 ## Backups
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.annotation.models import Annotation, AnnotationItem, Assignment
+from apps.annotation.models import Annotation, Assignment
 from tests.factories import (
     AnnotationItemFactory,
     AnnotationTaskFactory,
@@ -68,9 +68,7 @@ def test_task_shape(client_for, client_as, task, annotator):
     assert body["item_count"] == 0
     assert body["my_done"] == 0
     assert body["my_target"] == 4
-    assert body["annotators"] == [
-        {"name": "Annotator One", "done": 0, "target": 4}
-    ]
+    assert body["annotators"] == [{"name": "Annotator One", "done": 0, "target": 4}]
 
 
 def test_tasks_are_a_plain_array(client_for, client_as, task, annotator):
@@ -108,9 +106,8 @@ def test_create_task_imports_items_and_assigns_annotators(client_for):
     dataset = DatasetFactory()
     for index in range(4):
         DatasetItemFactory(dataset=dataset, question=f"Question {index}")
-    annotator = UserFactory(role="annotator", display_name="Annotator One")
+    UserFactory(role="annotator", display_name="Annotator One")
     UserFactory(role="annotator", display_name="Annotator Two")
-
     res = researcher.post(
         "/api/v1/annotation-tasks/",
         {
@@ -185,7 +182,7 @@ def test_agreement_shape_and_value(client_for, task):
     AssignmentFactory(task=task, annotator=second, target_count=4)
 
     pairs = [("yes", "yes"), ("yes", "yes"), ("no", "no"), ("no", "yes")]
-    for index, (label_a, label_b) in enumerate(pairs):
+    for label_a, label_b in pairs:
         item = AnnotationItemFactory(task=task)
         Annotation.objects.create(item=item, annotator=first, labels={"label": label_a})
         Annotation.objects.create(item=item, annotator=second, labels={"label": label_b})
@@ -235,7 +232,7 @@ def test_assignments_action(client_for, task):
 
 
 def test_blind_mode_hides_the_system_name(client_for, client_as, task, annotator):
-    item = AnnotationItemFactory(task=task, payload={"question": "Q", "system_key": "mock"})
+    AnnotationItemFactory(task=task, payload={"question": "Q", "system_key": "mock"})
 
     client = client_as(annotator)
     body = client.get(f"/api/v1/annotation-tasks/{task.id}/next-item/").json()

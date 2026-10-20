@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -30,6 +32,7 @@ from .serializers import (
     GateCalibrationSerializer,
     ItemResultSerializer,
     MetricSnapshotSerializer,
+    PlaygroundRequestSerializer,
     SliceBreakdownSerializer,
     SystemConfigSerializer,
     SystemConfigWriteSerializer,
@@ -119,7 +122,12 @@ class DatasetViewSet(
         page = paginator.paginate_queryset(qs, request)
         return paginator.get_paginated_response(DatasetItemSerializer(page, many=True).data)
 
-    @action(detail=False, methods=["post"], url_path="import", parser_classes=[MultiPartParser, FormParser, JSONParser])
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="import",
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
+    )
     def import_items(self, request):
         """POST /datasets/import/ – create a dataset from an uploaded JSONL or CSV file."""
         from apps.curriculum.models import Chapter, CorpusVersion
@@ -352,7 +360,7 @@ class ExperimentViewSet(
     @action(detail=True)
     def breakdown(self, request, pk=None):
         """Per-slice accuracy, harmful rate and abstention rate."""
-        from django.db.models import Avg, Count, Q
+        from django.db.models import Count, Q
 
         experiment = self.get_object()
         rows = (
@@ -401,9 +409,7 @@ class ExperimentViewSet(
         ids_raw = request.query_params.get("ids", "")
         ids = [i.strip() for i in ids_raw.split(",") if i.strip()]
         if not ids:
-            return DRFResponse(
-                {"detail": "No experiment IDs provided."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return DRFResponse({"detail": "No experiment IDs provided."}, status=status.HTTP_400_BAD_REQUEST)
         experiments = list(
             Experiment.objects.filter(id__in=ids)
             .select_related("system_config")
@@ -484,14 +490,10 @@ class ExperimentViewSet(
         for slice_name in slices:
             row = {"slice": slice_name}
             for experiment in experiments:
-                group = [
-                    item for item in metric_inputs[str(experiment.id)] if item.slice == slice_name
-                ]
+                group = [item for item in metric_inputs[str(experiment.id)] if item.slice == slice_name]
                 scored = [item for item in group if item.is_correct is not None]
                 row[experiment.system_config.key] = (
-                    round(sum(1 for item in scored if item.is_correct) / len(scored), 4)
-                    if scored
-                    else 0.0
+                    round(sum(1 for item in scored if item.is_correct) / len(scored), 4) if scored else 0.0
                 )
             per_slice.append(row)
 
@@ -640,9 +642,7 @@ class GateCalibrationViewSet(
             lambda_hat=lambda_hat,
             n=n,
         )
-        return DRFResponse(
-            GateCalibrationSerializer(calibration).data, status=status.HTTP_201_CREATED
-        )
+        return DRFResponse(GateCalibrationSerializer(calibration).data, status=status.HTTP_201_CREATED)
 
 
 # ---------------------------------------------------------------------------
@@ -671,14 +671,20 @@ class PlaygroundViewSet(viewsets.GenericViewSet):
     """
 
     permission_classes = [CanResearch]
+    serializer_class = PlaygroundRequestSerializer
 
+    @extend_schema(
+        request=PlaygroundRequestSerializer,
+        responses={202: OpenApiTypes.OBJECT},
+    )
     def create(self, request):
+        import uuid as _uuid
+
+        from django.db import transaction
+
         from apps.curriculum.models import Chapter, Textbook
         from apps.tutor.models import Conversation, PipelineRun
         from apps.tutor.models import Question as TutorQuestion
-
-        import uuid as _uuid
-        from django.db import transaction
 
         question = request.data.get("question", "").strip()
         system_keys = request.data.get("system_keys", ["mock"])

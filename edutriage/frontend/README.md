@@ -24,7 +24,7 @@ Open <http://localhost:5173> and log in with a demo account (password `demo1234`
 | <annotator@edutriage.dev> | Annotator | My tasks |
 | <admin@edutriage.dev> | Admin | System health (sees everything) |
 
-Things to try as a student (mock API only until the backend's tutor endpoints exist, Phase 3): open a "Try asking" suggestion. They cover a direct answer, a repaired answer, a misconception ("Why do heavier objects fall faster?"), an answer beyond the student's level, and an out-of-syllabus question. Click a citation number to see the textbook passage. A question containing the word "fail" simulates an LLM-server failure.
+Things to try as a student: open a "Try asking" suggestion. They cover a direct answer, a repaired answer, a misconception ("Why do heavier objects fall faster?"), an answer beyond the student's level, and an out-of-syllabus question. Click a citation number to see the textbook passage. A question containing the word "fail" simulates an LLM-server failure. Against the real backend the citations open real textbook text, because the mock pipeline answers extractively from the retrieved chunks.
 
 ## Scripts
 
@@ -34,6 +34,9 @@ Things to try as a student (mock API only until the backend's tutor endpoints ex
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run preview` | Serve the production build (lighter on RAM than the dev server) |
 | `npm run typecheck` | Type-check only |
+| `npm test` | Unit and component tests (Vitest + React Testing Library + MSW) |
+| `npm run test:watch` | The same, in watch mode |
+| `npm run test:e2e` | End-to-end tests (Playwright) — starts Vite itself |
 
 ## Mock API vs. Django backend
 
@@ -46,7 +49,7 @@ With `VITE_USE_MOCKS=false`, the dev server proxies `/api` to `http://localhost:
 
 - The mock keeps its data in `localStorage`. Use **Reset demo data** in the user menu to start fresh.
 - **Every metric shown in mock mode is synthetic.** The UI marks this with a "Mock API" badge and a notice on the research pages. Don't put these numbers in the paper.
-- The mock follows the pipeline contract in the implementation plan (§6), so the Django backend must return the same shapes. `src/api/types.ts` is the reference until it is replaced by types generated from the backend's OpenAPI schema (`openapi-typescript`).
+- The mock follows the pipeline contract in the implementation plan (§6), so the Django backend must return the same shapes. **`src/api/types.ts` is the contract of record** — the backend was aligned to it, not the other way round (see `../docs/adr/0001-frontend-backend-gap.md`, decision D1). The backend's OpenAPI schema documents the same shapes; the types are not generated from it.
 
 ## Project structure
 

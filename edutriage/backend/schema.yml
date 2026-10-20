@@ -22,11 +22,27 @@ paths:
         required: true
       tags:
       - annotation-items
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnotationWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnotationWriteRequest'
+        required: true
       security:
       - jwtAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationWrite'
+          description: ''
   /api/v1/annotation-tasks/:
     get:
       operationId: annotation_tasks_list
@@ -121,7 +137,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -151,7 +168,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -183,7 +201,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -214,7 +233,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -257,7 +277,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -288,7 +309,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -331,7 +353,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -362,7 +385,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this annotation task.
         required: true
       tags:
       - annotation-tasks
@@ -620,6 +644,7 @@ paths:
         name: id
         schema:
           type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - conversations
@@ -642,6 +667,7 @@ paths:
         name: id
         schema:
           type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - conversations
@@ -1470,11 +1496,28 @@ paths:
         Returns the runs (one per system).
       tags:
       - playground
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaygroundRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlaygroundRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlaygroundRequestRequest'
+        required: true
       security:
       - jwtAuth: []
       responses:
-        '201':
-          description: No response body
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/responses/{id}/feedback/:
     post:
       operationId: responses_feedback_create
@@ -1485,16 +1528,31 @@ paths:
       - in: path
         name: id
         schema:
-          type: integer
-        description: A unique integer value identifying this response.
+          type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - responses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
       security:
       - jwtAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackCreate'
+          description: ''
   /api/v1/responses/{id}/send-to-teacher/:
     post:
       operationId: responses_send_to_teacher_create
@@ -1505,16 +1563,31 @@ paths:
       - in: path
         name: id
         schema:
-          type: integer
-        description: A unique integer value identifying this response.
+          type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - responses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
       security:
       - jwtAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackCreate'
+          description: ''
   /api/v1/reviews/:
     get:
       operationId: reviews_list
@@ -1557,8 +1630,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: integer
-        description: A unique integer value identifying this teacher review.
+          type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - reviews
@@ -1580,8 +1653,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: integer
-        description: A unique integer value identifying this teacher review.
+          type: string
+          pattern: ^[0-9]+$
         required: true
       tags:
       - reviews
@@ -1617,6 +1690,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this pipeline run.
         required: true
       tags:
       - runs
@@ -1641,6 +1716,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this pipeline run.
         required: true
       tags:
       - runs
@@ -1677,6 +1754,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this pipeline run.
         required: true
       tags:
       - runs
@@ -1691,17 +1770,54 @@ paths:
           description: ''
   /api/v1/search/:
     get:
-      operationId: search_retrieve
+      operationId: search_list
       description: |-
         GET /search/?corpus_id=<id>&q=<query>
         Returns a list of matching chunk IDs with scores.
+      parameters:
+      - in: query
+        name: corpus_id
+        schema:
+          type: integer
+        description: The corpus version to search.
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: page
+        schema:
+          type: integer
+        description: Page number.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Results per page (max 100).
+      - in: query
+        name: q
+        schema:
+          type: string
+        description: The query text.
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
       tags:
       - search
       security:
       - jwtAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSearchHitList'
+          description: ''
   /api/v1/system/health/:
     get:
       operationId: system_health_retrieve
@@ -2270,6 +2386,34 @@ components:
         * `draft` - Draft
         * `active` - Active
         * `closed` - Closed
+    AnnotationWrite:
+      type: object
+      properties:
+        item:
+          type: integer
+        labels: {}
+        comment:
+          type: string
+        time_spent_ms:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+      required:
+      - item
+    AnnotationWriteRequest:
+      type: object
+      properties:
+        item:
+          type: integer
+        labels: {}
+        comment:
+          type: string
+        time_spent_ms:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+      required:
+      - item
     BlankEnum:
       enum:
       - ''
@@ -2348,6 +2492,20 @@ components:
       - id
       - lesson_id
       - text
+    Citation:
+      type: object
+      properties:
+        chunk_id:
+          type: integer
+        support_score:
+          type: number
+          format: double
+        label:
+          type: string
+      required:
+      - chunk_id
+      - label
+      - support_score
     Conversation:
       type: object
       properties:
@@ -2355,7 +2513,8 @@ components:
           type: integer
           readOnly: true
         textbook:
-          type: string
+          type: object
+          additionalProperties: {}
           readOnly: true
         scope_max_chapter:
           allOf:
@@ -2370,13 +2529,15 @@ components:
           format: date-time
           readOnly: true
         question_count:
-          type: string
+          type: integer
           readOnly: true
         last_question:
           type: string
+          nullable: true
           readOnly: true
         last_outcome:
           type: string
+          nullable: true
           readOnly: true
       required:
       - created_at
@@ -2434,7 +2595,8 @@ components:
           type: integer
           readOnly: true
         textbook:
-          type: string
+          type: object
+          additionalProperties: {}
           readOnly: true
         scope_max_chapter:
           allOf:
@@ -2449,13 +2611,15 @@ components:
           format: date-time
           readOnly: true
         question_count:
-          type: string
+          type: integer
           readOnly: true
         last_question:
           type: string
+          nullable: true
           readOnly: true
         last_outcome:
           type: string
+          nullable: true
           readOnly: true
         questions:
           type: array
@@ -2744,7 +2908,8 @@ components:
           maximum: 2147483647
           minimum: 0
         eta_seconds:
-          type: string
+          type: integer
+          nullable: true
           readOnly: true
         created_at:
           type: string
@@ -2764,7 +2929,9 @@ components:
         notes:
           type: string
         metrics:
-          type: string
+          type: object
+          additionalProperties: {}
+          nullable: true
           readOnly: true
       required:
       - corpus_version
@@ -2895,6 +3062,48 @@ components:
         * `succeeded` - Succeeded
         * `failed` - Failed
         * `cancelled` - Cancelled
+    ExplanationSentence:
+      type: object
+      properties:
+        text:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Citation'
+      required:
+      - citations
+      - text
+    FeedbackCreate:
+      type: object
+      properties:
+        helpful:
+          type: boolean
+          nullable: true
+        flagged:
+          type: boolean
+          default: false
+        flag_reason:
+          type: string
+          maxLength: 300
+        comment:
+          type: string
+          maxLength: 2000
+    FeedbackCreateRequest:
+      type: object
+      properties:
+        helpful:
+          type: boolean
+          nullable: true
+        flagged:
+          type: boolean
+          default: false
+        flag_reason:
+          type: string
+          maxLength: 300
+        comment:
+          type: string
+          maxLength: 2000
     GateCalibration:
       type: object
       description: Matches the GateCalibration type in types.ts.
@@ -3210,6 +3419,16 @@ components:
       - date
       - deferred
       - premise_corrected
+    OutcomeEnum:
+      enum:
+      - answered
+      - premise_corrected
+      - deferred
+      type: string
+      description: |-
+        * `answered` - Answered
+        * `premise_corrected` - Premise corrected
+        * `deferred` - Deferred
     PaginatedHistoryItemList:
       type: object
       required:
@@ -3256,6 +3475,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Insights'
+    PaginatedSearchHitList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchHit'
     PatchedAnnotationTaskWriteRequest:
       type: object
       description: Create a task from the frontend body (source dataset + per-annotator
@@ -3347,6 +3589,63 @@ components:
           writeOnly: true
           description: Upload a .txt or .md file.
           pattern: (?:txt|md)$
+    PipelineResponse:
+      type: object
+      description: Matches the PipelineResponse type in types.ts.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        run_id:
+          type: string
+          format: uuid
+        outcome:
+          $ref: '#/components/schemas/OutcomeEnum'
+        short_answer:
+          type: string
+        explanation:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExplanationSentence'
+        premise:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        deferral:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        reliability_score:
+          type: number
+          format: double
+        gate_threshold:
+          type: number
+          format: double
+        released:
+          type: boolean
+        failure_type:
+          type: string
+          maxLength: 50
+        feedback:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        review:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+      required:
+      - deferral
+      - explanation
+      - feedback
+      - id
+      - outcome
+      - premise
+      - review
+      - run_id
     PipelineRun:
       type: object
       description: Matches the PipelineRun type in types.ts.
@@ -3366,16 +3665,19 @@ components:
           type: string
           readOnly: true
         queue_position:
-          type: string
+          type: integer
+          nullable: true
           readOnly: true
         current_stage:
           type: string
+          nullable: true
           readOnly: true
         current_action:
           type: string
+          nullable: true
           readOnly: true
         round:
-          type: string
+          type: integer
           readOnly: true
         queued_at:
           type: string
@@ -3390,7 +3692,7 @@ components:
           format: date-time
           nullable: true
         elapsed_ms:
-          type: string
+          type: integer
           readOnly: true
         model_name:
           type: string
@@ -3399,13 +3701,19 @@ components:
           type: string
           readOnly: true
         cost:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/RunCost'
+          nullable: true
           readOnly: true
         response:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/PipelineResponse'
+          nullable: true
           readOnly: true
         error:
-          type: string
+          type: object
+          additionalProperties: {}
+          nullable: true
           readOnly: true
       required:
       - corpus_version
@@ -3464,6 +3772,28 @@ components:
         * `succeeded` - Succeeded
         * `failed` - Failed
         * `cancelled` - Cancelled
+    PlaygroundRequestRequest:
+      type: object
+      description: The body of POST /playground/.
+      properties:
+        question:
+          type: string
+          minLength: 1
+        textbook_id:
+          type: integer
+        scope_max_chapter:
+          type: integer
+          default: 1
+        system_keys:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          default:
+          - mock
+      required:
+      - question
+      - textbook_id
     PriorityEnum:
       enum:
       - high
@@ -3613,6 +3943,30 @@ components:
         * `researcher` - Researcher
         * `annotator` - Annotator
         * `admin` - Admin
+    RunCost:
+      type: object
+      properties:
+        llm_calls:
+          type: integer
+        tokens_in:
+          type: integer
+        tokens_out:
+          type: integer
+        latency_ms:
+          type: integer
+        peak_vram_mb:
+          type: integer
+        stage_latency_ms:
+          type: object
+          additionalProperties:
+            type: integer
+      required:
+      - latency_ms
+      - llm_calls
+      - peak_vram_mb
+      - stage_latency_ms
+      - tokens_in
+      - tokens_out
     ScopeSummary:
       type: object
       properties:
@@ -3626,6 +3980,18 @@ components:
       required:
       - number
       - title
+    SearchHit:
+      type: object
+      description: One scored chunk.
+      properties:
+        chunk_id:
+          type: integer
+        score:
+          type: number
+          format: double
+      required:
+      - chunk_id
+      - score
     SliceEnum:
       enum:
       - S1
@@ -3791,7 +4157,8 @@ components:
           type: string
           readOnly: true
         student_grade:
-          type: string
+          type: integer
+          nullable: true
           readOnly: true
         textbook_title:
           type: string
@@ -3807,7 +4174,8 @@ components:
           format: date-time
           nullable: true
         response:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/PipelineResponse'
           readOnly: true
         teacher_answer:
           type: string

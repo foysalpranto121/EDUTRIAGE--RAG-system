@@ -55,6 +55,7 @@ class ConversationViewSet(
 
     permission_classes = [IsAuthenticated]
     pagination_class = None  # the frontend reads conversations as a plain list
+    lookup_value_regex = "[0-9]+"
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -64,6 +65,8 @@ class ConversationViewSet(
         return ConversationSerializer
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Conversation.objects.none()
         return Conversation.objects.filter(student=self.request.user).select_related(
             "textbook", "scope_max_chapter"
         )
@@ -165,8 +168,11 @@ class PipelineRunViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
     serializer_class = PipelineRunSerializer
     permission_classes = [IsAuthenticated]
+    lookup_value_converter = "uuid"
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return PipelineRun.objects.none()
         user = self.request.user
         qs = PipelineRun.objects.select_related(
             "question__conversation__textbook",
@@ -237,8 +243,12 @@ class ResponseActionViewSet(viewsets.GenericViewSet):
     """
 
     permission_classes = [IsAuthenticated]
+    serializer_class = FeedbackCreateSerializer
+    lookup_value_regex = "[0-9]+"
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Response.objects.none()
         return Response.objects.select_related("run__question__conversation")
 
     def _get_response(self, pk):
@@ -304,6 +314,7 @@ class HistoryViewSet(viewsets.GenericViewSet):
 
     permission_classes = [IsAuthenticated]
     serializer_class = HistoryItemSerializer
+    queryset = Question.objects.none()
 
     def list(self, request):
         questions = (
@@ -372,6 +383,7 @@ class TeacherReviewViewSet(
     permission_classes = [CanTeach]
     http_method_names = ["get", "patch", "head", "options"]
     pagination_class = None  # the frontend reads the review queue as a plain list
+    lookup_value_regex = "[0-9]+"
 
     def get_serializer_class(self):
         if self.action == "partial_update":

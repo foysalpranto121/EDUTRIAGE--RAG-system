@@ -27,25 +27,62 @@ DEMO_USERS = [
 ]
 
 # The systems the app knows about.  Only "mock" has a pipeline; the baselines
-# B1-B9 arrive with the real pipeline (Phase 8).
+# B1-B9 arrive with the real pipeline (Phase 8).  Each row is
+# (key, name, description, is_baseline, est_seconds_per_question).  The
+# "kind" the API reports is derived from the key and is_baseline, so it is not
+# stored twice.
 DEMO_SYSTEMS = [
-    ("mock", "Mock pipeline", "Scripted pipeline with real retrieval over the textbook corpus.", "mock", False, 1),
-    ("B1", "B1 – answer only", "No retrieval, no verification: the model answers on its own.", "baseline", True, 4),
-    ("B2", "B2 – retrieval only", "Retrieve and answer, without verification.", "baseline", True, 4),
-    ("B3", "B3 – retrieval + verification", "Retrieve, answer and verify, without triage or repair.", "baseline", True, 6),
-    ("B4", "B4 – + triage", "Adds the triage policy, without repair actions.", "baseline", True, 7),
-    ("B5", "B5 – + repair", "Adds repair actions, without the conformal gate.", "baseline", True, 9),
-    ("B6", "B6 – + gate", "Adds the conformal gate, without the premise check.", "baseline", True, 9),
-    ("B7", "B7 – full EduTriage", "The full method: premise check, triage, repair and the gate.", "baseline", True, 12),
-    ("B8", "B8 – no premise check", "The full method without the false-premise check.", "baseline", True, 10),
-    ("B9", "B9 – no repair", "The full method without repair actions.", "baseline", True, 8),
+    (
+        "mock",
+        "Mock pipeline",
+        "Scripted pipeline with real retrieval over the textbook corpus.",
+        False,
+        1,
+    ),
+    (
+        "B1",
+        "B1 – answer only",
+        "No retrieval, no verification: the model answers on its own.",
+        True,
+        4,
+    ),
+    ("B2", "B2 – retrieval only", "Retrieve and answer, without verification.", True, 4),
+    (
+        "B3",
+        "B3 – retrieval + verification",
+        "Retrieve, answer and verify, without triage or repair.",
+        True,
+        6,
+    ),
+    ("B4", "B4 – + triage", "Adds the triage policy, without repair actions.", True, 7),
+    ("B5", "B5 – + repair", "Adds repair actions, without the conformal gate.", True, 9),
+    ("B6", "B6 – + gate", "Adds the conformal gate, without the premise check.", True, 9),
+    (
+        "B7",
+        "B7 – full EduTriage",
+        "The full method: premise check, triage, repair and the gate.",
+        True,
+        12,
+    ),
+    ("B8", "B8 – no premise check", "The full method without the false-premise check.", True, 10),
+    ("B9", "B9 – no repair", "The full method without repair actions.", True, 8),
 ]
 
 # The slices the demo datasets cover, built from the suggested questions.
 DATASET_SPECS = [
     ("Demo S1 – answerable", "S1", "Questions the textbook answers directly.", ("answered", "repair")),
-    ("Demo S3 – false premise", "S3", "Questions built on a misconception the textbook contradicts.", ("misconception",)),
-    ("Demo S4 – out of scope", "S4", "Questions the learner's scope or the textbook cannot answer.", ("out_of_syllabus", "scope")),
+    (
+        "Demo S3 – false premise",
+        "S3",
+        "Questions built on a misconception the textbook contradicts.",
+        ("misconception",),
+    ),
+    (
+        "Demo S4 – out of scope",
+        "S4",
+        "Questions the learner's scope or the textbook cannot answer.",
+        ("out_of_syllabus", "scope"),
+    ),
 ]
 
 
@@ -165,7 +202,7 @@ class Command(BaseCommand):
     def _seed_systems(self, researcher: User):
         from apps.research.models import SystemConfig
 
-        for key, name, description, kind, is_baseline, seconds in DEMO_SYSTEMS:
+        for key, name, description, is_baseline, seconds in DEMO_SYSTEMS:
             config, created = SystemConfig.objects.get_or_create(
                 key=key,
                 defaults={
@@ -187,8 +224,8 @@ class Command(BaseCommand):
 
     def _seed_datasets(self, textbooks: list[Textbook], researcher: User):
         """Build the demo datasets from the textbooks' suggested questions."""
-        from apps.research.models import Dataset, DatasetItem
         from apps.curriculum.retrieval import documents_for_textbook
+        from apps.research.models import Dataset, DatasetItem
 
         for name, slice_name, description, tags in DATASET_SPECS:
             dataset, created = Dataset.objects.get_or_create(

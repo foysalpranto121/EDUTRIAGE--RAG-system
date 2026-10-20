@@ -1,6 +1,10 @@
 """Retrieval: BM25 ranking, the index artifact, scope filtering and held-out lessons."""
 
 import pytest
+from edutriage_core.retrieval.bm25 import Bm25Index
+from edutriage_core.retrieval.documents import Document
+from edutriage_core.retrieval.search import Retriever, search
+from edutriage_core.retrieval.tokenize import tokenize
 
 from apps.curriculum.models import CorpusVersion
 from apps.curriculum.retrieval import (
@@ -10,10 +14,6 @@ from apps.curriculum.retrieval import (
     save_index_artifact,
     search_corpus,
 )
-from edutriage_core.retrieval.bm25 import Bm25Index
-from edutriage_core.retrieval.documents import Document
-from edutriage_core.retrieval.search import Retriever, search
-from edutriage_core.retrieval.tokenize import tokenize
 from tests.factories import ChapterFactory, ChunkFactory, LessonFactory, TextbookFactory
 
 pytestmark = pytest.mark.django_db
@@ -21,9 +21,21 @@ pytestmark = pytest.mark.django_db
 
 def make_documents() -> list[Document]:
     return [
-        Document(chunk_id=1, text="The Moon does not produce its own light. It reflects sunlight.", lesson_id=1, chapter_number=1),
-        Document(chunk_id=2, text="One cycle of phases takes about 29.5 days.", lesson_id=1, chapter_number=1),
-        Document(chunk_id=3, text="The water cycle moves water between the oceans and the land.", lesson_id=2, chapter_number=2),
+        Document(
+            chunk_id=1,
+            text="The Moon does not produce its own light. It reflects sunlight.",
+            lesson_id=1,
+            chapter_number=1,
+        ),
+        Document(
+            chunk_id=2, text="One cycle of phases takes about 29.5 days.", lesson_id=1, chapter_number=1
+        ),
+        Document(
+            chunk_id=3,
+            text="The water cycle moves water between the oceans and the land.",
+            lesson_id=2,
+            chapter_number=2,
+        ),
     ]
 
 

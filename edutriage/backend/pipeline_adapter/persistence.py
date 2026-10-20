@@ -102,8 +102,6 @@ def persist_output(run, output, elapsed_ms: int):
                     label=citation.label,
                 )
             except Exception:
-                logger.warning(
-                    "Skipping citation for chunk_id=%s (not in the database)", citation.chunk_id
-                )
+                logger.warning("Skipping citation for chunk_id=%s (not in the database)", citation.chunk_id)
 
     return response

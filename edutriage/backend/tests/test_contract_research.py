@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.research.models import Dataset, DatasetItem, Experiment, SystemConfig
+from apps.research.models import Dataset, DatasetItem, Experiment
 from pipeline_adapter.experiment_runner import run_experiment
 from tests.factories import (
     DatasetFactory,

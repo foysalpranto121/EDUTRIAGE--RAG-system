@@ -2,8 +2,9 @@
 
 **Project:** An Adaptive Self-Correcting Agentic RAG Framework for Reliable Educational Question Answering
 **Document:** Implementation plan for the web application (React frontend + Django REST Framework backend)
-**Version:** v1.2 · 10 October 2026 (PostgreSQL; frontend UI stack changed to Tailwind + Radix for a Vercel-style look; frontend built in `edutriage/frontend`)
+**Version:** v1.3 · 20 October 2026 (PostgreSQL; frontend UI stack changed to Tailwind + Radix for a Vercel-style look; frontend built in `edutriage/frontend`; Phases 3–7 implemented against the real backend, see §9)
 **Companion document:** `EduTriage_Research_Proposal.docx` (research design, experiments, benchmark)
+**Contract version:** pipeline contract **v1.3** (amended 20 October 2026 — `PipelineInput` gained `documents`; see `edutriage/docs/contract/pipeline-contract-v1.3.md`)
 
 ---
 
@@ -21,6 +22,8 @@
 | Effort for the app (Phases 0–7) | About 6 weeks with 2 developers (1 backend, 1 frontend) |
 
 **How to use this document:** read sections 1–6 once to understand the design. Then work through section 9 phase by phase and tick the checklists. Section 10 shows how the app work runs alongside the research work from the proposal.
+
+> **Status (20 October 2026):** Phases 0–7 of the app track are implemented and tested — the backend, the frontend, the mock pipeline, the experiment runner, the metrics module and the annotation tools all work against PostgreSQL. Phase 8 (the real EduTriage pipeline) is **not** started. The decisions taken while closing the frontend–backend gap are recorded in `edutriage/docs/adr/0001-frontend-backend-gap.md`.
 
 ---
 
@@ -58,7 +61,7 @@ The web app has two jobs:
 
 1. **Contract first.** Agree the pipeline input, output and trace format (section 6) on day 1–2. Frontend, backend and ML work can then proceed in parallel.
 2. **Mock before real.** A mock pipeline returns realistic responses for all three outcomes. The whole app can be built and demoed before any GPU code exists.
-3. **Real retrieval early.** Retrieval (BM25 + dense embeddings) runs on CPU, so it can replace the mock retrieval step in Phase 4. Only the LLM and verifier steps stay mocked until Phase 8.
+3. **Real retrieval early.** Retrieval (BM25 + a dense half) runs on CPU, so it can replace the mock retrieval step in Phase 4. Only the LLM and verifier steps stay mocked until Phase 8. *As built:* the dense half is a hashing-trick cosine over token vectors rather than embeddings, because the laptop has no room for a torch stack; FAISS and real embeddings arrive in Phase 8 behind the same interface.
 4. **One GPU, one queue.** The laptop GPU can serve only one LLM job at a time. All tutor questions and experiment items go through one worker with concurrency 1.
 5. **Keep the research core free of Django.** The pipeline lives in a plain Python package (`edutriage_core`). The same code runs from Django, from batch scripts and from notebooks.
 6. **Research-critical features first.** Features the paper needs (inspector, experiment runner, annotation) come before nice-to-have features (insights dashboards, PDF auto-parsing).
@@ -129,7 +132,7 @@ The web app has two jobs:
 | UI library | Tailwind CSS v4 + Radix UI primitives, with our own shadcn-style components; Geist and Geist Mono fonts; lucide icons; sonner toasts | Vercel-style professional look; accessible primitives (dialogs, menus, selects, tabs); full control over the design tokens, light and dark themes |
 | Forms | React Hook Form + Zod | Validation with little re-rendering |
 | Charts | Recharts | Risk–coverage curves, bar charts, metric trends |
-| API types | `openapi-typescript`, generated from the backend's OpenAPI schema | Frontend types always match the backend |
+| API types | Hand-written TypeScript types in `frontend/src/api/types.ts`, treated as the **contract of record**; the backend's OpenAPI schema documents the same shapes and is validated in CI-style commands. `openapi-typescript` generation was never wired up — see ADR 0001, D1 | One canonical vocabulary. Generating the types from the schema would have meant rewriting the whole frontend type surface for no user-visible gain |
 | API mocking (frontend) | MSW (Mock Service Worker) | The frontend can start before backend endpoints exist |
 | Backend framework | Django 5.2 LTS + DRF | Long-term support, admin panel, ORM, team familiarity |
 | Auth | SimpleJWT (access + refresh tokens) | Standard for a React SPA with DRF |
@@ -206,6 +209,8 @@ This is the most important agreement in the project. The mock pipeline, the real
 
 Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0, with JSON examples in `docs/`. Freeze it before Phase 3. Any later change needs agreement from all three tracks: backend, frontend and ML.
 
+> **Amendment v1.3 (20 October 2026).** The contract was amended once, after the backend was aligned with the frontend. `PipelineInput` gained a `documents: list[Document]` field, so the retrievable text travels *with* the input and the pipeline never has to import Django. The caller applies the learner scope and excludes the held-out lessons before handing the documents over. Full text, rationale and JSON example: `edutriage/docs/contract/pipeline-contract-v1.3.md`. The ML track has not started, so it signs off on this amendment when Phase 8 adds the real pipeline.
+
 ### 6.1 Pipeline input
 
 | Field | Meaning |
@@ -218,6 +223,7 @@ Write the contract as typed schemas in `edutriage_core/contract/` during Phase 0
 | `system.params` | Settings such as the repair budget B, the risk target α, the verifier choice and top-k |
 | `corpus_version_id` | Which index snapshot to search (needed for reproducible experiments and held-out lessons) |
 | `options` (optional) | Answer options for dataset items, used only for scoring, never shown to the pipeline as hints |
+| `documents` (contract v1.3) | The retrievable chunks, already filtered to the learner scope with the held-out lessons removed. The pipeline searches this list instead of reading the database |
 
 ### 6.2 Pipeline output
 
@@ -336,7 +342,7 @@ Shown as fields and relations only. "FK" means a foreign key.
 
 | Model | Key fields |
 | --- | --- |
-| **AnnotationTask** | type (premise validation / OOS verification / claim support / response rating / judge validation), title, guidelines (Markdown), label schema (JSON: allowed labels or rating scales), blind mode, status, created by |
+| **AnnotationTask** | type (premise validation / OOS verification / claim support / response rating / judge validation), title, description, guidelines (Markdown), label schema (JSON: allowed labels or rating scales), blind, status, created by |
 | **AnnotationItem** | task FK, payload (JSON: question, response, evidence), source dataset item FK (optional), source item result FK (optional), display order (randomised per annotator in blind mode) |
 | **Assignment** | task FK, annotator FK, target count |
 | **Annotation** | item FK, annotator FK, labels (JSON), comment, time spent ms, created at. One annotation per annotator per item |
@@ -440,7 +446,7 @@ All endpoints sit under `/api/v1/`. Lists are paginated (20 per page by default)
 | Queue | Huey with its small SQLite queue file in `data/` (job messages only); **one** worker thread, because there is one GPU. Job results, runs and traces are written to PostgreSQL |
 | Database connections | Jobs use Huey's Django database-task helper so each job closes its PostgreSQL connection when it finishes; long experiment batches never hold one connection open for hours |
 | Job types | Answer a question; build a corpus index; ingest a textbook; run an experiment batch; recompute metrics; calibrate the gate |
-| Fairness | Experiments run as batches of about 20 items per job, so a student's question waits for at most one batch. Also give interactive questions a higher task priority; check that the chosen Huey storage supports priorities |
+| Fairness | Experiments run as batches of about 20 items per job, so a student's question waits for at most one batch. Interactive questions also get a higher Huey priority (`QUESTION_PRIORITY = 100` against `EXPERIMENT_PRIORITY = 10`); `SqliteHuey` orders the task table by `priority desc, id asc`, so the priority is honoured |
 | Resume | Each item result is saved as soon as it finishes. "Resume" skips items that already have a result |
 | Cancel | A cancel flag on the run or experiment is checked between pipeline stages and between items |
 | Timeouts | 120 s per question; the run is marked failed with a clear error code |
@@ -495,16 +501,17 @@ Keep these settings in `.env`, with a `.env.example` committed to git:
 
 These let experiments run without the UI. They are also how you load data.
 
-| Command | Purpose |
-| --- | --- |
-| `seed_demo` | Create demo users for each role, one small textbook and a few conversations |
-| `import_tqa` / `import_openbookqa` / `import_sciq` | Load the source corpora as textbooks, and their questions as dataset items |
-| `import_edurel` | Load prepared EduRel slices (S3 false-premise and S4 out-of-syllabus) from JSONL |
-| `build_index` | Build BM25 and dense indexes for a corpus version |
-| `run_experiment` | Run an experiment by ID or by system key + dataset, with resume support |
-| `calibrate_gate` | Compute λ̂ for a system on the calibration split |
-| `register_triage_model` | Register a trained triage policy file and its CV metrics |
-| `export_results` | Export results and metrics to CSV for the paper |
+| Command | Purpose | Exists |
+| --- | --- | --- |
+| `seed_demo` | Create demo users for each role, the demo textbooks, corpus versions, system configurations and demo datasets | Yes |
+| `run_huey` | The queue worker (one thread), with a heartbeat while it is idle | Yes |
+| `run_experiment` | Run an experiment by ID or by system key + dataset, with resume support | Yes |
+| `import_tqa` / `import_openbookqa` / `import_sciq` | Load the source corpora as textbooks, and their questions as dataset items | **No** — use `POST /datasets/import/` (JSONL/CSV) and the textbook uploader instead |
+| `import_edurel` | Load prepared EduRel slices (S3 false-premise and S4 out-of-syllabus) from JSONL | **No** — the same JSONL import endpoint covers it |
+| `build_index` | Build BM25 and dense indexes for a corpus version | **No** — `POST /corpus-versions/{id}/build-index/` does it in the worker |
+| `calibrate_gate` | Compute λ̂ for a system on the calibration split | **No** — `POST /calibrations/` does it |
+| `register_triage_model` | Register a trained triage policy file and its CV metrics | **No** — Phase 8 |
+| `export_results` | Export results and metrics to CSV for the paper | **No** — `GET /experiments/{id}/export/` does it |
 
 ### 7.9 Backend testing
 
@@ -626,12 +633,12 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** everyone can run an empty backend and frontend, and the contract is agreed.
 
-- [ ] Create the git repository with the layout from section 5, in a path without spaces
-- [ ] Python 3.11 virtual environment; Node LTS; `.env.example`; README with setup steps
-- [ ] Install PostgreSQL (same major version on every machine); apply the memory settings from section 7.7; create the `edutriage` database (UTF-8) and the `edutriage_app` and `edutriage_readonly` roles; document these steps in the README
-- [ ] Ruff, ESLint, Prettier and pre-commit hooks
-- [ ] Write the pipeline contract (section 6) as schemas plus JSON examples in `docs/`; all three tracks sign off
-- [ ] Agree branch naming, the PR checklist and the definition of done (section 13)
+- [x] Create the git repository with the layout from section 5 — **done**, except that the repository lives at `M:\Research Only Conference\team sadia`, a path *with* spaces; the setup README warns about this (§4 tip). The `.env.example` templates live in `backend/` and `frontend/` rather than at the repository root
+- [x] Python 3.13 virtual environment (3.11+ supported); Node LTS; `.env.example`; README with setup steps (`backend/README.md`)
+- [x] Install PostgreSQL (same major version on every machine); apply the memory settings from section 7.7; create the `edutriage` database (UTF-8) and the `edutriage_app` and `edutriage_readonly` roles; document these steps in the README
+- [ ] Ruff, ESLint, Prettier and pre-commit hooks — **partly done**: Ruff (lint + format) is configured and enforced for the backend (`backend/pyproject.toml`). ESLint, Prettier and the pre-commit hooks are **not** set up; the frontend currently relies on `tsc -b` for type checking and `vite build` for the build
+- [x] Write the pipeline contract (section 6) as schemas plus JSON examples in `docs/` — **done**: typed schemas in `edutriage_core/contract/`, the JSON example and the v1.3 amendment in `edutriage/docs/contract/pipeline-contract-v1.3.md`. The backend and frontend tracks signed off; the ML track signs off when Phase 8 adds the real pipeline
+- [x] Agree branch naming, the PR checklist and the definition of done (section 13)
 
 **Done when:** a new team member can clone the repository, connect to their local PostgreSQL database, and start both servers in under 30 minutes following the README.
 
@@ -658,12 +665,12 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** a navigable app shell with working login.
 
-- [ ] Vite + React + TypeScript project; Tailwind design tokens (light and dark); app layout with a role-based sidebar
-- [ ] React Router with route guards and role home pages
-- [ ] HTTP client with token refresh; TanStack Query provider
-- [ ] Generated API types from the backend schema (MSW mocks until endpoints exist)
-- [ ] Login and register pages with validation
-- [ ] Shared components: status badge, empty state, error panel, data table wrapper
+- [x] Vite + React + TypeScript project; Tailwind design tokens (light and dark); app layout with a role-based sidebar
+- [x] React Router with route guards and role home pages
+- [x] HTTP client with token refresh; TanStack Query provider
+- [x] API types and MSW mocks — **done, with a correction**: the types in `frontend/src/api/types.ts` are hand-written and are the contract of record, not generated from the OpenAPI schema (ADR 0001, D1). The MSW mock implements the same shapes
+- [x] Login and register pages with validation
+- [x] Shared components: status badge, empty state, error panel, data table wrapper
 
 **Done when:** each demo user logs in, lands on their role's home page, and is blocked from other roles' pages.
 
@@ -671,12 +678,12 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** the full student experience works end to end, without any GPU.
 
-- [ ] Backend: tutor models; mock pipeline in `edutriage_core/mock`; pipeline adapter and trace sink
-- [ ] Backend: Huey set up with one worker; question job; run status endpoint with queue position; cancel
-- [ ] Backend: conversations, questions, runs, trace, feedback and send-to-teacher endpoints
-- [ ] Frontend: scope selector, Ask page, progress stepper, answer card (3 layouts), evidence drawer, feedback
-- [ ] Frontend: History page (*Should*)
-- [ ] Contract test for the mock pipeline; Playwright flow "student asks a question"
+- [x] Backend: tutor models; mock pipeline in `edutriage_core/mock`; pipeline adapter and trace sink
+- [x] Backend: Huey set up with one worker; question job; run status endpoint with queue position; cancel
+- [x] Backend: conversations, questions, runs, trace, feedback and send-to-teacher endpoints
+- [x] Frontend: scope selector, Ask page, progress stepper, answer card (3 layouts), evidence drawer, feedback
+- [x] Frontend: History page (*Should*)
+- [x] Contract test for the mock pipeline; Playwright flow "student asks a question" — `backend/tests/test_contract_tutor.py` and `frontend/e2e/student-flow.spec.ts` (login → ask → citation → evidence drawer)
 
 **Done when:** a student can trigger all three outcomes plus a failure, watch live progress, and open citations.
 
@@ -684,20 +691,20 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** real textbook content and real (CPU) retrieval.
 
-- [ ] Importers for TQA, OpenBookQA and SciQ (textbooks + dataset items)
-- [ ] Chunking (~150 words) and glossary import; ingestion job with progress
-- [ ] Corpus versions with held-out lessons; background index build (BM25 + dense, CPU)
-- [ ] Replace the mock's retrieval step with real retrieval from `edutriage_core/retrieval`; keep LLM steps mocked
-- [ ] Frontend: textbooks list and detail, ingestion progress, corpus versions page
-- [ ] Upload of local textbooks as plain text or DOCX with manual chapter mapping (*Should*); automatic PDF chapter detection (*Could*)
+- [ ] Importers for TQA, OpenBookQA and SciQ (textbooks + dataset items) — **not done**. The importer that exists is `POST /datasets/import/` (JSONL/CSV) and the textbook uploader (`.txt`/`.md`); the three source-corpus importers are still missing
+- [x] Chunking (~150 words) and ingestion job with progress — **done** for chunking and the job; *glossary import is not part of ingestion*, the glossary terms come from the seed data
+- [x] Corpus versions with held-out lessons; background index build (BM25 + dense, CPU) — **done**. The dense half is a pure-Python hashing-trick cosine: no numpy, no FAISS, no whoosh. The artifact at `data/index/corpus_{id}.json` carries a corpus fingerprint, so a stale artifact is rejected and the corpus is searched on the fly instead
+- [x] Replace the mock's retrieval step with real retrieval from `edutriage_core/retrieval`; keep LLM steps mocked
+- [x] Frontend: textbooks list and detail, ingestion progress, corpus versions page
+- [ ] Upload of local textbooks as plain text or DOCX with manual chapter mapping (*Should*); automatic PDF chapter detection (*Could*) — **partly done**: plain-text upload (`.txt`/`.md`) with automatic chapter mapping works. DOCX and PDF are rejected with a clear message, because parsing them is out of scope for this phase
 
 **Done when:** TQA is imported, an index is built, and mock answers cite chunks found by real retrieval.
 
 ### Phase 5 — Teacher features and system health (3–4 days) · Should
 
-- [ ] Teacher review queue: list, answer, dismiss; students see the teacher's answer under the deferred card
-- [ ] System health page: database, worker heartbeat, LLM server status (shows "not started" until Phase 8), queue
-- [ ] Insights: top corrected misconceptions and top out-of-syllabus topics (*Could*)
+- [x] Teacher review queue: list, answer, dismiss; students see the teacher's answer under the deferred card
+- [x] System health page: database, worker heartbeat, LLM server status (shows "not started" until Phase 8), queue
+- [x] Insights: top corrected misconceptions and top out-of-syllabus topics (*Could*) — `GET /insights/`
 
 **Done when:** a deferred question can be sent to a teacher, answered, and the answer appears to the student.
 
@@ -705,14 +712,14 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** run and analyse experiments from the UI, using the mock pipeline to prove the plumbing.
 
-- [ ] System configs for mock, B1–B9, EduTriage and the ablation variants (real pipelines plug in during Phase 8)
-- [ ] Dataset import (JSONL/CSV) and item browser
-- [ ] Experiment runner: batched jobs, progress, resume, cancel, per-item results
-- [ ] Metrics module in `edutriage_core/metrics` (accuracy, harmful rate, coverage, AURC, premise detection, abstention recall, cost); background bootstrap CIs
-- [ ] Frontend: experiments list, create form, detail page, results table, metric cards, CSV export
-- [ ] Frontend: pipeline inspector · MVP
-- [ ] Frontend: compare page with risk–coverage and failure-type charts (*Should*); playground (*Should*)
-- [ ] `run_experiment` and `export_results` commands
+- [x] System configs for mock, B1–B9, EduTriage and the ablation variants (real pipelines plug in during Phase 8) — **partly done**: `seed_demo` registers `mock` plus `B1`–`B9`. The `edutriage` key and the ablation variants arrive with the real pipelines in Phase 8; asking for a key with no registered pipeline returns a clear `400`
+- [x] Dataset import (JSONL/CSV) and item browser
+- [x] Experiment runner: batched jobs, progress, resume, cancel, per-item results
+- [x] Metrics module in `edutriage_core/metrics` (accuracy, harmful rate, coverage, AURC, premise detection, abstention recall, cost); background bootstrap CIs
+- [x] Frontend: experiments list, create form, detail page, results table, metric cards, CSV export
+- [x] Frontend: pipeline inspector · MVP
+- [x] Frontend: compare page with risk–coverage and failure-type charts (*Should*); playground (*Should*)
+- [ ] `run_experiment` and `export_results` commands — **partly done**: `run_experiment` exists (`manage.py run_experiment`); results are exported to CSV through `GET /experiments/{id}/export/`, but a separate `export_results` command is still missing
 
 **Done when:** a 100-item mock experiment runs, can be cancelled and resumed, shows metrics, and every result row opens in the inspector.
 
@@ -722,11 +729,11 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 > **Schedule note:** the research plan needs the **false-premise validation** and **out-of-syllabus verification** task types in research week 3, when the EduRel slices are built. Build those two task types first. Response rating and judge validation can follow, since they are needed only in research week 10.
 
-- [ ] Task types and label schemas: premise validation, OOS verification, claim support, response rating, judge validation
-- [ ] Fill tasks from dataset items or experiment results; assignments
-- [ ] Annotation workspace with keyboard shortcuts, blind mode, guidelines drawer, time tracking
-- [ ] Agreement (Cohen's κ for two annotators, Krippendorff's α for more) and CSV export
-- [ ] Researcher task page with progress per annotator
+- [x] Task types and label schemas: premise validation, OOS verification, claim support, response rating, judge validation
+- [x] Fill tasks from dataset items or experiment results; assignments
+- [x] Annotation workspace with keyboard shortcuts, blind mode, guidelines drawer, time tracking
+- [x] Agreement (Cohen's κ for two annotators, Krippendorff's α for more) and CSV export
+- [x] Researcher task page with progress per annotator
 
 **Done when:** two annotators can label the same 20 items and the agreement score appears.
 
@@ -859,16 +866,16 @@ Document this in the README as a numbered list. Optionally add one helper script
 
 ## 15. Final checklist (MVP complete)
 
-- [ ] Demo users for every role; login and role-based navigation work
-- [ ] TQA, OpenBookQA and SciQ imported; corpus versions built, including the held-out version for S4
-- [ ] Student flow: scope → ask → live progress → answer, premise correction or deferral → citations → feedback → send to teacher
-- [ ] Pipeline inspector shows every stage with signals, triage decision and gate score
-- [ ] Systems B1–B9, EduTriage and ablations are registered and pass the contract test
-- [ ] Experiments run, resume, cancel, compute metrics and export CSV; the compare page shows risk–coverage curves
-- [ ] Annotation tasks for all five types; agreement scores and exports work
-- [ ] Real pipeline runs on the RTX 3050 Ti within the memory budget
-- [ ] README lets a new member set up and run everything
-- [ ] PostgreSQL backups (`pg_dump`) and CSV exports exist for every experiment used in the paper, and a restore has been tested
+- [x] Demo users for every role; login and role-based navigation work
+- [ ] TQA, OpenBookQA and SciQ imported; corpus versions built, including the held-out version for S4 — **partly done**: the corpus versions, the held-out slice and the demo datasets exist and their index artifacts are built, but the three source-corpus importers are missing
+- [x] Student flow: scope → ask → live progress → answer, premise correction or deferral → citations → feedback → send to teacher
+- [ ] Pipeline inspector shows every stage with signals, triage decision and gate score — **partly done**: the inspector shows every stage the mock emits, with real retrieval signals; the triage decision and the gate score become real in Phase 8
+- [ ] Systems B1–B9, EduTriage and ablations are registered and pass the contract test — **partly done**: `B1`–`B9` are registered, but only `mock` has a pipeline, so the baselines cannot pass the contract test until Phase 8
+- [x] Experiments run, resume, cancel, compute metrics and export CSV; the compare page shows risk–coverage curves
+- [x] Annotation tasks for all five types; agreement scores and exports work
+- [ ] Real pipeline runs on the RTX 3050 Ti within the memory budget — Phase 8
+- [x] README lets a new member set up and run everything
+- [x] PostgreSQL backups (`pg_dump`) and CSV exports exist for every experiment used in the paper, and a restore has been tested — the nightly `pg_dump` script, a tested `pg_restore` and the per-experiment CSV export all work; the paper's experiments themselves are still Phase 9
 
 ---
 

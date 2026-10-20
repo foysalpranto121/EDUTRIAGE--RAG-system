@@ -39,9 +39,13 @@ def queue_status() -> dict:
     if running is None and experiment is not None:
         running = _job(experiment.id, "experiment_batch", experiment.name, experiment.created_at)
 
-    for queued_run in PipelineRun.objects.filter(status=PipelineRun.Status.QUEUED).order_by("queued_at")[:MAX_WAITING]:
+    for queued_run in PipelineRun.objects.filter(status=PipelineRun.Status.QUEUED).order_by("queued_at")[
+        :MAX_WAITING
+    ]:
         kind = "question" if queued_run.question_id else "experiment_batch"
-        label = (queued_run.question.text if queued_run.question_id else queued_run.system_name) or "Pipeline run"
+        label = (
+            queued_run.question.text if queued_run.question_id else queued_run.system_name
+        ) or "Pipeline run"
         waiting.append(_job(queued_run.id, kind, label[:120], queued_run.queued_at, "high"))
 
     for queued_experiment in (
@@ -49,12 +53,20 @@ def queue_status() -> dict:
         .exclude(status=Experiment.Status.RUNNING)
         .order_by("created_at")[:MAX_WAITING]
     ):
-        waiting.append(_job(queued_experiment.id, "experiment_batch", queued_experiment.name, queued_experiment.created_at))
+        waiting.append(
+            _job(
+                queued_experiment.id, "experiment_batch", queued_experiment.name, queued_experiment.created_at
+            )
+        )
 
-    for job in IngestionJob.objects.filter(status=IngestionJob.Status.QUEUED).order_by("created_at")[:MAX_WAITING]:
+    for job in IngestionJob.objects.filter(status=IngestionJob.Status.QUEUED).order_by("created_at")[
+        :MAX_WAITING
+    ]:
         waiting.append(_job(job.id, "ingestion", f"Ingest {job.textbook_id}", job.created_at))
 
-    for corpus in CorpusVersion.objects.filter(status=CorpusVersion.Status.BUILDING).order_by("created_at")[:MAX_WAITING]:
+    for corpus in CorpusVersion.objects.filter(status=CorpusVersion.Status.BUILDING).order_by("created_at")[
+        :MAX_WAITING
+    ]:
         waiting.append(_job(corpus.id, "index_build", f"Index {corpus.name}", corpus.created_at))
 
     return {"running": running, "waiting": waiting}

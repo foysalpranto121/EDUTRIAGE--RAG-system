@@ -15,7 +15,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 
-from apps.curriculum.models import Chapter, CorpusVersion, Lesson, Textbook
+from apps.curriculum.models import Chapter, CorpusVersion, Lesson
 
 
 class SystemConfig(models.Model):
@@ -198,9 +198,7 @@ class ItemResult(models.Model):
             models.Index(fields=["experiment", "outcome", "is_correct", "is_harmful"]),
         ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["experiment", "dataset_item"], name="research_itemresult_unique"
-            )
+            models.UniqueConstraint(fields=["experiment", "dataset_item"], name="research_itemresult_unique")
         ]
 
     def __str__(self):
@@ -227,9 +225,7 @@ class GateCalibration(models.Model):
     """Conformal release threshold λ̂ computed from a calibration split (plan §7.2)."""
 
     system_config = models.ForeignKey(SystemConfig, on_delete=models.CASCADE, related_name="calibrations")
-    calibration_dataset = models.ForeignKey(
-        Dataset, on_delete=models.CASCADE, related_name="calibrations"
-    )
+    calibration_dataset = models.ForeignKey(Dataset, on_delete=models.CASCADE, related_name="calibrations")
     alpha = models.FloatField(help_text="Target risk level (e.g. 0.1)")
     lambda_hat = models.FloatField(help_text="Calibrated release threshold")
     n = models.PositiveIntegerField(help_text="Number of calibration samples")

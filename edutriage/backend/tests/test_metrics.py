@@ -4,7 +4,6 @@ Pure Python, so these tests need no database.
 """
 
 import pytest
-
 from edutriage_core.metrics.agreement import (
     cohens_kappa,
     interpret_kappa,

@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 
+from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
+
 from apps.curriculum.models import CorpusVersion, Textbook
 from apps.curriculum.retrieval import documents_for_scope
-from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 
 logger = logging.getLogger(__name__)
 

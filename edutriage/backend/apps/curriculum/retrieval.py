@@ -15,7 +15,6 @@ import logging
 from pathlib import Path
 
 from django.conf import settings
-
 from edutriage_core.retrieval.documents import Document
 from edutriage_core.retrieval.search import Retriever
 
@@ -141,9 +140,11 @@ def corpus_fingerprint(corpus: CorpusVersion) -> tuple[int, int, int]:
     from django.db.models import Count, Max, Sum
     from django.db.models.functions import Length
 
-    totals = Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all()).exclude(
-        lesson__in=corpus.held_out_lessons.all()
-    ).aggregate(count=Count("id"), max_id=Max("id"), text_length=Sum(Length("text")))
+    totals = (
+        Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all())
+        .exclude(lesson__in=corpus.held_out_lessons.all())
+        .aggregate(count=Count("id"), max_id=Max("id"), text_length=Sum(Length("text")))
+    )
     return (totals["count"] or 0, totals["max_id"] or 0, totals["text_length"] or 0)
 
 

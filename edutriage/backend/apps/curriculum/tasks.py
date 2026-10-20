@@ -86,9 +86,7 @@ def ingest_textbook_task(job_id: int) -> None:
         job.status = IngestionJob.Status.SUCCEEDED
         job.progress = 100
         job.finished_at = timezone.now()
-        job.log = (
-            f"Parsed {len(specs)} chapters, {lesson_count} lessons and {chunk_count} chunks."
-        )
+        job.log = f"Parsed {len(specs)} chapters, {lesson_count} lessons and {chunk_count} chunks."
         job.save(update_fields=["status", "progress", "finished_at", "log"])
         logger.info("ingest_textbook_task: %s -> %d chapters", textbook.title, len(specs))
 
@@ -139,7 +137,7 @@ def build_corpus_index_task(corpus_id: int) -> None:
         corpus.save(update_fields=["index_path", "status", "build_progress", "built_at"])
         logger.info("build_corpus_index_task: corpus %s indexed (%d chunks)", corpus.name, len(documents))
 
-    except Exception as exc:
+    except Exception:
         logger.exception("build_corpus_index_task failed for corpus %s", corpus_id)
         corpus.status = CorpusVersion.Status.FAILED
         corpus.save(update_fields=["status"])

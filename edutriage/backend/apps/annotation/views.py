@@ -14,8 +14,6 @@ from apps.common.permissions import role_required
 
 from .models import Annotation, AnnotationItem, AnnotationTask, Assignment
 from .serializers import (
-    AnnotationItemSerializer,
-    AnnotationSerializer,
     AnnotationTaskSerializer,
     AnnotationTaskWriteSerializer,
     AnnotationWriteSerializer,
@@ -77,6 +75,8 @@ class AnnotationTaskViewSet(
     pagination_class = None  # the frontend reads tasks as a plain list
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return AnnotationTask.objects.none()
         user = self.request.user
         qs = AnnotationTask.objects.prefetch_related(
             "items", "assignments__annotator", "items__annotations__annotator"
@@ -139,9 +139,7 @@ class AnnotationTaskViewSet(
 
             items_to_create = []
             for order, result in enumerate(
-                ItemResult.objects.filter(id__in=ids).select_related(
-                    "dataset_item", "pipeline_run__response"
-                )
+                ItemResult.objects.filter(id__in=ids).select_related("dataset_item", "pipeline_run__response")
             ):
                 payload = {
                     "question": result.dataset_item.question,
@@ -240,9 +238,7 @@ class AnnotationTaskViewSet(
         task = self.get_object()
         annotations = Annotation.objects.filter(item__task=task).select_related("item")
         if not annotations.exists():
-            return DRFResponse(
-                {"detail": "No annotations yet."}, status=status.HTTP_404_NOT_FOUND
-            )
+            return DRFResponse({"detail": "No annotations yet."}, status=status.HTTP_404_NOT_FOUND)
 
         def _label_of(annotation) -> str:
             labels = annotation.labels or {}
@@ -259,9 +255,7 @@ class AnnotationTaskViewSet(
             units.setdefault(annotation.item_id, {})[annotation.annotator_id] = _label_of(annotation)
 
         overlapping = {item_id: labels for item_id, labels in units.items() if len(labels) > 1}
-        annotator_ids = sorted(
-            {annotator_id for labels in units.values() for annotator_id in labels}
-        )
+        annotator_ids = sorted({annotator_id for labels in units.values() for annotator_id in labels})
         all_labels = [label for labels in units.values() for label in labels.values()]
 
         if len(annotator_ids) >= 2 and overlapping:
@@ -283,8 +277,7 @@ class AnnotationTaskViewSet(
             metric = "cohen_kappa" if len(annotator_ids) == 2 else "krippendorff_alpha"
             overlap_items = len(overlapping)
             interpretation = (
-                "Not enough overlapping annotations yet. "
-                "Two annotators have to label the same items."
+                "Not enough overlapping annotations yet. Two annotators have to label the same items."
             )
 
         return DRFResponse(
@@ -355,8 +348,11 @@ class AnnotationItemViewSet(viewsets.GenericViewSet):
     """
 
     permission_classes = [IsAuthenticated]
+    serializer_class = AnnotationWriteSerializer
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return AnnotationItem.objects.none()
         return AnnotationItem.objects.select_related("task")
 
     @action(detail=True, methods=["post"])
