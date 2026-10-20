@@ -81,3 +81,49 @@ def search(
     return Retriever(documents).search(
         query, top_k=top_k, bm25_weight=bm25_weight, dense_weight=dense_weight
     )
+
+
+def rank_documents(
+    documents: list[Document],
+    query: str,
+    top_k: int = 10,
+    bm25_weight: float = DEFAULT_BM25_WEIGHT,
+    dense_weight: float = DEFAULT_DENSE_WEIGHT,
+) -> list[dict]:
+    """Rank the documents and return enriched dictionaries.
+
+    Each result carries the chunk id, the text, the chapter it belongs to, the
+    fused score, the raw BM25 score and a *relevance* figure: the share of the
+    query's content words that appear in the passage.  The relevance is what
+    the pipeline uses as a cheap coverage signal, so it is computed here once
+    instead of in every caller.
+    """
+    if not documents or not query:
+        return []
+    retriever = Retriever(documents)
+    ranked = retriever.search(query, top_k=top_k, bm25_weight=bm25_weight, dense_weight=dense_weight)
+    if not ranked:
+        return []
+    bm25_scores = dict(retriever.bm25.search(tokenize(query), top_k=retriever.bm25.n_docs))
+    by_id = {doc.chunk_id: doc for doc in documents}
+    query_terms = set(tokenize(query))
+
+    results: list[dict] = []
+    for chunk_id, score in ranked:
+        doc = by_id.get(chunk_id)
+        if doc is None:
+            continue
+        terms = set(tokenize(doc.text))
+        results.append(
+            {
+                "chunk_id": doc.chunk_id,
+                "text": doc.text,
+                "lesson_id": doc.lesson_id,
+                "chapter_number": doc.chapter_number,
+                "textbook_id": doc.textbook_id,
+                "score": score,
+                "bm25": bm25_scores.get(chunk_id, 0.0),
+                "relevance": (len(terms & query_terms) / len(query_terms)) if query_terms else 0.0,
+            }
+        )
+    return results

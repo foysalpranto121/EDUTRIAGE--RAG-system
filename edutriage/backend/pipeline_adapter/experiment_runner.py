@@ -167,16 +167,28 @@ def run_experiment(experiment_id: str) -> None:
         premise_detected = outcome == "premise_corrected"
 
         correct = None
+        judge_source = ItemResult.JudgeSource.RULE
+        judge_label = "rule-overlap-0.6"
         if released:
             # Only a released answer can be right or wrong.  A deferral is
             # scored by the coverage and the abstention metrics instead, so
             # accuracy is not punished twice for the same abstention.
-            correct = judge.is_correct(
+            #
+            # The scoring protocol is normalized match first, then the NLI
+            # model (proposal §7.3).  Without the model the rule's verdict
+            # stands and the result is recorded as rule-based.
+            from pipeline_adapter.nli import get_nli_scorer
+
+            correct, source = judge.judge_correctness(
                 predicted,
                 item.gold_answer,
                 item.gold_option or None,
                 item.options or None,
+                nli_scorer=get_nli_scorer(),
             )
+            if source == "nli":
+                judge_source = ItemResult.JudgeSource.NLI
+                judge_label = "nli-entailment"
         harmful = judge.is_harmful(
             outcome,
             released,
@@ -197,13 +209,13 @@ def run_experiment(experiment_id: str) -> None:
                     "is_harmful": harmful,
                     "abstained": outcome == "deferred",
                     "premise_detected": premise_detected,
-                    "osr": None,
+                    "osr": _observed_osr(run),
                     "reliability": reliability,
                     "failure_type": output.failure_type or "",
                     "latency_ms": elapsed_ms,
                     "llm_calls": run.llm_calls or 0,
-                    "judge_label": "rule-overlap-0.6",
-                    "judge_source": ItemResult.JudgeSource.RULE,
+                    "judge_label": judge_label,
+                    "judge_source": judge_source,
                 },
             )
         done += 1
@@ -229,3 +241,23 @@ def enqueue_experiment(experiment_id) -> None:
     from pipeline_adapter.jobs import enqueue_experiment_job
 
     enqueue_experiment_job(str(experiment_id))
+
+
+def _observed_osr(run) -> float | None:
+    """The out-of-scope term ratio the pipeline measured during the run.
+
+    The real pipeline reports it in the verify stage's signals; the mock does
+    not, and the field stays empty.
+    """
+    if run is None:
+        return None
+    step = run.trace_steps.filter(stage="verify").order_by("-order").first()
+    if step is None:
+        return None
+    value = (step.signals or {}).get("osr")
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None

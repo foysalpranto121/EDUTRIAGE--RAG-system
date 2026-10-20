@@ -167,9 +167,26 @@ SPECTACULAR_SETTINGS = {
     "SCHEMA_PATH_PREFIX": r"/api/v1",
 }
 
-# Pipeline (plan §7.6). Only "mock" exists until Phase 8.
+# Pipeline (plan §7.6).  "mock" serves the scripted demo; "real" serves the
+# EduTriage pipeline and the nine baselines through the local llama-server.
 PIPELINE_MODE = env("PIPELINE_MODE", default="mock")
 LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://localhost:8080")
+LLM_MODEL = env("LLM_MODEL", default="qwen2.5-3b-instruct")
+LLM_API_KEY = env("LLM_API_KEY", default="")
+LLM_TIMEOUT = env.float("LLM_TIMEOUT", default=120.0)
+
+# Verifiers (proposal §5.2).  "lexical" is the dependency-free default that
+# always works; "neural" loads MiniCheck, DeBERTa-v3 and bge-small from
+# VERIFIER_MODEL_DIR and falls back to lexical when they are not installed.
+VERIFIER_BACKEND = env("VERIFIER_BACKEND", default="lexical")
+VERIFIER_MODEL_DIR = env_path("VERIFIER_MODEL_DIR", default=DATA_DIR / "models")
+
+# Triage policy and the release gate.
+TRIAGE_POLICY_PATH = env_path("TRIAGE_POLICY_PATH", default=DATA_DIR / "models" / "triage_policy.json")
+REPAIR_BUDGET = env.int("REPAIR_BUDGET", default=2)
+PIPELINE_TOP_K = env.int("PIPELINE_TOP_K", default=5)
+GATE_ALPHA = env.float("GATE_ALPHA", default=0.10)
+GATE_LAMBDA_HAT = env.float("GATE_LAMBDA_HAT", default=0.50)
 
 # Set to True in test/dev to skip mock pipeline sleeps (plan §7.4).
 HUEY_FAST_MOCK = env.bool("HUEY_FAST_MOCK", default=False)

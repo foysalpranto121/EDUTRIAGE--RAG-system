@@ -26,11 +26,16 @@ DEMO_USERS = [
     ("admin@edutriage.dev", "Demo Admin", User.Role.ADMIN, None),
 ]
 
-# The systems the app knows about.  Only "mock" has a pipeline; the baselines
-# B1-B9 arrive with the real pipeline (Phase 8).  Each row is
-# (key, name, description, is_baseline, est_seconds_per_question).  The
-# "kind" the API reports is derived from the key and is_baseline, so it is not
-# stored twice.
+# The systems the app knows about.
+#
+# ``mock`` is the scripted pipeline; ``edutriage`` is the real method; ``B1``
+# to ``B9`` are the nine baselines of proposal Table 4; the ``abl_*`` family
+# are the ablations of proposal section 7.2.  Only ``mock`` and ``edutriage``
+# have a working pipeline in this build; the baselines are served by the
+# registry and need PIPELINE_MODE=real.
+#
+# Each row is
+# (key, name, description, is_baseline, est_seconds_per_question, pipeline path).
 DEMO_SYSTEMS = [
     (
         "mock",
@@ -38,34 +43,168 @@ DEMO_SYSTEMS = [
         "Scripted pipeline with real retrieval over the textbook corpus.",
         False,
         1,
+        "edutriage_core.mock.pipeline.run_mock_pipeline",
+    ),
+    (
+        "edutriage",
+        "EduTriage (ours)",
+        "The full method: premise check, triage, repair and the conformal release gate.",
+        False,
+        12,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
     ),
     (
         "B1",
-        "B1 – answer only",
-        "No retrieval, no verification: the model answers on its own.",
+        "B1 – Closed-book",
+        "No retrieval. Isolates parametric knowledge and contamination.",
         True,
         4,
+        "edutriage_core.baselines.b1_closed_book.run_b1_closed_book",
     ),
-    ("B2", "B2 – retrieval only", "Retrieve and answer, without verification.", True, 4),
+    (
+        "B2",
+        "B2 – Naive RAG",
+        "Dense top-5, single pass. Isolates basic grounding.",
+        True,
+        4,
+        "edutriage_core.baselines.b2_naive_rag.run_b2_naive_rag",
+    ),
     (
         "B3",
-        "B3 – retrieval + verification",
-        "Retrieve, answer and verify, without triage or repair.",
+        "B3 – Advanced RAG",
+        "Gated hybrid retrieval and reranking, single pass. The strongest non-agentic pipeline.",
         True,
         6,
+        "edutriage_core.baselines.b3_advanced_rag.run_b3_advanced_rag",
     ),
-    ("B4", "B4 – + triage", "Adds the triage policy, without repair actions.", True, 7),
-    ("B5", "B5 – + repair", "Adds repair actions, without the conformal gate.", True, 9),
-    ("B6", "B6 – + gate", "Adds the conformal gate, without the premise check.", True, 9),
+    (
+        "B4",
+        "B4 – Self-Refine + RAG",
+        "Three rounds of self-feedback. Isolates intrinsic self-correction.",
+        True,
+        7,
+        "edutriage_core.baselines.b4_self_refine.run_b4_self_refine",
+    ),
+    (
+        "B5",
+        "B5 – Self-RAG",
+        "Reflection tokens with the same 3B model.",
+        True,
+        8,
+        "edutriage_core.baselines.b5_self_rag.run_b5_self_rag",
+    ),
+    (
+        "B6",
+        "B6 – CRAG, corpus-only",
+        "Retrieval evaluator with correct / ambiguous / incorrect; web search replaced by re-retrieval.",
+        True,
+        8,
+        "edutriage_core.baselines.b6_crag.run_b6_crag",
+    ),
     (
         "B7",
-        "B7 – full EduTriage",
-        "The full method: premise check, triage, repair and the gate.",
+        "B7 – Adaptive-RAG",
+        "Complexity router: no retrieval / single step / multi step.",
+        True,
+        9,
+        "edutriage_core.baselines.b7_adaptive_rag.run_b7_adaptive_rag",
+    ),
+    (
+        "B8",
+        "B8 – MAIN-RAG",
+        "Training-free multi-agent document filtering.",
+        True,
+        10,
+        "edutriage_core.baselines.b8_main_rag.run_b8_main_rag",
+    ),
+    (
+        "B9",
+        "B9 – Generic triage",
+        "EduTriage without the three education-specific types and actions.",
         True,
         12,
+        "edutriage_core.baselines.b9_generic_triage.run_b9_generic_triage",
     ),
-    ("B8", "B8 – no premise check", "The full method without the false-premise check.", True, 10),
-    ("B9", "B9 – no repair", "The full method without repair actions.", True, 8),
+    (
+        "abl_no_premise",
+        "Ablation – no premise check",
+        "EduTriage without the premise check and the premise correction.",
+        False,
+        10,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_no_scope",
+        "Ablation – no scope check",
+        "EduTriage without the scope check and the rescoping.",
+        False,
+        10,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_no_gate",
+        "Ablation – no conformal gate",
+        "EduTriage without the release gate.",
+        False,
+        10,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_rules_triage",
+        "Ablation – rule-based triage",
+        "The learned triage policy replaced by rule thresholds.",
+        False,
+        6,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_llm_triage",
+        "Ablation – LLM triage",
+        "The learned triage policy replaced by the 3B model triaging itself.",
+        False,
+        9,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_self_critique",
+        "Ablation – self-critique",
+        "The external verifier replaced by the model critiquing itself.",
+        False,
+        9,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_whole_regen",
+        "Ablation – whole-answer regeneration",
+        "Claim-level repair replaced by regenerating the whole answer.",
+        False,
+        10,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_b0",
+        "Ablation – budget B = 0",
+        "No repair rounds.",
+        False,
+        5,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_b1",
+        "Ablation – budget B = 1",
+        "One repair round.",
+        False,
+        8,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
+    (
+        "abl_b3",
+        "Ablation – budget B = 3",
+        "Three repair rounds.",
+        False,
+        15,
+        "edutriage_core.pipeline.edu.run_edu_pipeline",
+    ),
 ]
 
 # The slices the demo datasets cover, built from the suggested questions.
@@ -202,7 +341,10 @@ class Command(BaseCommand):
     def _seed_systems(self, researcher: User):
         from apps.research.models import SystemConfig
 
-        for key, name, description, is_baseline, seconds in DEMO_SYSTEMS:
+        for key, name, description, is_baseline, seconds, pipeline_path in DEMO_SYSTEMS:
+            params = {"est_seconds_per_question": seconds}
+            if key == "edutriage":
+                params.update({"budget": 2, "alpha": 0.1})
             config, created = SystemConfig.objects.get_or_create(
                 key=key,
                 defaults={
@@ -210,7 +352,8 @@ class Command(BaseCommand):
                     "description": description,
                     "is_baseline": is_baseline,
                     "is_active": key == "mock",
-                    "params": {"est_seconds_per_question": seconds},
+                    "pipeline_class_path": pipeline_path,
+                    "params": params,
                     "created_by": researcher,
                 },
             )
@@ -218,8 +361,11 @@ class Command(BaseCommand):
                 config.name = name
                 config.description = description
                 config.is_baseline = is_baseline
-                config.params = {"est_seconds_per_question": seconds}
-                config.save(update_fields=["name", "description", "is_baseline", "params"])
+                config.pipeline_class_path = pipeline_path
+                config.params = params
+                config.save(
+                    update_fields=["name", "description", "is_baseline", "pipeline_class_path", "params"]
+                )
             self.stdout.write(f"  {'created' if created else 'exists '}  system     {key}")
 
     def _seed_datasets(self, textbooks: list[Textbook], researcher: User):

@@ -1,0 +1,96 @@
+"""
+The NLI stage of the judge (proposal section 7.3).
+
+The judge's first stage is a normalized match; the second maps the answer to
+the gold option with an NLI model.  The model is optional: when it is not
+installed the judge keeps the rule's verdict and the results are recorded with
+``judge_source="rule"``, so a run can never be mistaken for an NLI-judged one.
+
+The model is loaded lazily, so the Django process does not pay for it unless
+an experiment actually needs it.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from typing import Any
+
+from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+_scorer: Callable[[str, str], bool] | None = None
+_loaded = False
+
+
+def nli_model_path() -> str:
+    """Where the NLI model is expected to live."""
+    return os.path.join(str(settings.VERIFIER_MODEL_DIR), "nli")
+
+
+def get_nli_scorer() -> Callable[[str, str], bool] | None:
+    """The NLI scorer, or None when the model is not installed.
+
+    The scorer answers "does the hypothesis follow from the reference?" and is
+    used for the second stage of the judge.
+    """
+    global _scorer, _loaded
+    if _loaded:
+        return _scorer
+    _loaded = True
+
+    path = nli_model_path()
+    if not os.path.isdir(path):
+        logger.info("No NLI model at %s; the judge stays rule-based.", path)
+        return None
+
+    try:
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+    except ImportError:
+        logger.info("transformers is not installed; the judge stays rule-based.")
+        return None
+
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(path)
+        model = AutoModelForSequenceClassification.from_pretrained(path)
+        model.eval()
+    except Exception as exc:  # pragma: no cover - depends on the local weights
+        logger.warning("The NLI model at %s could not be loaded (%s).", path, exc)
+        return None
+
+    _scorer = _make_scorer(tokenizer, model)
+    return _scorer
+
+
+def _make_scorer(tokenizer: Any, model: Any) -> Callable[[str, str], bool]:
+    """Build the entailment scorer from a loaded sequence-classification model."""
+    import torch
+
+    labels = {str(label).lower(): index for index, label in enumerate(model.config.id2label.items())}
+    entail_index = next(
+        (index for label, index in labels.items() if "entail" in label),
+        0,
+    )
+
+    def scorer(hypothesis: str, reference: str) -> bool:
+        with torch.no_grad():
+            inputs = tokenizer(
+                reference,
+                hypothesis,
+                return_tensors="pt",
+                truncation=True,
+                max_length=512,
+            )
+            logits = model(**inputs).logits[0]
+        return int(logits.argmax().item()) == entail_index
+
+    return scorer
+
+
+def reset_cache() -> None:
+    """Forget the loaded model (used by the tests)."""
+    global _scorer, _loaded
+    _scorer = None
+    _loaded = False

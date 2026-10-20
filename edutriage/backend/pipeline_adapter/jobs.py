@@ -112,6 +112,16 @@ def _execute_question(run_id: str) -> None:
 
     except PipelineRun.DoesNotExist:
         logger.error("_execute_question: PipelineRun %s not found", run_id)
+    except KeyError as exc:
+        # The system key is not served in the current PIPELINE_MODE.
+        logger.error("_execute_question: %s", exc)
+        if run is not None:
+            run.status = PipelineRun.Status.FAILED
+            run.finished_at = dj_timezone.now()
+            run.latency_ms = int((time.time() - start) * 1000)
+            run.error_code = "system_unavailable"
+            run.error_message = str(exc.args[0] if exc.args else exc)
+            run.save(update_fields=["status", "finished_at", "latency_ms", "error_code", "error_message"])
     except Exception:
         logger.exception("_execute_question: unexpected error for run %s", run_id)
         if run is not None:

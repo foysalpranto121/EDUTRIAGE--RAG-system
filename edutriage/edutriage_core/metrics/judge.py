@@ -15,7 +15,7 @@ mistaken for LLM-judged numbers.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -98,3 +98,32 @@ def is_harmful(
     if has_false_premise and not premise_detected:
         return True
     return False
+
+
+def judge_correctness(
+    predicted: str,
+    gold_answer: str,
+    gold_option: str | None = None,
+    options: Sequence[str] | None = None,
+    threshold: float = CORRECT_THRESHOLD,
+    nli_scorer: Callable[[str, str], bool] | None = None,
+) -> tuple[bool, str]:
+    """Score one answer, and say how it was scored.
+
+    This is the scoring protocol of proposal section 7.3: normalized match
+    first, then NLI, and an LLM judge only where the two disagree (the LLM
+    stage is a Phase 9 experiment).
+
+    The NLI stage is optional: without a scorer the rule's verdict stands and
+    the source is ``"rule"``.  With one, the rule only has to be *decisive*:
+    a clear overlap match is correct, and everything else goes to the model.
+    """
+    reference = gold_text(gold_answer, gold_option, options)
+    if not reference.strip():
+        return False, "rule"
+    if token_f1(predicted, reference) >= threshold:
+        return True, "rule"
+    if nli_scorer is None:
+        return False, "rule"
+    hypothesis = f"The answer is {predicted.strip()}."
+    return bool(nli_scorer(hypothesis, reference)), "nli"

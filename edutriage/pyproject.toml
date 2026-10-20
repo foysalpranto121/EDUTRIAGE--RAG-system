@@ -1,0 +1,16 @@
+# Tool configuration for the research core.
+#
+# The backend keeps its own configuration in backend/pyproject.toml (pytest
+# needs it).  The research core is a separate tree with the same rules, so
+# `edutriage_core/` is linted and formatted with the same settings.
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["edutriage_core"]
