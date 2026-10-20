@@ -23,7 +23,6 @@ import type {
   NextItem,
   Paginated,
   PipelineRun,
-  Question,
   ReviewStatus,
   SliceBreakdown,
   SystemConfig,
@@ -160,11 +159,11 @@ export function useStartConversation() {
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.conversations }),
   });
 }
-
 export function useAskQuestion(conversationId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => api.post<Question>(`conversations/${conversationId}/questions/`, { text }),
+    mutationFn: (text: string) =>
+      api.post<PipelineRun>(`conversations/${conversationId}/questions/`, { text }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.conversation(conversationId) });
       qc.invalidateQueries({ queryKey: qk.conversations });
@@ -200,7 +199,12 @@ export function useFeedback() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { responseId: number; runId: string; helpful?: boolean; flag_reason?: string }) =>
-      api.post(`responses/${v.responseId}/feedback/`, { helpful: v.helpful, flag_reason: v.flag_reason }),
+      api.post(`responses/${v.responseId}/feedback/`, {
+        helpful: v.helpful,
+        // A flag reason only exists when the answer was flagged.
+        flagged: v.flag_reason ? true : undefined,
+        flag_reason: v.flag_reason,
+      }),
     onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: qk.run(v.runId) }),
   });
 }
@@ -209,7 +213,7 @@ export function useSendToTeacher() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { responseId: number; runId: string; note?: string }) =>
-      api.post(`responses/${v.responseId}/send-to-teacher/`, { note: v.note }),
+      api.post(`responses/${v.responseId}/send-to-teacher/`, { student_note: v.note }),
     onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: qk.run(v.runId) }),
   });
 }

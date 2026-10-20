@@ -111,17 +111,40 @@ def documents_for_scope(
 
 def load_index_artifact(corpus_id: int) -> list[Document] | None:
     """Read the stored documents of a corpus version, or None when there is no artifact."""
+    payload = read_index_artifact(corpus_id)
+    if payload is None:
+        return None
+    documents = [Document.from_dict(entry) for entry in payload.get("documents", [])]
+    logger.info("Loaded index artifact for corpus %s (%d chunks)", corpus_id, len(documents))
+    return documents
+
+
+def read_index_artifact(corpus_id: int) -> dict | None:
+    """The raw artifact of a corpus version, or None when there is none."""
     path = index_path_for(corpus_id)
     if not path.exists():
         return None
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         logger.warning("Index artifact for corpus %s is unreadable; rebuilding", corpus_id)
         return None
-    documents = [Document.from_dict(entry) for entry in raw.get("documents", [])]
-    logger.info("Loaded index artifact for corpus %s (%d chunks)", corpus_id, len(documents))
-    return documents
+
+
+def corpus_fingerprint(corpus: CorpusVersion) -> tuple[int, int, int]:
+    """A cheap change signal for the chunks of a corpus version.
+
+    The index artifact stores this fingerprint, so a corpus that gained, lost
+    or changed a chunk is rebuilt from the database instead of being searched
+    with a stale snapshot.
+    """
+    from django.db.models import Count, Max, Sum
+    from django.db.models.functions import Length
+
+    totals = Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all()).exclude(
+        lesson__in=corpus.held_out_lessons.all()
+    ).aggregate(count=Count("id"), max_id=Max("id"), text_length=Sum(Length("text")))
+    return (totals["count"] or 0, totals["max_id"] or 0, totals["text_length"] or 0)
 
 
 def save_index_artifact(corpus: CorpusVersion, documents: list[Document]) -> Path:
@@ -132,6 +155,7 @@ def save_index_artifact(corpus: CorpusVersion, documents: list[Document]) -> Pat
         "corpus_id": corpus.id,
         "name": corpus.name,
         "chunk_count": len(documents),
+        "fingerprint": list(corpus_fingerprint(corpus)),
         "documents": [doc.to_dict() for doc in documents],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -175,13 +199,17 @@ def clear_retriever_cache() -> None:
 
 
 def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Document]:
-    """The documents of a corpus version: the artifact if there is one, else the database."""
-    artifact = load_index_artifact(corpus_id)
-    if artifact is not None:
-        if max_chapter is None:
-            return artifact
-        return [doc for doc in artifact if doc.chapter_number <= max_chapter]
+    """The documents of a corpus version: the artifact if it is current, else the database."""
     corpus = CorpusVersion.objects.get(pk=corpus_id)
+    payload = read_index_artifact(corpus_id)
+    if payload is not None:
+        stored = payload.get("fingerprint")
+        if stored is None or tuple(stored) == corpus_fingerprint(corpus):
+            documents = [Document.from_dict(entry) for entry in payload.get("documents", [])]
+            if max_chapter is None:
+                return documents
+            return [doc for doc in documents if doc.chapter_number <= max_chapter]
+        logger.info("Index artifact for corpus %s is stale; using the database", corpus_id)
     return documents_for_corpus(corpus, max_chapter=max_chapter)
 
 

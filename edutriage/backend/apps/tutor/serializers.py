@@ -1,6 +1,7 @@
 """Tutor serializers – shapes match frontend types.ts (plan §6 pipeline contract)."""
 
 from django.utils import timezone as dj_timezone
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.curriculum.models import Chapter, Lesson
@@ -367,9 +368,8 @@ class QuestionCreateSerializer(serializers.Serializer):
 class FeedbackCreateSerializer(serializers.Serializer):
     helpful = serializers.BooleanField(required=False, allow_null=True)
     flagged = serializers.BooleanField(required=False, default=False)
-    flag_reason = serializers.ChoiceField(
-        choices=Feedback.FlagReason.choices, required=False, allow_blank=True
-    )
+    # Free text: the student writes the reason in their own words.
+    flag_reason = serializers.CharField(required=False, allow_blank=True, max_length=300)
     comment = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def validate(self, data):

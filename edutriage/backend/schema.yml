@@ -1,0 +1,4164 @@
+openapi: 3.0.3
+info:
+  title: EduTriage API
+  version: 1.0.0
+  description: REST API for the EduTriage tutor, curriculum, research and annotation
+    tools.
+paths:
+  /api/v1/annotation-items/{id}/annotations/:
+    post:
+      operationId: annotation_items_annotations_create
+      description: |-
+        POST /annotation-items/{id}/annotations/ – save a label for one item.
+
+        Returns the next item for the annotator, so the workspace can move on
+        without another request.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation item.
+        required: true
+      tags:
+      - annotation-items
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/v1/annotation-tasks/:
+    get:
+      operationId: annotation_tasks_list
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+    post:
+      operationId: annotation_tasks_create
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskWriteRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTaskWrite'
+          description: ''
+  /api/v1/annotation-tasks/{id}/:
+    get:
+      operationId: annotation_tasks_retrieve
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+    patch:
+      operationId: annotation_tasks_partial_update
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnotationTaskWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnotationTaskWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnotationTaskWriteRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTaskWrite'
+          description: ''
+  /api/v1/annotation-tasks/{id}/agreement/:
+    get:
+      operationId: annotation_tasks_agreement_retrieve
+      description: Cohen's κ for two annotators, Krippendorff's α for more.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/assignments/:
+    post:
+      operationId: annotation_tasks_assignments_create
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/export/:
+    get:
+      operationId: annotation_tasks_export_retrieve
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/items/import/:
+    post:
+      operationId: annotation_tasks_items_import_create
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnotationTaskRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/next-item/:
+    get:
+      operationId: annotation_tasks_next_item_retrieve
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/progress/:
+    get:
+      operationId: annotation_tasks_progress_retrieve
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      description: The logged-in user and their role.
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/auth/register/:
+    post:
+      operationId: auth_register_create
+      description: Create a student account. Log in afterwards with auth/token/.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+          description: ''
+  /api/v1/auth/token/:
+    post:
+      operationId: auth_token_create
+      description: Exchange email + password for an access token (15 min) and a refresh
+        token (7 days).
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailTokenObtainPairRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EmailTokenObtainPairRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EmailTokenObtainPairRequest'
+        required: true
+      responses:
+        '200':
+          description: No response body
+  /api/v1/auth/token/refresh/:
+    post:
+      operationId: auth_token_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/v1/calibrations/:
+    get:
+      operationId: calibrations_list
+      description: |-
+        GET   /calibrations/ – list calibrations
+        POST  /calibrations/ – compute λ̂ for a system on a calibration split
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - calibrations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GateCalibration'
+          description: ''
+    post:
+      operationId: calibrations_create
+      description: Compute the conformal release threshold from the latest run on
+        the dataset.
+      tags:
+      - calibrations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GateCalibrationCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GateCalibrationCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GateCalibrationCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GateCalibrationCreate'
+          description: ''
+  /api/v1/chunks/{id}/:
+    get:
+      operationId: chunks_retrieve
+      description: One chunk with its breadcrumb (opened from a citation).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this chunk.
+        required: true
+      tags:
+      - chunks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chunk'
+          description: ''
+  /api/v1/conversations/:
+    get:
+      operationId: conversations_list
+      description: |-
+        GET  /conversations/         – list own conversations
+        GET  /conversations/{id}/    – conversation with questions and responses
+        POST /conversations/         – start a conversation
+        POST /conversations/{id}/questions/ – ask a question (returns 202)
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - conversations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conversation'
+          description: ''
+    post:
+      operationId: conversations_create
+      description: Start a conversation. The optional first question is answered too.
+      tags:
+      - conversations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConversationCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConversationCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationCreate'
+          description: ''
+  /api/v1/conversations/{id}/:
+    get:
+      operationId: conversations_retrieve
+      description: |-
+        GET  /conversations/         – list own conversations
+        GET  /conversations/{id}/    – conversation with questions and responses
+        POST /conversations/         – start a conversation
+        POST /conversations/{id}/questions/ – ask a question (returns 202)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - conversations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetail'
+          description: ''
+  /api/v1/conversations/{id}/questions/:
+    post:
+      operationId: conversations_questions_create
+      description: Ask a question. Returns 202 Accepted with the run ID. Poll GET
+        /runs/{id}/ for status.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - conversations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineRun'
+          description: ''
+  /api/v1/corpus-versions/:
+    get:
+      operationId: corpus_versions_list
+      description: Index snapshots. Teachers can look; only researchers create them.
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - corpus-versions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CorpusVersion'
+          description: ''
+    post:
+      operationId: corpus_versions_create
+      description: Index snapshots. Teachers can look; only researchers create them.
+      tags:
+      - corpus-versions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorpusVersion'
+          description: ''
+  /api/v1/corpus-versions/{id}/:
+    get:
+      operationId: corpus_versions_retrieve
+      description: Index snapshots. Teachers can look; only researchers create them.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this corpus version.
+        required: true
+      tags:
+      - corpus-versions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorpusVersion'
+          description: ''
+  /api/v1/corpus-versions/{id}/build-index/:
+    post:
+      operationId: corpus_versions_build_index_create
+      description: |-
+        Trigger building of the index for this corpus version.
+        Returns 202 Accepted and updates status to BUILDING.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this corpus version.
+        required: true
+      tags:
+      - corpus-versions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CorpusVersionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorpusVersion'
+          description: ''
+  /api/v1/datasets/:
+    get:
+      operationId: datasets_list
+      description: |-
+        GET   /datasets/          – list all datasets
+        GET   /datasets/{id}/     – detail
+        POST  /datasets/          – create a dataset record (items added via import)
+        GET   /datasets/{id}/items/ – browse items (filter by is_answerable, has_false_premise)
+        POST  /datasets/import/   – bulk import items from JSONL/CSV
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - datasets
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Dataset'
+          description: ''
+    post:
+      operationId: datasets_create
+      description: |-
+        GET   /datasets/          – list all datasets
+        GET   /datasets/{id}/     – detail
+        POST  /datasets/          – create a dataset record (items added via import)
+        GET   /datasets/{id}/items/ – browse items (filter by is_answerable, has_false_premise)
+        POST  /datasets/import/   – bulk import items from JSONL/CSV
+      tags:
+      - datasets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+          description: ''
+  /api/v1/datasets/{id}/:
+    get:
+      operationId: datasets_retrieve
+      description: |-
+        GET   /datasets/          – list all datasets
+        GET   /datasets/{id}/     – detail
+        POST  /datasets/          – create a dataset record (items added via import)
+        GET   /datasets/{id}/items/ – browse items (filter by is_answerable, has_false_premise)
+        POST  /datasets/import/   – bulk import items from JSONL/CSV
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this dataset.
+        required: true
+      tags:
+      - datasets
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+          description: ''
+  /api/v1/datasets/{id}/items/:
+    get:
+      operationId: datasets_items_retrieve
+      description: |-
+        GET   /datasets/          – list all datasets
+        GET   /datasets/{id}/     – detail
+        POST  /datasets/          – create a dataset record (items added via import)
+        GET   /datasets/{id}/items/ – browse items (filter by is_answerable, has_false_premise)
+        POST  /datasets/import/   – bulk import items from JSONL/CSV
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this dataset.
+        required: true
+      tags:
+      - datasets
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+          description: ''
+  /api/v1/datasets/import/:
+    post:
+      operationId: datasets_import_create
+      description: POST /datasets/import/ – create a dataset from an uploaded JSONL
+        or CSV file.
+      tags:
+      - datasets
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+          description: ''
+  /api/v1/experiments/:
+    get:
+      operationId: experiments_list
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Experiment'
+          description: ''
+    post:
+      operationId: experiments_create
+      description: 'Create an experiment; ``start: true`` also queues the run.'
+      tags:
+      - experiments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentCreate'
+          description: ''
+  /api/v1/experiments/{id}/:
+    get:
+      operationId: experiments_retrieve
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/breakdown/:
+    get:
+      operationId: experiments_breakdown_retrieve
+      description: Per-slice accuracy, harmful rate and abstention rate.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/cancel/:
+    post:
+      operationId: experiments_cancel_create
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/export/:
+    get:
+      operationId: experiments_export_retrieve
+      description: CSV export of per-item results.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/metrics/:
+    get:
+      operationId: experiments_metrics_retrieve
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/metrics/recompute/:
+    post:
+      operationId: experiments_metrics_recompute_create
+      description: Recompute metrics (including bootstrap CIs) in the background.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/results/:
+    get:
+      operationId: experiments_results_retrieve
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/resume/:
+    post:
+      operationId: experiments_resume_create
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/{id}/start/:
+    post:
+      operationId: experiments_start_create
+      description: |-
+        GET   /experiments/              – list experiments
+        GET   /experiments/{id}/         – status and progress
+        POST  /experiments/              – create
+        POST  /experiments/{id}/start/   – enqueue the runner
+        POST  /experiments/{id}/cancel/  – cancel
+        POST  /experiments/{id}/resume/  – resume (skips already-done items)
+        GET   /experiments/{id}/results/ – per-item results
+        GET   /experiments/{id}/metrics/ – latest metric snapshot
+        GET   /experiments/{id}/breakdown/ – per-slice metrics
+        POST  /experiments/{id}/metrics/recompute/ – recompute in background
+        GET   /experiments/compare/?ids=…  – side-by-side comparison
+        GET   /experiments/{id}/export/  – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this experiment.
+        required: true
+      tags:
+      - experiments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/experiments/compare/:
+    get:
+      operationId: experiments_compare_retrieve
+      description: GET /experiments/compare/?ids=uuid1,uuid2 – side-by-side metrics.
+      tags:
+      - experiments
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experiment'
+          description: ''
+  /api/v1/history/:
+    get:
+      operationId: history_list
+      description: GET /history/ – the current user's questions across conversations.
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - history
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHistoryItemList'
+          description: ''
+  /api/v1/ingestion-jobs/{id}/:
+    get:
+      operationId: ingestion_jobs_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this ingestion job.
+        required: true
+      tags:
+      - ingestion-jobs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionJob'
+          description: ''
+  /api/v1/insights/:
+    get:
+      operationId: insights_list
+      description: GET /insights/ – totals, recurring misconceptions, deferred topics,
+        outcomes per day.
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - insights
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInsightsList'
+          description: ''
+  /api/v1/lessons/{id}/:
+    get:
+      operationId: lessons_retrieve
+      description: A lesson with all of its chunks.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lesson.
+        required: true
+      tags:
+      - lessons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonDetail'
+          description: ''
+  /api/v1/playground/:
+    post:
+      operationId: playground_create
+      description: |-
+        POST /playground/ – run one question through several systems side-by-side.
+        Returns the runs (one per system).
+      tags:
+      - playground
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          description: No response body
+  /api/v1/responses/{id}/feedback/:
+    post:
+      operationId: responses_feedback_create
+      description: |-
+        POST /responses/{id}/feedback/         – thumbs / flag
+        POST /responses/{id}/send-to-teacher/  – escalate a deferred / flagged response
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this response.
+        required: true
+      tags:
+      - responses
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/v1/responses/{id}/send-to-teacher/:
+    post:
+      operationId: responses_send_to_teacher_create
+      description: |-
+        POST /responses/{id}/feedback/         – thumbs / flag
+        POST /responses/{id}/send-to-teacher/  – escalate a deferred / flagged response
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this response.
+        required: true
+      tags:
+      - responses
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/v1/reviews/:
+    get:
+      operationId: reviews_list
+      description: |-
+        GET   /reviews/         – teacher's review queue
+        PATCH /reviews/{id}/    – answer or dismiss
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - reviews
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TeacherReview'
+          description: ''
+  /api/v1/reviews/{id}/:
+    get:
+      operationId: reviews_retrieve
+      description: |-
+        GET   /reviews/         – teacher's review queue
+        PATCH /reviews/{id}/    – answer or dismiss
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this teacher review.
+        required: true
+      tags:
+      - reviews
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeacherReview'
+          description: ''
+    patch:
+      operationId: reviews_partial_update
+      description: |-
+        GET   /reviews/         – teacher's review queue
+        PATCH /reviews/{id}/    – answer or dismiss
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this teacher review.
+        required: true
+      tags:
+      - reviews
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTeacherReviewUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTeacherReviewUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTeacherReviewUpdateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeacherReviewUpdate'
+          description: ''
+  /api/v1/runs/{id}/:
+    get:
+      operationId: runs_retrieve
+      description: |-
+        GET  /runs/{id}/        – run status, queue position, response when done
+        GET  /runs/{id}/trace/  – all trace steps (researcher: full; owner: summary)
+        POST /runs/{id}/cancel/ – cancel a queued or running job
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - runs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineRun'
+          description: ''
+  /api/v1/runs/{id}/cancel/:
+    post:
+      operationId: runs_cancel_create
+      description: |-
+        GET  /runs/{id}/        – run status, queue position, response when done
+        GET  /runs/{id}/trace/  – all trace steps (researcher: full; owner: summary)
+        POST /runs/{id}/cancel/ – cancel a queued or running job
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - runs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PipelineRunRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PipelineRunRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PipelineRunRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineRun'
+          description: ''
+  /api/v1/runs/{id}/trace/:
+    get:
+      operationId: runs_trace_retrieve
+      description: |-
+        GET  /runs/{id}/        – run status, queue position, response when done
+        GET  /runs/{id}/trace/  – all trace steps (researcher: full; owner: summary)
+        POST /runs/{id}/cancel/ – cancel a queued or running job
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - runs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trace'
+          description: ''
+  /api/v1/search/:
+    get:
+      operationId: search_retrieve
+      description: |-
+        GET /search/?corpus_id=<id>&q=<query>
+        Returns a list of matching chunk IDs with scores.
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/v1/system/health/:
+    get:
+      operationId: system_health_retrieve
+      description: Database, worker heartbeat, queue and LLM server status.
+      tags:
+      - system
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemHealth'
+          description: ''
+  /api/v1/systems/:
+    get:
+      operationId: systems_list
+      description: |-
+        GET    /systems/         – list all system configs
+        GET    /systems/{id}/    – detail
+        POST   /systems/         – create a new config
+        PATCH  /systems/{id}/    – update a config
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - systems
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SystemConfig'
+          description: ''
+    post:
+      operationId: systems_create
+      description: |-
+        GET    /systems/         – list all system configs
+        GET    /systems/{id}/    – detail
+        POST   /systems/         – create a new config
+        PATCH  /systems/{id}/    – update a config
+      tags:
+      - systems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemConfigWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SystemConfigWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SystemConfigWriteRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigWrite'
+          description: ''
+  /api/v1/systems/{id}/:
+    get:
+      operationId: systems_retrieve
+      description: |-
+        GET    /systems/         – list all system configs
+        GET    /systems/{id}/    – detail
+        POST   /systems/         – create a new config
+        PATCH  /systems/{id}/    – update a config
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this system config.
+        required: true
+      tags:
+      - systems
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfig'
+          description: ''
+    patch:
+      operationId: systems_partial_update
+      description: |-
+        GET    /systems/         – list all system configs
+        GET    /systems/{id}/    – detail
+        POST   /systems/         – create a new config
+        PATCH  /systems/{id}/    – update a config
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this system config.
+        required: true
+      tags:
+      - systems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSystemConfigWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSystemConfigWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSystemConfigWriteRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigWrite'
+          description: ''
+  /api/v1/textbooks/:
+    get:
+      operationId: textbooks_list
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - textbooks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Textbook'
+          description: ''
+    post:
+      operationId: textbooks_create
+      tags:
+      - textbooks
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Textbook'
+          description: ''
+  /api/v1/textbooks/{id}/:
+    get:
+      operationId: textbooks_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      tags:
+      - textbooks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Textbook'
+          description: ''
+    patch:
+      operationId: textbooks_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      tags:
+      - textbooks
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTextbookRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTextbookRequest'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTextbookRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Textbook'
+          description: ''
+  /api/v1/textbooks/{id}/glossary/:
+    get:
+      operationId: textbooks_glossary_list
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - textbooks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GlossaryTerm'
+          description: ''
+  /api/v1/textbooks/{id}/ingest/:
+    post:
+      operationId: textbooks_ingest_create
+      description: |-
+        Start an ingestion job for this textbook.
+        Returns 202 Accepted and creates an IngestionJob.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      tags:
+      - textbooks
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextbookRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Textbook'
+          description: ''
+  /api/v1/textbooks/{id}/structure/:
+    get:
+      operationId: textbooks_structure_retrieve
+      description: Chapters and lessons tree, used by the scope selector.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      tags:
+      - textbooks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TextbookStructure'
+          description: ''
+  /api/v1/textbooks/{id}/suggested-questions/:
+    get:
+      operationId: textbooks_suggested_questions_list
+      description: Example questions for the Ask page, tagged by the outcome they
+        demonstrate.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this textbook.
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - textbooks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SuggestedQuestion'
+          description: ''
+  /api/v1/triage-models/:
+    get:
+      operationId: triage_models_list
+      description: GET /triage-models/ – list registered triage policy versions.
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - triage-models
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TriageModel'
+          description: ''
+components:
+  schemas:
+    AnnotationTask:
+      type: object
+      description: Matches the AnnotationTask type in types.ts.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          description: One line shown in the task list.
+        guidelines:
+          type: string
+          description: Markdown text shown in the annotation workspace.
+        label_schema:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        blind:
+          type: boolean
+          description: Hide system names and shuffle item order per annotator.
+        status:
+          type: string
+          readOnly: true
+        item_count:
+          type: integer
+          readOnly: true
+        my_done:
+          type: integer
+          readOnly: true
+        my_target:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_by:
+          type: string
+          readOnly: true
+        annotators:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - annotators
+      - created_at
+      - created_by
+      - id
+      - item_count
+      - label_schema
+      - my_done
+      - my_target
+      - status
+      - title
+      - type
+    AnnotationTaskRequest:
+      type: object
+      description: Matches the AnnotationTask type in types.ts.
+      properties:
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          description: One line shown in the task list.
+        guidelines:
+          type: string
+          description: Markdown text shown in the annotation workspace.
+        blind:
+          type: boolean
+          description: Hide system names and shuffle item order per annotator.
+      required:
+      - title
+      - type
+    AnnotationTaskWrite:
+      type: object
+      description: Create a task from the frontend body (source dataset + per-annotator
+        count).
+      properties:
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          description: One line shown in the task list.
+        guidelines:
+          type: string
+          description: Markdown text shown in the annotation workspace.
+        label_schema: {}
+        blind:
+          type: boolean
+          description: Hide system names and shuffle item order per annotator.
+        status:
+          $ref: '#/components/schemas/AnnotationTaskWriteStatusEnum'
+        source_dataset_id:
+          type: integer
+          nullable: true
+        per_annotator:
+          type: integer
+          minimum: 0
+          nullable: true
+      required:
+      - title
+      - type
+    AnnotationTaskWriteRequest:
+      type: object
+      description: Create a task from the frontend body (source dataset + per-annotator
+        count).
+      properties:
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          description: One line shown in the task list.
+        guidelines:
+          type: string
+          description: Markdown text shown in the annotation workspace.
+        label_schema: {}
+        blind:
+          type: boolean
+          description: Hide system names and shuffle item order per annotator.
+        status:
+          $ref: '#/components/schemas/AnnotationTaskWriteStatusEnum'
+        source_dataset_id:
+          type: integer
+          nullable: true
+        per_annotator:
+          type: integer
+          minimum: 0
+          nullable: true
+      required:
+      - title
+      - type
+    AnnotationTaskWriteStatusEnum:
+      enum:
+      - draft
+      - active
+      - closed
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `active` - Active
+        * `closed` - Closed
+    BlankEnum:
+      enum:
+      - ''
+    Breadcrumb:
+      type: object
+      description: Textbook › Chapter › Lesson, built from a Lesson with chapter__textbook
+        loaded.
+      properties:
+        textbook_id:
+          type: integer
+        textbook:
+          type: string
+        chapter_number:
+          type: integer
+        chapter:
+          type: string
+        lesson_id:
+          type: integer
+        lesson:
+          type: string
+      required:
+      - chapter
+      - chapter_number
+      - lesson
+      - lesson_id
+      - textbook
+      - textbook_id
+    Chapter:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        title:
+          type: string
+          maxLength: 300
+        lessons:
+          type: array
+          items:
+            $ref: '#/components/schemas/LessonSummary'
+          readOnly: true
+      required:
+      - id
+      - lessons
+      - number
+      - title
+    Chunk:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        lesson_id:
+          type: integer
+          readOnly: true
+        order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        text:
+          type: string
+        word_count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        breadcrumb:
+          allOf:
+          - $ref: '#/components/schemas/Breadcrumb'
+          readOnly: true
+      required:
+      - breadcrumb
+      - id
+      - lesson_id
+      - text
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        textbook:
+          type: string
+          readOnly: true
+        scope_max_chapter:
+          allOf:
+          - $ref: '#/components/schemas/ScopeSummary'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        question_count:
+          type: string
+          readOnly: true
+        last_question:
+          type: string
+          readOnly: true
+        last_outcome:
+          type: string
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - last_outcome
+      - last_question
+      - question_count
+      - scope_max_chapter
+      - textbook
+      - updated_at
+    ConversationCreate:
+      type: object
+      description: |-
+        Create a conversation.
+
+        ``scope_max_chapter`` is the chapter number the student has studied up to,
+        ``question`` is optional: when it is present the first question and its
+        pipeline run are created together (frontend contract, types.ts).
+      properties:
+        textbook_id:
+          type: integer
+        scope_max_chapter:
+          type: integer
+          minimum: 1
+        question:
+          type: string
+          maxLength: 2000
+      required:
+      - scope_max_chapter
+      - textbook_id
+    ConversationCreateRequest:
+      type: object
+      description: |-
+        Create a conversation.
+
+        ``scope_max_chapter`` is the chapter number the student has studied up to,
+        ``question`` is optional: when it is present the first question and its
+        pipeline run are created together (frontend contract, types.ts).
+      properties:
+        textbook_id:
+          type: integer
+        scope_max_chapter:
+          type: integer
+          minimum: 1
+        question:
+          type: string
+          maxLength: 2000
+      required:
+      - scope_max_chapter
+      - textbook_id
+    ConversationDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        textbook:
+          type: string
+          readOnly: true
+        scope_max_chapter:
+          allOf:
+          - $ref: '#/components/schemas/ScopeSummary'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        question_count:
+          type: string
+          readOnly: true
+        last_question:
+          type: string
+          readOnly: true
+        last_outcome:
+          type: string
+          readOnly: true
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - last_outcome
+      - last_question
+      - question_count
+      - questions
+      - scope_max_chapter
+      - textbook
+      - updated_at
+    CorpusVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        textbooks:
+          type: array
+          items:
+            $ref: '#/components/schemas/TextbookRef'
+          readOnly: true
+        held_out_lesson_ids:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/CorpusVersionStatusEnum'
+        build_progress:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        built_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        embedding_model:
+          type: string
+          maxLength: 200
+        chunk_size_words:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        chunk_count:
+          type: integer
+          readOnly: true
+      required:
+      - chunk_count
+      - created_at
+      - held_out_lesson_ids
+      - id
+      - name
+      - textbooks
+    CorpusVersionCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        textbook_ids:
+          type: array
+          items:
+            type: integer
+        held_out_percent:
+          type: integer
+          maximum: 50
+          minimum: 0
+          default: 0
+      required:
+      - name
+      - textbook_ids
+    CorpusVersionRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          $ref: '#/components/schemas/CorpusVersionStatusEnum'
+        build_progress:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        built_at:
+          type: string
+          format: date-time
+          nullable: true
+        embedding_model:
+          type: string
+          minLength: 1
+          maxLength: 200
+        chunk_size_words:
+          type: integer
+          maximum: 32767
+          minimum: 0
+      required:
+      - name
+    CorpusVersionStatusEnum:
+      enum:
+      - draft
+      - building
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `building` - Building
+        * `ready` - Ready
+        * `failed` - Failed
+    DatabaseHealth:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/DatabaseHealthStatusEnum'
+        engine:
+          type: string
+        latency_ms:
+          type: number
+          format: double
+        size_mb:
+          type: number
+          format: double
+      required:
+      - engine
+      - latency_ms
+      - size_mb
+      - status
+    DatabaseHealthStatusEnum:
+      enum:
+      - ok
+      - down
+      type: string
+      description: |-
+        * `ok` - ok
+        * `down` - down
+    Dataset:
+      type: object
+      description: Matches the Dataset type in types.ts (corpus_version is the name).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        slice:
+          oneOf:
+          - $ref: '#/components/schemas/SliceEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        source:
+          $ref: '#/components/schemas/DatasetSourceEnum'
+        split:
+          $ref: '#/components/schemas/SplitEnum'
+        corpus_version:
+          type: string
+          readOnly: true
+        item_count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        license_note:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - corpus_version
+      - created_at
+      - id
+      - name
+    DatasetRequest:
+      type: object
+      description: Matches the Dataset type in types.ts (corpus_version is the name).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        slice:
+          oneOf:
+          - $ref: '#/components/schemas/SliceEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        source:
+          $ref: '#/components/schemas/DatasetSourceEnum'
+        split:
+          $ref: '#/components/schemas/SplitEnum'
+        item_count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        license_note:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+      required:
+      - name
+    DatasetSourceEnum:
+      enum:
+      - TQA
+      - OpenBookQA
+      - SciQ
+      - EduRel
+      - local
+      type: string
+      description: |-
+        * `TQA` - TQA
+        * `OpenBookQA` - OpenBookQA
+        * `SciQ` - SciQ
+        * `EduRel` - EduRel
+        * `local` - Local
+    EmailTokenObtainPairRequest:
+      type: object
+      description: Login with email + password; one message for every failure, so
+        emails can't be probed.
+      properties:
+        email:
+          type: string
+          writeOnly: true
+          minLength: 1
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - email
+      - password
+    Experiment:
+      type: object
+      description: Matches the Experiment type in types.ts.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        system:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        datasets:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        corpus_version:
+          type: string
+          readOnly: true
+        generator_model:
+          type: string
+          maxLength: 200
+        seed:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        status:
+          $ref: '#/components/schemas/ExperimentStatusEnum'
+        items_done:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        items_total:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        eta_seconds:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_by:
+          type: string
+          readOnly: true
+        notes:
+          type: string
+        metrics:
+          type: string
+          readOnly: true
+      required:
+      - corpus_version
+      - created_at
+      - created_by
+      - datasets
+      - eta_seconds
+      - id
+      - metrics
+      - name
+      - system
+    ExperimentCreate:
+      type: object
+      description: Create an experiment from the frontend body.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        system_key:
+          type: string
+        dataset_ids:
+          type: array
+          items:
+            type: integer
+        corpus_version_id:
+          type: integer
+          nullable: true
+        generator_model:
+          type: string
+          maxLength: 200
+        seed:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        notes:
+          type: string
+        start:
+          type: boolean
+          default: false
+      required:
+      - dataset_ids
+      - name
+      - system_key
+    ExperimentCreateRequest:
+      type: object
+      description: Create an experiment from the frontend body.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        system_key:
+          type: string
+          minLength: 1
+        dataset_ids:
+          type: array
+          items:
+            type: integer
+        corpus_version_id:
+          type: integer
+          nullable: true
+        generator_model:
+          type: string
+          maxLength: 200
+        seed:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        notes:
+          type: string
+        start:
+          type: boolean
+          default: false
+      required:
+      - dataset_ids
+      - name
+      - system_key
+    ExperimentRequest:
+      type: object
+      description: Matches the Experiment type in types.ts.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        generator_model:
+          type: string
+          maxLength: 200
+        seed:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        status:
+          $ref: '#/components/schemas/ExperimentStatusEnum'
+        items_done:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        items_total:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        notes:
+          type: string
+      required:
+      - name
+    ExperimentStatusEnum:
+      enum:
+      - draft
+      - queued
+      - running
+      - succeeded
+      - failed
+      - cancelled
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `queued` - Queued
+        * `running` - Running
+        * `succeeded` - Succeeded
+        * `failed` - Failed
+        * `cancelled` - Cancelled
+    GateCalibration:
+      type: object
+      description: Matches the GateCalibration type in types.ts.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        system_key:
+          type: string
+          readOnly: true
+        alpha:
+          type: number
+          format: double
+          description: Target risk level (e.g. 0.1)
+        lambda_hat:
+          type: number
+          format: double
+          description: Calibrated release threshold
+        n:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Number of calibration samples
+        computed_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_active:
+          type: boolean
+      required:
+      - alpha
+      - computed_at
+      - id
+      - lambda_hat
+      - n
+      - system_key
+    GateCalibrationCreate:
+      type: object
+      properties:
+        system_key:
+          type: string
+        calibration_dataset:
+          type: integer
+        alpha:
+          type: number
+          format: double
+          maximum: 0.999
+          minimum: 0.001
+      required:
+      - alpha
+      - calibration_dataset
+      - system_key
+    GateCalibrationCreateRequest:
+      type: object
+      properties:
+        system_key:
+          type: string
+          minLength: 1
+        calibration_dataset:
+          type: integer
+        alpha:
+          type: number
+          format: double
+          maximum: 0.999
+          minimum: 0.001
+      required:
+      - alpha
+      - calibration_dataset
+      - system_key
+    GlossaryTerm:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        term:
+          type: string
+          maxLength: 200
+        definition:
+          type: string
+        lesson_title:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+      - definition
+      - id
+      - lesson_title
+      - term
+    GpuHealth:
+      type: object
+      properties:
+        name:
+          type: string
+        vram_total_mb:
+          type: integer
+        vram_used_mb:
+          type: integer
+      required:
+      - name
+      - vram_total_mb
+      - vram_used_mb
+    HistoryItem:
+      type: object
+      properties:
+        question_id:
+          type: integer
+        conversation_id:
+          type: integer
+        text:
+          type: string
+        textbook_title:
+          type: string
+        status:
+          type: string
+        outcome:
+          type: string
+          nullable: true
+        latency_ms:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - conversation_id
+      - created_at
+      - latency_ms
+      - outcome
+      - question_id
+      - status
+      - text
+      - textbook_title
+    IngestionJob:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        textbook_id:
+          type: integer
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/IngestionJobStatusEnum'
+        progress:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        log:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - log
+      - textbook_id
+    IngestionJobStatusEnum:
+      enum:
+      - queued
+      - running
+      - succeeded
+      - failed
+      type: string
+      description: |-
+        * `queued` - Queued
+        * `running` - Running
+        * `succeeded` - Succeeded
+        * `failed` - Failed
+    InsightItem:
+      type: object
+      properties:
+        label:
+          type: string
+        count:
+          type: integer
+        detail:
+          type: string
+      required:
+      - count
+      - label
+    Insights:
+      type: object
+      properties:
+        totals:
+          type: object
+          additionalProperties: {}
+        misconceptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/InsightItem'
+        deferred_topics:
+          type: array
+          items:
+            $ref: '#/components/schemas/InsightItem'
+        outcomes_by_day:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutcomeByDay'
+      required:
+      - deferred_topics
+      - misconceptions
+      - outcomes_by_day
+      - totals
+    KindEnum:
+      enum:
+      - question
+      - experiment_batch
+      - index_build
+      - ingestion
+      - metrics
+      type: string
+      description: |-
+        * `question` - question
+        * `experiment_batch` - experiment_batch
+        * `index_build` - index_build
+        * `ingestion` - ingestion
+        * `metrics` - metrics
+    LessonDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 300
+        breadcrumb:
+          allOf:
+          - $ref: '#/components/schemas/Breadcrumb'
+          readOnly: true
+        chunks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Chunk'
+          readOnly: true
+      required:
+      - breadcrumb
+      - chunks
+      - id
+      - title
+    LessonSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 300
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        chunk_count:
+          type: integer
+          readOnly: true
+      required:
+      - chunk_count
+      - id
+      - title
+    LlmServerHealth:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/LlmServerHealthStatusEnum'
+        model:
+          type: string
+          nullable: true
+        base_url:
+          type: string
+        tokens_per_second:
+          type: number
+          format: double
+          nullable: true
+      required:
+      - base_url
+      - model
+      - status
+      - tokens_per_second
+    LlmServerHealthStatusEnum:
+      enum:
+      - online
+      - offline
+      - not_started
+      type: string
+      description: |-
+        * `online` - online
+        * `offline` - offline
+        * `not_started` - not_started
+    OutcomeByDay:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        answered:
+          type: integer
+        premise_corrected:
+          type: integer
+        deferred:
+          type: integer
+      required:
+      - answered
+      - date
+      - deferred
+      - premise_corrected
+    PaginatedHistoryItemList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+    PaginatedInsightsList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Insights'
+    PatchedAnnotationTaskWriteRequest:
+      type: object
+      description: Create a task from the frontend body (source dataset + per-annotator
+        count).
+      properties:
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          description: One line shown in the task list.
+        guidelines:
+          type: string
+          description: Markdown text shown in the annotation workspace.
+        label_schema: {}
+        blind:
+          type: boolean
+          description: Hide system names and shuffle item order per annotator.
+        status:
+          $ref: '#/components/schemas/AnnotationTaskWriteStatusEnum'
+        source_dataset_id:
+          type: integer
+          nullable: true
+        per_annotator:
+          type: integer
+          minimum: 0
+          nullable: true
+    PatchedSystemConfigWriteRequest:
+      type: object
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        pipeline_class_path:
+          type: string
+          description: Python import path, e.g. edutriage_core.mock.pipeline.run_mock_pipeline
+          maxLength: 300
+        params:
+          description: 'Parameters: budget B, alpha, verifier, top_k, generator model,
+            etc.'
+        is_baseline:
+          type: boolean
+        is_active:
+          type: boolean
+    PatchedTeacherReviewUpdateRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/TeacherReviewUpdateStatusEnum'
+        teacher_answer:
+          type: string
+          maxLength: 5000
+    PatchedTextbookRequest:
+      type: object
+      description: Read shape plus create/edit. Expects instances from Textbook.objects.with_stats().
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 100
+        grade_level:
+          type: integer
+          maximum: 12
+          minimum: 0
+          nullable: true
+        source:
+          $ref: '#/components/schemas/TextbookSourceEnum'
+        license_note:
+          type: string
+          maxLength: 300
+        file:
+          type: string
+          format: binary
+          writeOnly: true
+          description: Upload a .txt or .md file.
+          pattern: (?:txt|md)$
+    PipelineRun:
+      type: object
+      description: Matches the PipelineRun type in types.ts.
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PipelineRunStatusEnum'
+        system_key:
+          type: string
+          maxLength: 50
+        system_name:
+          type: string
+          maxLength: 100
+        question_text:
+          type: string
+          readOnly: true
+        queue_position:
+          type: string
+          readOnly: true
+        current_stage:
+          type: string
+          readOnly: true
+        current_action:
+          type: string
+          readOnly: true
+        round:
+          type: string
+          readOnly: true
+        queued_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        elapsed_ms:
+          type: string
+          readOnly: true
+        model_name:
+          type: string
+          maxLength: 200
+        corpus_version:
+          type: string
+          readOnly: true
+        cost:
+          type: string
+          readOnly: true
+        response:
+          type: string
+          readOnly: true
+        error:
+          type: string
+          readOnly: true
+      required:
+      - corpus_version
+      - cost
+      - current_action
+      - current_stage
+      - elapsed_ms
+      - error
+      - id
+      - question_text
+      - queue_position
+      - queued_at
+      - response
+      - round
+    PipelineRunRequest:
+      type: object
+      description: Matches the PipelineRun type in types.ts.
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PipelineRunStatusEnum'
+        system_key:
+          type: string
+          minLength: 1
+          maxLength: 50
+        system_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        model_name:
+          type: string
+          maxLength: 200
+      required:
+      - id
+    PipelineRunStatusEnum:
+      enum:
+      - queued
+      - running
+      - succeeded
+      - failed
+      - cancelled
+      type: string
+      description: |-
+        * `queued` - Queued
+        * `running` - Running
+        * `succeeded` - Succeeded
+        * `failed` - Failed
+        * `cancelled` - Cancelled
+    PriorityEnum:
+      enum:
+      - high
+      - normal
+      type: string
+      description: |-
+        * `high` - high
+        * `normal` - normal
+    Question:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        run:
+          allOf:
+          - $ref: '#/components/schemas/PipelineRun'
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - run
+      - text
+    QuestionCreateRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+      - text
+    QueueHealth:
+      type: object
+      properties:
+        running:
+          allOf:
+          - $ref: '#/components/schemas/QueueJob'
+          nullable: true
+        waiting:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueJob'
+      required:
+      - running
+      - waiting
+    QueueJob:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/KindEnum'
+        label:
+          type: string
+        enqueued_at:
+          type: string
+          format: date-time
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+      required:
+      - enqueued_at
+      - id
+      - kind
+      - label
+      - priority
+    ReasonEnum:
+      enum:
+      - deferred
+      - flagged
+      type: string
+      description: |-
+        * `deferred` - Deferred by pipeline
+        * `flagged` - Flagged by student
+    Register:
+      type: object
+      description: Public sign-up. New accounts are always students; other roles are
+        set in the Django admin.
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        display_name:
+          type: string
+          maxLength: 150
+        grade_level:
+          type: integer
+          maximum: 12
+          minimum: 1
+          nullable: true
+        institution:
+          type: string
+          nullable: true
+          maxLength: 200
+      required:
+      - display_name
+      - email
+    RegisterRequest:
+      type: object
+      description: Public sign-up. New accounts are always students; other roles are
+        set in the Django admin.
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        grade_level:
+          type: integer
+          maximum: 12
+          minimum: 1
+          nullable: true
+        institution:
+          type: string
+          nullable: true
+          maxLength: 200
+      required:
+      - display_name
+      - email
+      - password
+    RoleEnum:
+      enum:
+      - student
+      - teacher
+      - researcher
+      - annotator
+      - admin
+      type: string
+      description: |-
+        * `student` - Student
+        * `teacher` - Teacher
+        * `researcher` - Researcher
+        * `annotator` - Annotator
+        * `admin` - Admin
+    ScopeSummary:
+      type: object
+      properties:
+        number:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        title:
+          type: string
+          maxLength: 300
+      required:
+      - number
+      - title
+    SliceEnum:
+      enum:
+      - S1
+      - S2
+      - S3
+      - S4
+      - S5
+      type: string
+      description: |-
+        * `S1` - S1 – Answerable (direct)
+        * `S2` - S2 – Answerable (multi-hop)
+        * `S3` - S3 – False premise
+        * `S4` - S4 – Out of syllabus
+        * `S5` - S5 – Mixed
+    SplitEnum:
+      enum:
+      - train
+      - calibration
+      - dev
+      - test
+      type: string
+      description: |-
+        * `train` - Train
+        * `calibration` - Calibration
+        * `dev` - Dev
+        * `test` - Test
+    SuggestedQuestion:
+      type: object
+      properties:
+        question:
+          type: string
+        tag:
+          type: string
+      required:
+      - question
+      - tag
+    SystemConfig:
+      type: object
+      description: Matches the SystemConfig type in types.ts.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        key:
+          type: string
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        kind:
+          type: string
+          description: ours | baseline | ablation | mock.
+          readOnly: true
+        params:
+          description: 'Parameters: budget B, alpha, verifier, top_k, generator model,
+            etc.'
+        is_active:
+          type: boolean
+        est_seconds_per_question:
+          type: integer
+          readOnly: true
+      required:
+      - est_seconds_per_question
+      - id
+      - key
+      - kind
+      - name
+    SystemConfigWrite:
+      type: object
+      properties:
+        key:
+          type: string
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        pipeline_class_path:
+          type: string
+          description: Python import path, e.g. edutriage_core.mock.pipeline.run_mock_pipeline
+          maxLength: 300
+        params:
+          description: 'Parameters: budget B, alpha, verifier, top_k, generator model,
+            etc.'
+        is_baseline:
+          type: boolean
+        is_active:
+          type: boolean
+      required:
+      - key
+      - name
+    SystemConfigWriteRequest:
+      type: object
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        pipeline_class_path:
+          type: string
+          description: Python import path, e.g. edutriage_core.mock.pipeline.run_mock_pipeline
+          maxLength: 300
+        params:
+          description: 'Parameters: budget B, alpha, verifier, top_k, generator model,
+            etc.'
+        is_baseline:
+          type: boolean
+        is_active:
+          type: boolean
+      required:
+      - key
+      - name
+    SystemHealth:
+      type: object
+      properties:
+        mock:
+          type: boolean
+        database:
+          $ref: '#/components/schemas/DatabaseHealth'
+        worker:
+          $ref: '#/components/schemas/WorkerHealth'
+        llm_server:
+          $ref: '#/components/schemas/LlmServerHealth'
+        gpu:
+          allOf:
+          - $ref: '#/components/schemas/GpuHealth'
+          nullable: true
+        queue:
+          $ref: '#/components/schemas/QueueHealth'
+      required:
+      - database
+      - gpu
+      - llm_server
+      - mock
+      - queue
+      - worker
+    TeacherReview:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/TeacherReviewStatusEnum'
+        reason:
+          $ref: '#/components/schemas/ReasonEnum'
+        question_text:
+          type: string
+          readOnly: true
+        student_name:
+          type: string
+          readOnly: true
+        student_grade:
+          type: string
+          readOnly: true
+        textbook_title:
+          type: string
+          readOnly: true
+        student_note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        response:
+          type: string
+          readOnly: true
+        teacher_answer:
+          type: string
+      required:
+      - created_at
+      - id
+      - question_text
+      - response
+      - student_grade
+      - student_name
+      - textbook_title
+    TeacherReviewStatusEnum:
+      enum:
+      - open
+      - answered
+      - dismissed
+      type: string
+      description: |-
+        * `open` - Open
+        * `answered` - Answered
+        * `dismissed` - Dismissed
+    TeacherReviewUpdate:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/TeacherReviewUpdateStatusEnum'
+        teacher_answer:
+          type: string
+          maxLength: 5000
+      required:
+      - status
+    TeacherReviewUpdateStatusEnum:
+      enum:
+      - answered
+      - dismissed
+      type: string
+      description: |-
+        * `answered` - answered
+        * `dismissed` - dismissed
+    Textbook:
+      type: object
+      description: Read shape plus create/edit. Expects instances from Textbook.objects.with_stats().
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        subject:
+          type: string
+          maxLength: 100
+        grade_level:
+          type: integer
+          maximum: 12
+          minimum: 0
+          nullable: true
+        source:
+          $ref: '#/components/schemas/TextbookSourceEnum'
+        license_note:
+          type: string
+          maxLength: 300
+        status:
+          allOf:
+          - $ref: '#/components/schemas/TextbookStatusEnum'
+          readOnly: true
+        chapter_count:
+          type: integer
+          readOnly: true
+        lesson_count:
+          type: integer
+          readOnly: true
+        chunk_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_by:
+          type: string
+          readOnly: true
+        ingestion_job_id:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - chapter_count
+      - chunk_count
+      - created_at
+      - created_by
+      - id
+      - ingestion_job_id
+      - lesson_count
+      - status
+      - subject
+      - title
+    TextbookRef:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+      required:
+      - id
+      - title
+    TextbookRefRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - title
+    TextbookRequest:
+      type: object
+      description: Read shape plus create/edit. Expects instances from Textbook.objects.with_stats().
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 100
+        grade_level:
+          type: integer
+          maximum: 12
+          minimum: 0
+          nullable: true
+        source:
+          $ref: '#/components/schemas/TextbookSourceEnum'
+        license_note:
+          type: string
+          maxLength: 300
+        file:
+          type: string
+          format: binary
+          writeOnly: true
+          description: Upload a .txt or .md file.
+          pattern: (?:txt|md)$
+      required:
+      - subject
+      - title
+    TextbookSourceEnum:
+      enum:
+      - TQA
+      - OpenBookQA
+      - SciQ
+      - local
+      type: string
+      description: |-
+        * `TQA` - TQA
+        * `OpenBookQA` - OpenBookQA
+        * `SciQ` - SciQ
+        * `local` - Local
+    TextbookStatusEnum:
+      enum:
+      - uploaded
+      - processing
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `uploaded` - Uploaded
+        * `processing` - Processing
+        * `ready` - Ready
+        * `failed` - Failed
+    TextbookStructure:
+      type: object
+      properties:
+        textbook:
+          $ref: '#/components/schemas/Textbook'
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Chapter'
+      required:
+      - chapters
+      - textbook
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+      required:
+      - access
+    TokenRefreshRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - refresh
+    Trace:
+      type: object
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceStep'
+      required:
+      - run_id
+      - steps
+    TraceStep:
+      type: object
+      properties:
+        order:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        stage:
+          type: string
+          maxLength: 30
+        action:
+          type: string
+          maxLength: 30
+        round:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        started_at:
+          type: string
+          format: date-time
+        duration_ms:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        summary:
+          type: string
+          maxLength: 500
+        signals: {}
+        decision:
+          nullable: true
+        payload:
+          nullable: true
+      required:
+      - order
+      - stage
+      - started_at
+      - summary
+    TriageModel:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        version:
+          type: string
+          maxLength: 50
+        training_dataset:
+          type: integer
+          nullable: true
+        file_path:
+          type: string
+          maxLength: 500
+        cv_metrics: {}
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - file_path
+      - id
+      - version
+    TypeEnum:
+      enum:
+      - premise_validation
+      - oos_verification
+      - claim_support
+      - response_rating
+      - judge_validation
+      type: string
+      description: |-
+        * `premise_validation` - Premise validation
+        * `oos_verification` - Out-of-syllabus verification
+        * `claim_support` - Claim support
+        * `response_rating` - Response rating
+        * `judge_validation` - Judge validation
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: Email address
+        display_name:
+          type: string
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        grade_level:
+          type: integer
+          readOnly: true
+          nullable: true
+        institution:
+          type: string
+          nullable: true
+          readOnly: true
+      required:
+      - display_name
+      - email
+      - grade_level
+      - id
+      - institution
+      - role
+    WorkerHealth:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/WorkerHealthStatusEnum'
+        last_heartbeat:
+          type: string
+          format: date-time
+          nullable: true
+        concurrency:
+          type: integer
+      required:
+      - concurrency
+      - last_heartbeat
+      - status
+    WorkerHealthStatusEnum:
+      enum:
+      - online
+      - offline
+      type: string
+      description: |-
+        * `online` - online
+        * `offline` - offline
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

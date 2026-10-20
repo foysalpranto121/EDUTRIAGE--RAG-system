@@ -186,6 +186,8 @@ class Feedback(models.Model):
     """Thumbs-up/down and flag from the student for a response."""
 
     class FlagReason(models.TextChoices):
+        """The reasons the flag dialog offers.  The stored reason is free text."""
+
         WRONG = "wrong", "Wrong answer"
         CONFUSING = "confusing", "Confusing"
         INAPPROPRIATE = "inappropriate", "Inappropriate"
@@ -195,7 +197,9 @@ class Feedback(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     helpful = models.BooleanField(null=True, blank=True)
     flagged = models.BooleanField(default=False)
-    flag_reason = models.CharField(max_length=30, choices=FlagReason.choices, blank=True)
+    # The student writes the reason in their own words, so it is stored verbatim
+    # (the frontend sends "The answer is wrong: it says the opposite").
+    flag_reason = models.CharField(max_length=300, blank=True)
     comment = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

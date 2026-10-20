@@ -219,7 +219,7 @@ function addQuestion(c: DbConversation, text: string, userId: number) {
   db.questions.push(q);
   c.updated_at = q.created_at;
   save();
-  return q;
+  return { question: q, run };
 }
 
 function validateQuestion(text: unknown) {
@@ -516,8 +516,8 @@ export const coreHandlers = [
     const body = (await request.json()) as { text?: string };
     const err = validateQuestion(body.text);
     if (err) return apiError(400, "validation_error", err, { text: [err] });
-    const q = addQuestion(c, body.text!.trim(), g.user.id);
-    return json(serializeQuestion(q), 202);
+    const { run } = addQuestion(c, body.text!.trim(), g.user.id);
+    return json(materializeRun(run), 202);
   }),
 
   http.get(u("runs/:id/"), async ({ request, params }) => {
@@ -561,9 +561,10 @@ export const coreHandlers = [
     const db = getDb();
     const run = db.runs.find((r) => r.response_id === Number(params.id));
     if (!run) return apiError(404, "not_found", "Response not found.");
-    const body = (await request.json()) as { helpful?: boolean; flag_reason?: string };
+    const body = (await request.json()) as { helpful?: boolean; flagged?: boolean; flag_reason?: string };
     const fb = db.feedback[run.id] ?? { helpful: null, flagged: false };
     if (body.helpful !== undefined) fb.helpful = body.helpful;
+    if (body.flagged !== undefined) fb.flagged = body.flagged;
     if (body.flag_reason) {
       fb.flagged = true;
       if (!db.reviews.some((r) => r.run_id === run.id)) {
@@ -593,7 +594,7 @@ export const coreHandlers = [
     const db = getDb();
     const run = db.runs.find((r) => r.response_id === Number(params.id));
     if (!run) return apiError(404, "not_found", "Response not found.");
-    const body = (await request.json()) as { note?: string };
+    const body = (await request.json()) as { student_note?: string; note?: string };
     if (!db.reviews.some((r) => r.run_id === run.id)) {
       db.reviews.push({
         id: nextId("review"),
@@ -602,7 +603,7 @@ export const coreHandlers = [
         reason: "deferred",
         student_name: g.user.display_name,
         student_grade: g.user.grade_level,
-        student_note: body.note?.trim() || null,
+        student_note: body.student_note?.trim() || body.note?.trim() || null,
         created_at: iso(Date.now()),
         resolved_at: null,
         teacher_answer: null,

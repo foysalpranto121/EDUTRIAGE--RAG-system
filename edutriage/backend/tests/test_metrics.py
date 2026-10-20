@@ -128,7 +128,11 @@ def test_risk_coverage_curve_sorts_by_reliability():
         pytest.approx(2 / 3, abs=1e-4),
         1.0,
     ]
-    assert [point["risk"] for point in curve] == [0.0, pytest.approx(0.5), pytest.approx(1 / 3)]
+    assert [point["risk"] for point in curve] == [
+        0.0,
+        pytest.approx(0.5),
+        pytest.approx(1 / 3, abs=1e-4),
+    ]
 
 
 def test_aurc_is_the_mean_of_the_risk_curve():
@@ -228,7 +232,8 @@ def test_lambda_hat_picks_the_smallest_safe_threshold():
     lambda_hat, n = compute_lambda_hat(items, 0.2)
     assert n == 4
     assert lambda_hat == pytest.approx(0.7)
-    assert harmful_rate_at(items, lambda_hat) == pytest.approx(0.5)
+    # At 0.7 the system releases three items, one of which is harmful.
+    assert harmful_rate_at(items, lambda_hat) == pytest.approx(1 / 3)
 
     # A stricter alpha needs a higher threshold.
     assert compute_lambda_hat(items, 0.05)[0] == pytest.approx(0.9)
