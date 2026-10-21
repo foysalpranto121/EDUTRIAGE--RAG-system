@@ -28,6 +28,7 @@ const tooltipProps = {
     fontSize: 12,
     boxShadow: "var(--shadow-md)",
     color: "var(--foreground)",
+    backdropFilter: "blur(16px) saturate(160%)",
   },
   labelStyle: { color: "var(--muted-foreground)", marginBottom: 4 },
   itemStyle: { padding: 0 },

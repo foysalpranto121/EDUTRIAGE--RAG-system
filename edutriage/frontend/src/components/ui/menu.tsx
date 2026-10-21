@@ -18,7 +18,7 @@ export function DropdownMenuContent({
       <Menu.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-48 overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-lg data-[state=open]:animate-fade-in",
+          "holo-glass z-50 min-w-48 overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-lg data-[state=open]:animate-fade-in",
           className,
         )}
         {...props}
@@ -91,7 +91,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          "z-50 w-72 rounded-lg border border-border bg-popover p-3 shadow-lg outline-none data-[state=open]:animate-fade-in",
+          "holo-glass z-50 w-72 rounded-lg border border-border bg-popover p-3 shadow-lg outline-none data-[state=open]:animate-fade-in",
           className,
         )}
         {...props}
@@ -119,7 +119,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="z-50 max-w-xs rounded-md bg-primary px-2.5 py-1.5 text-xs text-primary-foreground shadow-md data-[state=delayed-open]:animate-fade-in"
+          className="holo-glass z-50 max-w-xs rounded-md border border-primary/30 bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-[0_0_20px_-6px_var(--primary)] data-[state=delayed-open]:animate-fade-in"
         >
           {content}
         </TooltipPrimitive.Content>

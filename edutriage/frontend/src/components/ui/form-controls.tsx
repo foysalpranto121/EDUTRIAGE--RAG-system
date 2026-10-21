@@ -43,7 +43,7 @@ export function Select({
         id={id}
         aria-label={ariaLabel}
         className={cn(
-          "inline-flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm shadow-sm transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 data-[placeholder]:text-faint disabled:opacity-60",
+          "inline-flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-3 text-left text-sm shadow-sm transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 data-[placeholder]:text-faint disabled:opacity-60",
           size === "sm" ? "h-8 text-[13px]" : "h-9",
           className,
         )}
@@ -59,7 +59,7 @@ export function Select({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-50 max-h-80 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-popover shadow-lg data-[state=open]:animate-fade-in"
+          className="holo-glass z-50 max-h-80 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-popover shadow-lg data-[state=open]:animate-fade-in"
         >
           <SelectPrimitive.Viewport className="scrollbar-thin p-1">
             {options.map((o) => (
@@ -131,7 +131,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "relative -mb-px inline-flex h-10 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-foreground data-[state=active]:text-foreground [&_svg]:size-4",
+        "relative -mb-px inline-flex h-10 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-[0_6px_12px_-8px_var(--primary)] [&_svg]:size-4",
         className,
       )}
       {...props}

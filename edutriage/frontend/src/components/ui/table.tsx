@@ -6,7 +6,7 @@ import { Button } from "./button";
 export function TableContainer({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("scrollbar-thin overflow-x-auto rounded-lg border border-border bg-background", className)}
+      className={cn("scrollbar-thin overflow-x-auto rounded-lg border border-border bg-card", className)}
       {...props}
     />
   );

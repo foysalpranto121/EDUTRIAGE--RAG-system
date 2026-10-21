@@ -46,7 +46,7 @@ export function Composer({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border-strong bg-background/70 transition-[border-color,box-shadow] focus-within:border-primary/45 focus-within:ring-[3px] focus-within:ring-primary/10",
+        "rounded-xl border border-border-strong bg-background/70 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:ring-[3px] focus-within:ring-primary/12 focus-within:shadow-[0_0_32px_-8px_color-mix(in_srgb,var(--primary)_60%,transparent)]",
         className,
       )}
     >

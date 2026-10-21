@@ -30,7 +30,7 @@ export function DialogContent({
       <Overlay />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-popover shadow-lg outline-none data-[state=open]:animate-fade-in",
+          "holo-glass fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-popover shadow-lg outline-none data-[state=open]:animate-fade-in",
           className,
         )}
         {...props}
@@ -98,7 +98,7 @@ export function SheetContent({
       <Overlay className="bg-black/25 backdrop-blur-none" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed inset-y-0 z-50 flex w-full flex-col border-border bg-popover shadow-lg outline-none",
+          "holo-glass fixed inset-y-0 z-50 flex w-full flex-col border-border bg-popover shadow-lg outline-none",
           side === "right"
             ? "right-0 max-w-md border-l data-[state=open]:animate-slide-in-right"
             : "left-0 max-w-xs border-r data-[state=open]:animate-fade-in",

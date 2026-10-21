@@ -3,7 +3,7 @@ import { Label as LabelPrimitive } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 const fieldBase =
-  "w-full rounded-lg border border-border-strong/70 bg-card text-sm text-foreground shadow-sm transition-[border-color,box-shadow] placeholder:text-faint hover:border-border-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-red aria-[invalid=true]:ring-red/15";
+  "w-full rounded-lg border border-border-strong/70 bg-card text-sm text-foreground shadow-sm transition-[border-color,box-shadow] placeholder:text-faint hover:border-border-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 focus-visible:shadow-[0_0_20px_-4px_color-mix(in_srgb,var(--ring)_50%,transparent)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-red aria-[invalid=true]:ring-red/15";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, type = "text", ...props }, ref) => (

@@ -49,13 +49,13 @@ export default function AskPage() {
     <PageContainer className="max-w-4xl pb-12">
       <div className="pt-2 sm:pt-8">
         <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-inset ring-primary/25 shadow-[0_0_18px_-6px_var(--primary)]">
             <BookOpenCheck className="size-[18px]" aria-hidden />
           </span>
-          <p className="automatex-eyebrow">Your study workspace</p>
+          <p className="holo-eyebrow">Your study workspace</p>
         </div>
-        <h1 className="max-w-2xl font-[family-name:var(--font-display)] text-4xl font-normal leading-[1.14] tracking-tight sm:text-5xl">
-          What do you want to understand?
+        <h1 className="max-w-2xl font-[family-name:var(--font-display)] text-4xl font-light leading-[1.1] tracking-tight sm:text-5xl">
+          What do you want to <span className="holo-text font-normal">understand?</span>
         </h1>
         <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
           Answers come from your textbook. Every sentence links to the passage it's based on, and the tutor tells you when a
@@ -63,7 +63,7 @@ export default function AskPage() {
         </p>
       </div>
 
-      <div className="mt-8 grid gap-5 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
+      <div className="holo-border mt-8 grid gap-5 rounded-2xl border border-border bg-card p-4 shadow-md sm:p-6">
         <div className="flex items-center gap-3 border-b border-border pb-4">
           <span className="font-mono text-xs text-primary" aria-hidden>01 /</span>
           <h2 className="text-sm font-medium">Start with your course</h2>
@@ -94,7 +94,7 @@ export default function AskPage() {
                   setDraft(s.question);
                   requestAnimationFrame(() => document.getElementById("composer")?.focus());
                 }}
-                className="group flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card px-4 py-4 text-left text-[13px] transition-[border-color,background-color] hover:border-primary/35 hover:bg-primary/5"
+                className="group flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card px-4 py-4 text-left text-[13px] transition-[border-color,background-color,box-shadow] hover:border-primary/40 hover:bg-primary/5 hover:shadow-[0_0_24px_-8px_var(--primary)]"
               >
                 <span className="pt-0.5 font-mono text-[11px] text-faint" aria-hidden>
                   {String(index + 1).padStart(2, "0")}

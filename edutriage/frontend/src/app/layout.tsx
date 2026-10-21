@@ -35,7 +35,7 @@ import { cn, isMockMode } from "@/lib/utils";
 import { hasRole, ROLE_LABEL, useAuth, useUser } from "./auth";
 import { navFor } from "./navigation";
 import { CrumbProvider, useCrumbState } from "./page-meta";
-import { useTheme, type ThemePreference } from "./theme";
+import { THEME_NAME, useTheme, type ThemePreference } from "./theme";
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const user = useUser();
@@ -54,8 +54,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   onClick={onNavigate}
                   className={({ isActive }) =>
                     cn(
-                      "group flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
-                      isActive && "bg-primary/12 text-primary ring-1 ring-inset ring-primary/15",
+                      "group flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                      isActive && "holo-nav-active text-primary hover:text-primary",
                     )
                   }
                 >
@@ -150,7 +150,7 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
         <Link to="/" onClick={onNavigate} className="w-fit rounded-md">
           <Logo />
         </Link>
-        <p className="pl-[43px] font-mono text-[10px] uppercase tracking-[0.18em] text-faint">AutomaTex</p>
+        <p className="pl-[43px] font-mono text-[10px] uppercase tracking-[0.18em] text-faint">{THEME_NAME}</p>
       </div>
       <div className="scrollbar-thin flex-1 overflow-y-auto pb-6 pt-3">
         <SidebarNav onNavigate={onNavigate} />
@@ -185,7 +185,7 @@ function HealthIndicator() {
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const crumbs = useCrumbState();
   return (
-    <header className="automatex-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+    <header className="holo-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-border px-4 sm:px-6 lg:px-8">
       <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onMenu} aria-label="Open navigation">
         <Menu />
       </Button>
@@ -209,9 +209,9 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         </ol>
       </nav>
       <div className="flex items-center gap-2">
-        <span className="automatex-theme-label mr-3 hidden items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground xl:inline-flex">
-          <span className="size-1.5 rounded-full bg-primary" aria-hidden />
-          AutomaTex
+        <span className="holo-theme-label mr-3 hidden items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground xl:inline-flex">
+          <span className="size-1.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]" aria-hidden />
+          {THEME_NAME}
         </span>
         {isMockMode && (
           <Tooltip content="The app is using the in-browser mock API. Data and metrics are synthetic samples.">
@@ -237,18 +237,18 @@ export function AppShell() {
 
   return (
     <CrumbProvider>
-      <div className="flex min-h-dvh bg-background">
+      <div className="flex min-h-dvh">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow-md"
         >
           Skip to content
         </a>
-        <aside className="automatex-sidebar fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-border bg-surface lg:block">
+        <aside className="holo-sidebar fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-border bg-surface lg:block">
           <SidebarInner />
         </aside>
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="automatex-sidebar w-72 bg-surface p-0" aria-describedby={undefined}>
+          <SheetContent side="left" className="holo-sidebar w-72 bg-surface p-0" aria-describedby={undefined}>
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SidebarInner onNavigate={() => setMobileOpen(false)} />
           </SheetContent>

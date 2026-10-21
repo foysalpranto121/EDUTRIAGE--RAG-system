@@ -36,6 +36,7 @@ function ThemedToaster() {
           background: "var(--popover)",
           color: "var(--foreground)",
           border: "1px solid var(--border)",
+          backdropFilter: "blur(20px) saturate(160%)",
           fontFamily: "var(--font-sans)",
           fontSize: 13,
         },

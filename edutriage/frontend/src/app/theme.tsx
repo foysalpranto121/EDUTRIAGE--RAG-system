@@ -1,7 +1,7 @@
 import * as React from "react";
 
 export type ThemePreference = "light" | "dark" | "system";
-export const THEME_NAME = "AutomaTex";
+export const THEME_NAME = "Hologram";
 const KEY = "edutriage-theme";
 
 interface ThemeState {
@@ -35,7 +35,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resolved = preference === "system" ? (systemDark ? "dark" : "light") : preference;
 
   React.useEffect(() => {
-    document.documentElement.dataset.theme = "automatex";
+    document.documentElement.dataset.theme = "hologram";
     document.documentElement.classList.toggle("dark", resolved === "dark");
   }, [resolved]);
 

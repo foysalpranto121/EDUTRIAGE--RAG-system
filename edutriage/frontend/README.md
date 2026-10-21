@@ -2,7 +2,7 @@
 
 React + TypeScript web app for EduTriage: the student tutor, teacher review queue, curriculum management, research workbench (experiments, pipeline inspector, compare, playground) and annotation tools.
 
-The **AutomaTex** theme pairs warm ivory surfaces, ink typography, and teal accents. Light, dark, and system appearance remain available in the theme menu; shared colors and type styles live in `src/styles/globals.css`.
+The **Hologram** theme pairs deep-space (dark) and pearl (light) glass surfaces with an iridescent cyan → violet → magenta spectrum on primary actions, borders, and display type, over a soft aurora and HUD grid. Light, dark, and system appearance remain available in the theme menu; shared colors, `holo-*` effect classes, and type styles live in `src/styles/globals.css`.
 
 The dev server talks to the **Django backend** (`../backend`). An **in-browser mock API** (MSW) is still available. It covers every screen, including those whose backend endpoints don't exist yet, and the Vercel demo uses it. Switching between the two is one environment variable.
 

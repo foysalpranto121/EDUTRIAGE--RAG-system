@@ -103,7 +103,7 @@ export default function ConversationPage() {
         ))}
         <div ref={bottomRef} />
       </div>
-      <div className="sticky bottom-0 border-t border-border bg-background/85 backdrop-blur-md">
+      <div className="holo-glass sticky bottom-0 border-t border-border bg-background/75">
         <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-6">
           <Composer onSubmit={submit} loading={ask.isPending} placeholder="Ask a follow-up question…" />
           <p className="mt-2 text-center text-[11px] text-faint">

@@ -6,7 +6,7 @@ import { hasRole, ROLE_HOME, useAuth } from "./auth";
 
 export function FullScreenLoader() {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
+    <div className="flex min-h-dvh items-center justify-center">
       <div className="flex flex-col items-center gap-4">
         <LogoMark className="size-9 animate-pulse" />
         <span className="sr-only">Loading EduTriage</span>

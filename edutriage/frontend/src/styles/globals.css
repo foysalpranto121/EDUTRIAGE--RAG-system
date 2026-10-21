@@ -2,94 +2,112 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* AutomaTex — warm paper, typeset ink, and a botanical teal accent. */
+/* Hologram — pearl and deep-space glass lit by an iridescent cyan → violet → magenta spectrum. */
 :root {
-  --background: #f5f4ee;
-  --foreground: #23342f;
-  --surface: #eeeee5;
-  --card: #fffef9;
-  --subtle: #e7ece3;
-  --hover: #e6eae0;
-  --muted-foreground: #5c6c63;
-  --faint-foreground: #69796e;
-  --border: #dce0d4;
-  --border-strong: #bdc8b8;
-  --popover: #fffef9;
-  --primary: #176c58;
-  --primary-foreground: #fffef9;
-  --ring: #22836b;
+  --background: #f2f4fb;
+  --foreground: #0c1230;
+  --surface: rgba(232, 236, 251, 0.72);
+  --card: rgba(255, 255, 255, 0.66);
+  --subtle: rgba(91, 52, 234, 0.06);
+  --hover: rgba(91, 52, 234, 0.075);
+  --muted-foreground: #4a5578;
+  --faint-foreground: #5f6a8e;
+  --border: rgba(66, 76, 160, 0.15);
+  --border-strong: rgba(66, 76, 160, 0.28);
+  --popover: rgba(255, 255, 255, 0.9);
+  --primary: #5b34ea;
+  --primary-foreground: #ffffff;
+  --ring: #6d4bff;
   color-scheme: light;
 
-  --blue: #286582;
-  --blue-bg: #eaf1f3;
-  --blue-border: #c4dae2;
-  --green: #236342;
-  --green-bg: #edf3e8;
-  --green-border: #cadbc2;
-  --amber: #8c5a17;
-  --amber-bg: #f8f0dc;
-  --amber-border: #e8d5a8;
-  --red: #b04438;
-  --red-bg: #faeee8;
-  --red-border: #edc7bb;
-  --purple: #72527d;
-  --purple-bg: #f1edf4;
-  --purple-border: #d8cbe2;
+  /* Spectrum stops are contrast-safe for text and for primary-foreground on top of them. */
+  --holo-1: #0e7490;
+  --holo-2: #6d28d9;
+  --holo-3: #be185d;
+  --holo-gradient: linear-gradient(115deg, var(--holo-1), var(--holo-2) 35%, var(--holo-3) 65%, var(--holo-1));
+  --holo-aurora-1: rgba(34, 211, 238, 0.2);
+  --holo-aurora-2: rgba(139, 92, 246, 0.18);
+  --holo-aurora-3: rgba(236, 72, 153, 0.12);
+  --holo-grid: rgba(80, 90, 180, 0.08);
 
-  --chart-1: #22836b;
-  --chart-2: #8570a6;
-  --chart-3: #719449;
-  --chart-4: #b98739;
-  --chart-5: #b86c63;
-  --chart-6: #648591;
+  --blue: #1d5fd1;
+  --blue-bg: #eaf1ff;
+  --blue-border: #c5d7fb;
+  --green: #0b7a52;
+  --green-bg: #e6f7ef;
+  --green-border: #b9e6d2;
+  --amber: #94570a;
+  --amber-bg: #fdf3df;
+  --amber-border: #f1d9a6;
+  --red: #c42a4a;
+  --red-bg: #fdecef;
+  --red-border: #f5c3cd;
+  --purple: #6d3fd6;
+  --purple-bg: #f1ebff;
+  --purple-border: #d9cbfb;
 
-  --shadow-sm: 0 2px 3px rgba(28, 53, 40, 0.035);
-  --shadow-md: 0 6px 20px rgba(28, 53, 40, 0.055), 0 1px 3px rgba(28, 53, 40, 0.04);
-  --shadow-lg: 0 18px 48px rgba(28, 53, 40, 0.12), 0 3px 8px rgba(28, 53, 40, 0.04);
+  --chart-1: #0891b2;
+  --chart-2: #7c3aed;
+  --chart-3: #059669;
+  --chart-4: #d97706;
+  --chart-5: #db2777;
+  --chart-6: #3b63e0;
+
+  --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(40, 40, 120, 0.06);
+  --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 8px 24px rgba(60, 50, 160, 0.08), 0 1px 3px rgba(40, 40, 120, 0.05);
+  --shadow-lg: 0 24px 60px rgba(60, 50, 160, 0.16), 0 4px 12px rgba(40, 40, 120, 0.06);
 }
 
 .dark {
-  --background: #13211d;
-  --foreground: #ebece1;
-  --surface: #192a23;
-  --card: #1d3028;
-  --subtle: #263c31;
-  --hover: #2c4338;
-  --muted-foreground: #a8b8aa;
-  --faint-foreground: #93a997;
-  --border: #30463a;
-  --border-strong: #4c6655;
-  --popover: #21362c;
-  --primary: #a9d9bd;
-  --primary-foreground: #16392a;
-  --ring: #a9d9bd;
+  --background: #05070f;
+  --foreground: #e6ebff;
+  --surface: rgba(10, 15, 33, 0.62);
+  --card: rgba(15, 21, 44, 0.58);
+  --subtle: rgba(130, 150, 255, 0.08);
+  --hover: rgba(130, 170, 255, 0.1);
+  --muted-foreground: #9ba7cd;
+  --faint-foreground: #8390b6;
+  --border: rgba(140, 170, 255, 0.14);
+  --border-strong: rgba(140, 170, 255, 0.28);
+  --popover: rgba(11, 16, 34, 0.92);
+  --primary: #5fe3ff;
+  --primary-foreground: #02121b;
+  --ring: #5fe3ff;
 
-  --blue: #9dc6d7;
-  --blue-bg: #1b303a;
-  --blue-border: #365466;
-  --green: #b0d6a2;
-  --green-bg: #223924;
-  --green-border: #3f5c3d;
-  --amber: #dfbf7a;
-  --amber-bg: #3b321f;
-  --amber-border: #625232;
-  --red: #e9a295;
-  --red-bg: #402a26;
-  --red-border: #6e433b;
-  --purple: #c7b4dd;
-  --purple-bg: #322b40;
-  --purple-border: #514365;
+  --holo-1: #67e8f9;
+  --holo-2: #a78bfa;
+  --holo-3: #f0abfc;
+  --holo-aurora-1: rgba(34, 211, 238, 0.14);
+  --holo-aurora-2: rgba(124, 58, 237, 0.22);
+  --holo-aurora-3: rgba(219, 39, 119, 0.12);
+  --holo-grid: rgba(120, 150, 255, 0.06);
 
-  --chart-1: #9ccfb4;
-  --chart-2: #b7a0d0;
-  --chart-3: #a4c580;
-  --chart-4: #dbba76;
-  --chart-5: #d69589;
-  --chart-6: #86b4c3;
+  --blue: #7cc4ff;
+  --blue-bg: rgba(56, 152, 255, 0.12);
+  --blue-border: rgba(96, 170, 255, 0.3);
+  --green: #5ef0b0;
+  --green-bg: rgba(40, 220, 150, 0.1);
+  --green-border: rgba(60, 230, 160, 0.28);
+  --amber: #ffcf6b;
+  --amber-bg: rgba(255, 190, 70, 0.1);
+  --amber-border: rgba(255, 200, 90, 0.28);
+  --red: #ff7a93;
+  --red-bg: rgba(255, 90, 120, 0.1);
+  --red-border: rgba(255, 110, 140, 0.3);
+  --purple: #c4a5ff;
+  --purple-bg: rgba(160, 120, 255, 0.12);
+  --purple-border: rgba(175, 140, 255, 0.3);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+  --chart-1: #5fe3ff;
+  --chart-2: #a78bfa;
+  --chart-3: #5ef0b0;
+  --chart-4: #ffc56b;
+  --chart-5: #ff7ab6;
+  --chart-6: #7c9cff;
+
+  --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 48px rgba(120, 100, 255, 0.12);
   color-scheme: dark;
 }
 
@@ -127,7 +145,7 @@
 
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --font-display: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
@@ -150,6 +168,17 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
+@keyframes holo-pan {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@keyframes holo-scan {
+  from { transform: translateY(-120%); }
+  to { transform: translateY(520%); }
+}
+@keyframes holo-spin {
+  to { transform: rotate(1turn); }
+}
 
 @layer base {
   * {
@@ -167,8 +196,30 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+  /* Static aurora and HUD grid behind every page; kept still so glass surfaces never re-blur per frame. */
+  body::before,
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  body::before {
+    background:
+      radial-gradient(42% 38% at 12% 8%, var(--holo-aurora-1), transparent 70%),
+      radial-gradient(46% 42% at 88% 14%, var(--holo-aurora-2), transparent 70%),
+      radial-gradient(55% 45% at 62% 100%, var(--holo-aurora-3), transparent 70%);
+  }
+  body::after {
+    background-image:
+      linear-gradient(to right, var(--holo-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--holo-grid) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, #000 25%, transparent 100%);
+  }
   ::selection {
-    background: color-mix(in srgb, var(--ring) 22%, transparent);
+    background: color-mix(in srgb, var(--ring) 26%, transparent);
   }
   h1, h2, h3 {
     text-wrap: balance;
@@ -192,31 +243,135 @@
 }
 
 @layer components {
-  .automatex-sidebar {
-    --background: #172e26;
-    --foreground: #eff2e8;
-    --surface: #172e26;
-    --subtle: #2a4537;
-    --hover: #253f32;
-    --muted-foreground: #b6c8b8;
-    --faint-foreground: #9eb8a5;
-    --border: #304c3b;
-    --border-strong: #4b6955;
-    --primary: #b5dfc5;
-    --primary-foreground: #173b29;
-    --ring: #b5dfc5;
+  .holo-sidebar {
+    --background: #060a17;
+    --foreground: #e6ebff;
+    --surface: #060a17;
+    --subtle: rgba(130, 150, 255, 0.1);
+    --hover: rgba(130, 170, 255, 0.08);
+    --muted-foreground: #a2add3;
+    --faint-foreground: #8792b8;
+    --border: rgba(140, 170, 255, 0.12);
+    --border-strong: rgba(140, 170, 255, 0.26);
+    --primary: #5fe3ff;
+    --primary-foreground: #02121b;
+    --ring: #5fe3ff;
+    --holo-1: #67e8f9;
+    --holo-2: #a78bfa;
+    --holo-3: #f0abfc;
+    --holo-gradient: linear-gradient(115deg, var(--holo-1), var(--holo-2) 35%, var(--holo-3) 65%, var(--holo-1));
+    color-scheme: dark;
     background-color: var(--surface);
+    background-image:
+      radial-gradient(120% 45% at 0% 0%, rgba(34, 211, 238, 0.12), transparent 70%),
+      radial-gradient(120% 50% at 100% 100%, rgba(139, 92, 246, 0.16), transparent 70%);
     color: var(--foreground);
   }
-  .dark .automatex-sidebar {
-    --background: #0e1d17;
-    --surface: #0e1d17;
+  /* Iridescent edge where the sidebar meets the page. */
+  .holo-sidebar::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -1px;
+    width: 1px;
+    background: linear-gradient(180deg, transparent, var(--holo-1) 25%, var(--holo-2) 55%, var(--holo-3) 80%, transparent);
+    opacity: 0.55;
+    pointer-events: none;
   }
-  .automatex-topbar {
-    background-color: color-mix(in srgb, var(--background) 92%, transparent);
+  .holo-topbar {
+    background-color: color-mix(in srgb, var(--background) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(160%);
   }
-  .automatex-eyebrow,
-  .automatex-theme-label {
+  .holo-topbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: var(--holo-gradient);
+    opacity: 0.4;
+    pointer-events: none;
+  }
+  .holo-glass {
+    backdrop-filter: blur(20px) saturate(160%);
+  }
+  .holo-nav-active {
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--primary) 16%, transparent), color-mix(in srgb, var(--primary) 3%, transparent));
+    box-shadow: inset 2px 0 0 var(--primary), inset 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent);
+    text-shadow: 0 0 14px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  .holo-btn {
+    background-image: linear-gradient(110deg, var(--holo-1), var(--holo-2) 45%, var(--holo-3) 75%, var(--holo-1));
+    background-size: 220% 100%;
+    background-position: 0% 50%;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 0 0 1px color-mix(in srgb, var(--holo-2) 35%, transparent),
+      0 6px 20px -8px color-mix(in srgb, var(--holo-2) 70%, transparent);
+  }
+  .holo-btn:hover {
+    background-position: 100% 50%;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 0 0 1px color-mix(in srgb, var(--holo-1) 45%, transparent),
+      0 8px 28px -6px color-mix(in srgb, var(--holo-1) 65%, transparent);
+  }
+  /* 1px animated spectrum border drawn over the element's own border. Don't combine with overflow-hidden. */
+  .holo-border {
+    position: relative;
+  }
+  .holo-border::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--holo-gradient);
+    background-size: 300% 100%;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.7;
+    pointer-events: none;
+    animation: holo-pan 9s ease-in-out infinite alternate;
+  }
+  .holo-text {
+    background-image: var(--holo-gradient);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: holo-pan 8s ease-in-out infinite alternate;
+  }
+  .holo-fill {
+    background-image: var(--holo-gradient);
+    background-size: 200% 100%;
+  }
+  /* A soft light band sweeping down a surface; place inside an overflow-hidden wrapper. */
+  .holo-scan {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 22%;
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--holo-1) 12%, transparent), transparent);
+    animation: holo-scan 6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    pointer-events: none;
+  }
+  .holo-orb {
+    position: absolute;
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background: conic-gradient(from 0deg, var(--holo-1), var(--holo-2), var(--holo-3), var(--holo-1));
+    filter: blur(70px);
+    opacity: 0.22;
+    animation: holo-spin 24s linear infinite;
+    pointer-events: none;
+  }
+  .holo-eyebrow,
+  .holo-theme-label {
     font-family: var(--font-mono);
     font-size: 0.6875rem;
     font-weight: 500;
@@ -224,15 +379,19 @@
     letter-spacing: 0.14em;
     text-transform: uppercase;
   }
-  .automatex-eyebrow {
+  .holo-eyebrow {
     color: var(--primary);
   }
-  .automatex-theme-label {
+  .dark .holo-eyebrow {
+    text-shadow: 0 0 12px color-mix(in srgb, var(--primary) 50%, transparent);
+  }
+  .holo-theme-label {
     color: var(--muted-foreground);
   }
-  .automatex-rule {
+  .holo-rule {
     height: 1px;
-    background-color: var(--border);
+    background: var(--holo-gradient);
+    opacity: 0.5;
   }
 }
 

@@ -65,7 +65,7 @@ export function Progress({
 }) {
   const pct = Math.max(0, Math.min(100, value));
   const fill = {
-    default: "bg-foreground",
+    default: "holo-fill",
     blue: "bg-blue",
     green: "bg-green",
     amber: "bg-amber",
@@ -193,7 +193,7 @@ export function Stat({
   tone?: "default" | "good" | "bad";
 }) {
   return (
-    <div className={cn("rounded-lg border border-border bg-background p-4 shadow-sm", className)}>
+    <div className={cn("rounded-lg border border-border bg-card p-4 shadow-sm", className)}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[13px] text-muted-foreground">{label}</p>
         {Icon && <Icon className="size-4 text-faint" />}
@@ -214,10 +214,17 @@ export function Stat({
 
 export function StatusDot({ tone, pulse }: { tone: "green" | "amber" | "red" | "gray" | "blue"; pulse?: boolean }) {
   const color = { green: "bg-green", amber: "bg-amber", red: "bg-red", gray: "bg-faint", blue: "bg-blue" }[tone];
+  const glow = {
+    green: "shadow-[0_0_8px_var(--green)]",
+    amber: "shadow-[0_0_8px_var(--amber)]",
+    red: "shadow-[0_0_8px_var(--red)]",
+    gray: "",
+    blue: "shadow-[0_0_8px_var(--blue)]",
+  }[tone];
   return (
     <span className="relative inline-flex size-2 shrink-0">
       {pulse && <span className={cn("absolute inset-0 animate-ping rounded-full opacity-60", color)} />}
-      <span className={cn("relative inline-flex size-2 rounded-full", color)} />
+      <span className={cn("relative inline-flex size-2 rounded-full", color, glow)} />
     </span>
   );
 }
