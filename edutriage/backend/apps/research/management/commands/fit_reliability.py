@@ -62,11 +62,36 @@ class Command(BaseCommand):
         )
         for item in items:
             metadata = item.metadata or {}
+            if not isinstance(metadata, dict):
+                raise CommandError(f"Item {item.id} metadata must be a JSON object.")
+            if metadata.get("requires_slice_review"):
+                raise CommandError(
+                    f"Item {item.id} requires curriculum scope and slice review before Platt fitting."
+                )
+            if metadata.get("calibration_role") != "platt_fit":
+                raise CommandError(f"Item {item.id} must be reserved for calibration_role=platt_fit.")
             label = metadata.get("reliability_label")
             label_source = metadata.get("reliability_label_source")
             values = metadata.get("reliability_features")
             if experiment is not None:
                 result = results.get(item.id)
+                if result is None or not result.pipeline_run_id:
+                    raise CommandError(f"Item {item.id} has no recorded Platt-fit source run.")
+                provenance = result.pipeline_run.runtime_provenance or {}
+                snapshot = provenance.get("dataset_snapshot", {})
+                recorded_metadata = snapshot.get("metadata", {})
+                if recorded_metadata.get("requires_slice_review"):
+                    raise CommandError(f"Item {item.id} was unreviewed when its candidate was generated.")
+                if (
+                    provenance.get("research_purpose") != "platt_fit"
+                    or snapshot.get("split") != "calibration"
+                    or snapshot.get("content_sha256") != item.dataset.content_sha256
+                    or recorded_metadata.get("calibration_role") != "platt_fit"
+                ):
+                    raise CommandError(
+                        f"Item {item.id} needs a frozen calibration candidate recorded for platt_fit; "
+                        "gate_calibration runs cannot be reused."
+                    )
                 if result is None or metadata.get("reliability_run_id") != str(result.pipeline_run_id):
                     # A human label for an older candidate cannot be silently
                     # reused for a different generator run of the question.

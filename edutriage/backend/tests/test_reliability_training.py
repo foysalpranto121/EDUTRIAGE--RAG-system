@@ -73,6 +73,7 @@ def test_fit_command_uses_uncensored_independent_metadata(tmp_path):
             dataset=dataset,
             question=f"Independent item {i}",
             metadata={
+                "calibration_role": "platt_fit",
                 "reliability_features": {"answer_support": support},
                 "reliability_label": i >= 2,
                 "reliability_label_source": "human",
@@ -97,7 +98,12 @@ def test_fit_command_rejects_non_calibration_and_rule_labels(tmp_path):
     dataset.split = "calibration"
     dataset.save(update_fields=["split"])
     DatasetItemFactory(
-        dataset=dataset, metadata={"reliability_label": True, "reliability_label_source": "rule"}
+        dataset=dataset,
+        metadata={
+            "calibration_role": "platt_fit",
+            "reliability_label": True,
+            "reliability_label_source": "rule",
+        },
     )
     with pytest.raises(CommandError, match="independent boolean"):
         call_command("fit_reliability", dataset=dataset.id, output=tmp_path / "fit.json")
@@ -117,15 +123,23 @@ def test_fit_command_uses_independent_uncensored_experiment_candidates(tmp_path)
     experiment = ExperimentFactory(status=Experiment.Status.SUCCEEDED)
     experiment.datasets.set([dataset])
     for i, support in enumerate([0.0, 0.2, 0.8, 1.0]):
-        item = DatasetItemFactory(dataset=dataset, question=f"Uncensored item {i}")
+        item = DatasetItemFactory(
+            dataset=dataset, question=f"Uncensored item {i}", metadata={"calibration_role": "platt_fit"}
+        )
         run = PipelineRun.objects.create(
             runtime_provenance={
+                "research_purpose": "platt_fit",
+                "dataset_snapshot": {
+                    "split": "calibration",
+                    "content_sha256": dataset.content_sha256,
+                    "metadata": {"calibration_role": "platt_fit"},
+                },
                 "candidate_evaluation": {
                     "independent": True,
                     "correct": i >= 2,
                     "harmful": i < 2,
                     "judge_source": "nli",
-                }
+                },
             }
         )
         # All gated outputs may be deferred; calibration still judges the

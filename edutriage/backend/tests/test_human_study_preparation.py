@@ -120,7 +120,7 @@ def actual_run_fixtures(settings, tmp_path):
                         "research_strict": True,
                         "research_purpose": "test",
                         "generator_artifact": {"sha256": "a" * 64},
-                        "generator_server": {"bound_to_artifact": True},
+                        "generator_server": {"bound_to_artifact": True, "sha256": "a" * 64},
                         "generator": {"seed": 42, "models_reported_by_server": ["fixture-real-model"]},
                         "retrieval": {
                             "semantic_executed": True,
@@ -161,6 +161,8 @@ def actual_run_fixtures(settings, tmp_path):
                         "gpu_measurement": {"available": True},
                         "configuration_identity": {
                             "system_key": system,
+                            "generator_model": "fixture-real-model",
+                            "generator_sha256": "a" * 64,
                             "corpus_content_sha256": corpus_hash,
                         },
                         "dataset_snapshot": {

@@ -91,6 +91,17 @@ def directory_identity(path: str | Path) -> dict:
     }
 
 
+def pipeline_source_identity() -> str:
+    """Bind calibration to saved core Python sources, never mutable bytecode."""
+    root = Path(__file__).resolve().parent
+    signature = tuple(
+        (file.relative_to(root).as_posix(), file.stat().st_size, file.stat().st_mtime_ns)
+        for file in sorted(root.rglob("*.py"))
+        if not {"testing", "mock", "__pycache__"} & set(file.relative_to(root).parts)
+    )
+    return _directory_digest(str(root), signature)
+
+
 class ResearchConfigurationError(ValueError):
     """A requested research run lacks a mandatory measured/validated component."""
 

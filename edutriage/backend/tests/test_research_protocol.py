@@ -226,8 +226,13 @@ def test_readiness_uses_execution_snapshots_not_current_settings(settings):
     experiment = ExperimentFactory(system_config=SystemConfigFactory(key="edutriage"), corpus_version=corpus)
     provenance = {
         "pipeline_mode": "real",
+        "research_strict": True,
         "research_purpose": "test",
-        "configuration_identity": {"corpus_version_id": corpus.id},
+        "configuration_identity": {
+            "corpus_version_id": corpus.id,
+            "generator_model": "real",
+            "generator_sha256": "c" * 64,
+        },
         "dataset_snapshot": {
             "id": dataset.id,
             "split": "test",
@@ -236,6 +241,7 @@ def test_readiness_uses_execution_snapshots_not_current_settings(settings):
         },
         "generator": {"models_reported_by_server": ["real"], "seed": experiment.seed},
         "generator_artifact": {"sha256": "c" * 64},
+        "generator_server": {"bound_to_artifact": True, "sha256": "c" * 64},
         "retrieval": {
             "semantic_executed": True,
             "embedding": {"model_sha256": "embed"},
@@ -286,6 +292,16 @@ def test_readiness_uses_execution_snapshots_not_current_settings(settings):
     assessment = assess_experiment(experiment, judge_sources=["rule"])
     assert assessment.research_ready, assessment.reasons
     assert assessment.provenance["assessment_basis"] == "persisted_per_run_execution_only"
+    provenance["research_strict"] = False
+    run.runtime_provenance = provenance
+    run.save(update_fields=["runtime_provenance"])
+    assert "strict_research_execution_not_attested" in assess_experiment(experiment).reasons
+    provenance["research_strict"] = True
+    provenance["generator_server"]["sha256"] = "different"
+    run.runtime_provenance = provenance
+    run.save(update_fields=["runtime_provenance"])
+    assert "real_generator_artifact_not_attested" in assess_experiment(experiment).reasons
+    provenance["generator_server"]["sha256"] = "c" * 64
     provenance["evaluation"]["faithfulness_evaluator"]["validated_against_official"] = False
     run.runtime_provenance = provenance
     run.save(update_fields=["runtime_provenance"])

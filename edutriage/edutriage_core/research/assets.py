@@ -154,6 +154,8 @@ def acquire_asset(plan: dict, progress=None) -> dict:
         else:
             partial = target.with_name(target.name + ".partial")
             offset = partial.stat().st_size if partial.exists() else 0
+            if expected_size is not None and offset > expected_size:
+                raise ValueError("Oversized partial model download; bytes retained for inspection")
             headers = {"Range": f"bytes={offset}-"} if offset else {}
             url = (
                 "https://huggingface.co/"
@@ -168,12 +170,13 @@ def acquire_asset(plan: dict, progress=None) -> dict:
                     f"Downloading {plan['role']}/{relative.as_posix()} "
                     f"({expected_size or '?'} bytes; resume={offset})"
                 )
-            with _open(url, headers) as response:
-                if offset and response.status != 206:
-                    raise ValueError("Download server did not honor resume; partial bytes retained")
-                with partial.open("ab" if partial.exists() else "xb") as handle:
-                    while block := response.read(1024 * 1024):
-                        handle.write(block)
+            if expected_size is None or offset != expected_size or not partial.exists():
+                with _open(url, headers) as response:
+                    if offset and response.status != 206:
+                        raise ValueError("Download server did not honor resume; partial bytes retained")
+                    with partial.open("ab" if partial.exists() else "xb") as handle:
+                        while block := response.read(1024 * 1024):
+                            handle.write(block)
             if expected_size is not None and partial.stat().st_size != expected_size:
                 raise ValueError("Model download length mismatch; partial download retained for resume")
             actual = _hash(partial)

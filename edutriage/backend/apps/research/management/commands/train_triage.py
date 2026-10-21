@@ -56,6 +56,10 @@ class Command(BaseCommand):
             item_metadata = item.metadata or {}
             if not isinstance(item_metadata, dict):
                 raise CommandError(f"Item {item.id} metadata must be a JSON object.")
+            if item_metadata.get("requires_slice_review"):
+                raise CommandError(
+                    f"Item {item.id} requires curriculum scope and slice review before triage training."
+                )
             metadata = item_metadata.get("generic_triage", {}) if variant == "generic" else item_metadata
             if not isinstance(metadata, dict):
                 raise CommandError(f"Item {item.id} needs a valid {variant} supervision object.")

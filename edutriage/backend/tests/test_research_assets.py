@@ -40,6 +40,24 @@ def test_zero_byte_partial_can_resume(tmp_path, monkeypatch):
     assert (tmp_path / "model.bin").read_bytes() == b"weights"
 
 
+def test_complete_partial_is_verified_without_impossible_range_request(tmp_path, monkeypatch):
+    (tmp_path / "model.bin.partial").write_bytes(b"weights")
+
+    def unexpected_network(*a, **kw):
+        raise AssertionError("Complete partial must be verified locally")
+
+    monkeypatch.setattr(assets, "_open", unexpected_network)
+    assets.acquire_asset(plan(tmp_path))
+    assert (tmp_path / "model.bin").read_bytes() == b"weights"
+
+
+def test_oversized_partial_is_preserved(tmp_path, monkeypatch):
+    (tmp_path / "model.bin.partial").write_bytes(b"weights-plus-bad-bytes")
+    with pytest.raises(ValueError, match="Oversized partial"):
+        assets.acquire_asset(plan(tmp_path))
+    assert not (tmp_path / "model.bin").exists()
+
+
 def test_corrupt_git_blob_is_preserved_not_accepted(tmp_path, monkeypatch):
     monkeypatch.setattr(assets, "_open", lambda *a, **kw: Response(b"tamper!"))
     with pytest.raises(ValueError, match="Git blob checksum"):

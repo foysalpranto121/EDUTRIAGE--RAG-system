@@ -20,6 +20,7 @@ from edutriage_core.artifacts import (
     artifact_identity,
     attest_local_server,
     directory_identity,
+    pipeline_source_identity,
 )
 from edutriage_core.generation.client import LlamaClient
 from edutriage_core.generation.measurement import MeasuredClient
@@ -296,6 +297,8 @@ def build_runtime(
         "policy_sha256": policy_info.get("artifact_sha256"),
         "calibrator_sha256": calibrator_artifact.get("sha256"),
         "verifier_artifacts": verifier_info.get("model_artifacts", {}),
+        "claim_support_protocol": verifier_info.get("claim_support", {}),
+        "pipeline_implementation_sha256": pipeline_source_identity(),
         "embedding_sha256": (retrieval_info.get("embedding") or {}).get("model_sha256"),
         "reranker_sha256": (retrieval_info.get("reranker") or {}).get("model_sha256"),
         "scope_threshold": settings.SCOPE_SIMILARITY_THRESHOLD,

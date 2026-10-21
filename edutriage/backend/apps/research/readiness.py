@@ -55,9 +55,19 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
             reasons.add("not_a_test_split_run")
         if row.get("research_purpose", "test") != "test":
             reasons.add("calibration_or_training_run_not_test_evidence")
+        if row.get("research_strict") is not True:
+            reasons.add("strict_research_execution_not_attested")
         generator = row.get("generator", {})
-        if not generator.get("models_reported_by_server") or not row.get("generator_artifact", {}).get(
-            "sha256"
+        artifact_hash = row.get("generator_artifact", {}).get("sha256")
+        server = row.get("generator_server", {})
+        identity = row.get("configuration_identity", {})
+        if (
+            not artifact_hash
+            or not identity.get("generator_model")
+            or generator.get("models_reported_by_server") != [identity.get("generator_model")]
+            or identity.get("generator_sha256") != artifact_hash
+            or server.get("bound_to_artifact") is not True
+            or server.get("sha256") != artifact_hash
         ):
             reasons.add("real_generator_artifact_not_attested")
         if generator.get("seed") != experiment.seed:
