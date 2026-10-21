@@ -4,21 +4,30 @@ from __future__ import annotations
 
 import random
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError
+from django.db.models import Count
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response as DRFResponse
 
 from apps.accounts.models import User
 from apps.common.permissions import role_required
 
-from .models import Annotation, AnnotationItem, AnnotationTask, Assignment
+from .models import Annotation, AnnotationItem, AnnotationTask, Assignment, DatasetReviewDecision
 from .serializers import (
     AnnotationTaskSerializer,
     AnnotationTaskWriteSerializer,
     AnnotationWriteSerializer,
     AssignmentCreateSerializer,
     AssignmentSerializer,
+    DatasetReviewDecisionSerializer,
+    DatasetReviewFinalizeSerializer,
+    DatasetReviewHistorySerializer,
+    DatasetReviewStatusSerializer,
     NextItemSerializer,
 )
 
@@ -31,6 +40,8 @@ def _next_item_payload(task: AnnotationTask, annotator) -> dict:
         "item_id", flat=True
     )
     remaining = AnnotationItem.objects.filter(task=task).exclude(id__in=labelled_ids)
+    if task.type == AnnotationTask.TaskType.DATASET_REVIEW:
+        remaining = remaining.filter(review_decision__isnull=True)
 
     if task.blind:
         # Blind mode: a stable per-annotator shuffle.
@@ -74,12 +85,19 @@ class AnnotationTaskViewSet(
     http_method_names = ["get", "post", "patch", "head", "options"]
     pagination_class = None  # the frontend reads tasks as a plain list
 
+    def get_permissions(self):
+        if self.action in {"create", "partial_update", "update", "review_status"}:
+            return [IsAuthenticated(), CanResearch()]
+        return super().get_permissions()
+
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return AnnotationTask.objects.none()
         user = self.request.user
-        qs = AnnotationTask.objects.prefetch_related(
-            "items", "assignments__annotator", "items__annotations__annotator"
+        # A public review campaign can contain 25k evidence snapshots. Never
+        # prefetch all payloads simply to render its task-list count.
+        qs = AnnotationTask.objects.prefetch_related("assignments__annotator").annotate(
+            _item_count=Count("items", distinct=True)
         )
         is_manager = user.has_role(User.Role.RESEARCHER) or user.has_role(User.Role.ADMIN)
         scope = self.request.query_params.get("scope", "mine")
@@ -107,6 +125,11 @@ class AnnotationTaskViewSet(
     @action(detail=True, methods=["post"], url_path="items/import")
     def import_items(self, request, pk=None):
         task = self.get_object()
+        if task.type == AnnotationTask.TaskType.DATASET_REVIEW:
+            return DRFResponse(
+                {"detail": "Review campaign snapshots are immutable; prepare a new campaign."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not request.user.has_role(User.Role.RESEARCHER):
             return DRFResponse(
                 {"detail": "Only researchers can import items."}, status=status.HTTP_403_FORBIDDEN
@@ -183,6 +206,13 @@ class AnnotationTaskViewSet(
         annotator = User.objects.filter(pk=serializer.validated_data["annotator"]).first()
         if annotator is None:
             return DRFResponse({"annotator": "Unknown user."}, status=status.HTTP_400_BAD_REQUEST)
+        if task.type == AnnotationTask.TaskType.DATASET_REVIEW and (
+            not annotator.is_active or not annotator.has_role(User.Role.ANNOTATOR, User.Role.RESEARCHER)
+        ):
+            return DRFResponse(
+                {"annotator": "Use an active annotator/researcher account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         assignment, created = Assignment.objects.update_or_create(
             task=task,
             annotator=annotator,
@@ -198,8 +228,59 @@ class AnnotationTaskViewSet(
     @action(detail=True, url_path="next-item")
     def next_item(self, request, pk=None):
         task = self.get_object()
+        if task.type == AnnotationTask.TaskType.DATASET_REVIEW and (
+            task.status != AnnotationTask.Status.ACTIVE
+            or not task.assignments.filter(annotator=request.user).exists()
+        ):
+            return DRFResponse(
+                {"detail": "Only assigned reviewers can open an active review queue."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         payload = _next_item_payload(task, request.user)
         return DRFResponse(NextItemSerializer(payload).data)
+
+    @extend_schema(responses=DatasetReviewStatusSerializer)
+    @action(detail=True, url_path="review-status")
+    def review_status(self, request, pk=None):
+        task = self.get_object()
+        if task.type != AnnotationTask.TaskType.DATASET_REVIEW:
+            return DRFResponse({"detail": "Not a dataset-review campaign."}, status=400)
+        items = (
+            task.items.annotate(_reviews=Count("annotations", distinct=True))
+            .select_related("review_decision__adjudicated_by")
+            .order_by("display_order", "id")
+        )
+        approved = DatasetReviewDecision.objects.filter(item__task=task, labels__decision="approve").count()
+        rejected = DatasetReviewDecision.objects.filter(item__task=task, labels__decision="reject").count()
+        ready = items.filter(_reviews__gte=2, review_decision__isnull=True).count()
+        total = task.items.count()
+        pager = PageNumberPagination()
+        pager.page_size, pager.page_size_query_param, pager.max_page_size = 20, "page_size", 100
+        selected = pager.paginate_queryset(items, request)
+        results = [
+            {
+                "id": item.pk,
+                "position": item.display_order,
+                "question": item.payload.get("question", ""),
+                "review_count": item._reviews,
+                "decision": getattr(item, "review_decision", None),
+            }
+            for item in selected
+        ]
+        body = {
+            "count": total,
+            "next": pager.get_next_link(),
+            "previous": pager.get_previous_link(),
+            "results": results,
+            "summary": {
+                "total": total,
+                "pending": total - ready - approved - rejected,
+                "ready_for_adjudication": ready,
+                "approved": approved,
+                "rejected": rejected,
+            },
+        }
+        return DRFResponse(DatasetReviewStatusSerializer(body).data)
 
     # --- Progress ---
 
@@ -350,6 +431,11 @@ class AnnotationItemViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     serializer_class = AnnotationWriteSerializer
 
+    def get_permissions(self):
+        if self.action in {"reviews", "review_decision"}:
+            return [IsAuthenticated(), CanResearch()]
+        return super().get_permissions()
+
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return AnnotationItem.objects.none()
@@ -370,3 +456,35 @@ class AnnotationItemViewSet(viewsets.GenericViewSet):
 
         payload = _next_item_payload(item.task, request.user)
         return DRFResponse(NextItemSerializer(payload).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses=DatasetReviewHistorySerializer)
+    @action(detail=True, methods=["get"])
+    def reviews(self, request, pk=None):
+        item = self.get_object()
+        if item.task.type != AnnotationTask.TaskType.DATASET_REVIEW:
+            return DRFResponse({"detail": "Not a dataset-review item."}, status=400)
+        body = {
+            "item": item,
+            "annotations": item.annotations.select_related("annotator").order_by("pk"),
+            "decision": getattr(item, "review_decision", None),
+            "required_reviewers": 2,
+        }
+        return DRFResponse(DatasetReviewHistorySerializer(body).data)
+
+    @extend_schema(request=DatasetReviewFinalizeSerializer, responses={201: DatasetReviewDecisionSerializer})
+    @action(detail=True, methods=["post"], url_path="review-decision")
+    def review_decision(self, request, pk=None):
+        from .review_service import finalize_review
+
+        item = self.get_object()
+        if DatasetReviewDecision.objects.filter(item=item).exists():
+            return DRFResponse({"detail": "This item already has an immutable final decision."}, status=409)
+        serializer = DatasetReviewFinalizeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            decision = finalize_review(item, request.user, **serializer.validated_data)
+        except DjangoValidationError as exc:
+            return DRFResponse({"detail": exc.messages}, status=400)
+        except IntegrityError:
+            return DRFResponse({"detail": "A final decision already exists."}, status=409)
+        return DRFResponse(DatasetReviewDecisionSerializer(decision).data, status=201)

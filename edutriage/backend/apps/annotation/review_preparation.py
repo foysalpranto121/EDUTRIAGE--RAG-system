@@ -1,0 +1,354 @@
+"""Prepare human review of public questions without inventing approvals or labels."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from itertools import islice
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from edutriage_core.datasets.release import canonical_bytes, sha256
+
+from apps.curriculum.ingest import _chunk_text
+from apps.curriculum.models import Chapter, Chunk, CorpusVersion
+from apps.curriculum.public_import import verify_normalized_bundle
+
+from .models import AnnotationItem, AnnotationTask, Assignment
+
+REVIEW_TYPE = "dataset_review"
+LINK_FILES = {"linked-questions.jsonl", "evidence-db-map.jsonl"}
+
+
+def _read_rows(path: Path, expected: dict) -> list[dict]:
+    raw = path.read_bytes()
+    if sha256(raw) != expected.get("sha256"):
+        raise ValueError(f"Public curriculum file checksum mismatch: {path.name}")
+    rows = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    if len(rows) != expected.get("count") or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"Public curriculum record count/type mismatch: {path.name}")
+    return rows
+
+
+def _normalization_directory(directory: Path, supplied, expected_hash: str) -> Path:
+    if supplied is not None:
+        return Path(supplied)
+    matches = []
+    for candidate in directory.parent.iterdir():
+        manifest = candidate / "normalization-manifest.json"
+        if candidate.is_dir() and manifest.is_file():
+            value = json.loads(manifest.read_text(encoding="utf-8"))
+            if value.get("manifest_sha256") == expected_hash:
+                matches.append(candidate)
+    if len(matches) != 1:
+        raise ValueError("Supply --normalized-bundle pointing to the exact original normalized evidence")
+    return matches[0]
+
+
+def verify_imported_public_bundle(directory, normalized_directory=None) -> dict:
+    """Check source files, original evidence and current DB chunks before writes."""
+    root = Path(directory)
+    manifest = json.loads((root / "curriculum-import-manifest.json").read_text(encoding="utf-8"))
+    body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
+    if manifest.get("schema_version") != 1 or manifest.get("manifest_sha256") != sha256(
+        canonical_bytes(body)
+    ):
+        raise ValueError("Public curriculum import manifest checksum/schema mismatch")
+    if set(manifest.get("files", {})) != LINK_FILES:
+        raise ValueError("Public curriculum manifest must describe the two expected link files")
+    files = manifest["files"]
+    rows = _read_rows(root / "linked-questions.jsonl", files["linked-questions.jsonl"])
+    mapping = _read_rows(root / "evidence-db-map.jsonl", files["evidence-db-map.jsonl"])
+    if not rows or not mapping:
+        raise ValueError("Dataset review requires nonempty public questions and evidence")
+    expected_normalized = manifest.get("normalization_manifest_sha256")
+    normalized_dir = _normalization_directory(root, normalized_directory, expected_normalized)
+    normalized, original_questions, evidence = verify_normalized_bundle(normalized_dir)
+    if normalized.get("manifest_sha256") != expected_normalized:
+        raise ValueError("Normalized evidence belongs to a different public curriculum import")
+    original_by_id = {(row["source"], row["external_id"]): row for row in original_questions}
+    if len(original_by_id) != len(original_questions):
+        raise ValueError("Original public question identifiers are duplicated")
+    try:
+        corpus = CorpusVersion.objects.get(pk=manifest.get("corpus_version_id"))
+    except CorpusVersion.DoesNotExist as exc:
+        raise ValueError("Imported public corpus no longer exists") from exc
+    books = {book.pk: book for book in corpus.textbooks.all()}
+    if set(books) != set(manifest.get("textbook_ids", {}).values()):
+        raise ValueError("Public corpus textbook membership changed after import")
+    for source, identifier in manifest["textbook_ids"].items():
+        if books[identifier].source != source:
+            raise ValueError("Public textbook source attribution changed after import")
+    chunks = list(
+        Chunk.objects.filter(lesson__chapter__textbook_id__in=books)
+        .select_related("lesson__chapter")
+        .order_by("lesson_id", "order", "id")
+    )
+    by_lesson = defaultdict(list)
+    for chunk in chunks:
+        by_lesson[chunk.lesson_id].append(chunk)
+    chapters = {chapter.pk: chapter for chapter in Chapter.objects.filter(textbook_id__in=books)}
+    evidence_by_id = {entry["evidence_id"]: entry for entry in evidence}
+    mapped, used_lessons = {}, set()
+    for entry in mapping:
+        identifier = entry.get("evidence_id")
+        original = evidence_by_id.get(identifier)
+        if original is None or identifier in mapped:
+            raise ValueError("Imported evidence identities are missing or duplicated")
+        lesson_id = entry.get("lesson_id")
+        if lesson_id in used_lessons:
+            raise ValueError("Different evidence records cannot share an imported lesson")
+        used_lessons.add(lesson_id)
+        selected = by_lesson.get(lesson_id, [])
+        expected_texts = _chunk_text(original["text"], corpus.chunk_size_words)
+        if (
+            [chunk.pk for chunk in selected] != entry.get("chunk_ids")
+            or [chunk.order for chunk in selected] != list(range(1, len(expected_texts) + 1))
+            or [chunk.text for chunk in selected] != expected_texts
+            or entry.get("text_sha256") != original["text_sha256"]
+            or entry.get("source") != original["source"]
+            or entry.get("group_id") != original["group_id"]
+        ):
+            raise ValueError("Imported evidence text, order or mapping changed after import")
+        chapter = chapters.get(entry.get("chapter_id"))
+        if (
+            chapter is None
+            or chapter.textbook_id != entry.get("textbook_id")
+            or chapter.number != entry.get("chapter_number")
+            or books[chapter.textbook_id].source != original["source"]
+            or any(chunk.lesson.chapter_id != chapter.pk for chunk in selected)
+        ):
+            raise ValueError("Imported evidence chapter/textbook mapping changed after import")
+        for chunk in selected:
+            metadata = chunk.metadata or {}
+            if (
+                metadata.get("evidence_id") != identifier
+                or metadata.get("source") != original["source"]
+                or metadata.get("group_id") != original["group_id"]
+                or metadata.get("evidence_text_sha256") != original["text_sha256"]
+                or metadata.get("normalization_manifest_sha256") != expected_normalized
+                or metadata.get("qa_fields_excluded") is not True
+            ):
+                raise ValueError("Imported chunk provenance changed after import")
+        mapped[identifier] = {"mapping": entry, "chunks": selected}
+    if set(mapped) != set(evidence_by_id) or set(by_lesson) != used_lessons:
+        raise ValueError("Public curriculum gained or lost evidence lessons after import")
+    seen = set()
+    for row in rows:
+        key = (row.get("source"), row.get("external_id"))
+        original = original_by_id.get(key)
+        if key in seen or original is None:
+            raise ValueError("Public question identity is missing or duplicated")
+        seen.add(key)
+        # Import only adds the explicit local curriculum linkage below.
+        original_view = {
+            k: v
+            for k, v in row.items()
+            if k not in {"metadata", "textbook_id", "scope_max_chapter", "lesson_id"}
+        }
+        expected_view = {k: v for k, v in original.items() if k != "metadata"}
+        if original_view != expected_view:
+            raise ValueError("Linked public question changed from its original normalized source")
+        metadata = row.get("metadata", {})
+        if not isinstance(metadata, dict) or any(
+            metadata.get(k) != v for k, v in original["metadata"].items()
+        ):
+            raise ValueError("Linked public question lost original provenance")
+        ids = metadata.get("evidence_ids", [])
+        if not ids or any(identifier not in mapped for identifier in ids):
+            raise ValueError("Public question has invalid evidence identities")
+        entries = [mapped[identifier]["mapping"] for identifier in ids]
+        first = entries[0]
+        if (
+            metadata.get("requires_slice_review") is not True
+            or metadata.get("scope_not_validated") is not True
+            or metadata.get("corpus_version_id") != corpus.pk
+            or metadata.get("curriculum_mapping_sha256") != files["evidence-db-map.jsonl"]["sha256"]
+            or metadata.get("normalization_manifest_sha256") != expected_normalized
+            or row.get("textbook_id") != first["textbook_id"]
+            or row.get("lesson_id") != first["lesson_id"]
+            or row.get("scope_max_chapter") != first["chapter_number"]
+            or metadata.get("scope_max_chapter_id") != first["chapter_id"]
+            or metadata.get("linked_evidence_lesson_ids") != [entry["lesson_id"] for entry in entries]
+            or any(
+                entry["source"] != row["source"] or entry["group_id"] != row["group_id"] for entry in entries
+            )
+        ):
+            raise ValueError("Public question curriculum scope/linkage changed after import")
+    if seen != set(original_by_id):
+        raise ValueError("Linked public questions no longer match the complete normalized source")
+    return {
+        "manifest": manifest,
+        "records": rows,
+        "corpus": corpus,
+        "books": books,
+        "chapters": chapters,
+        "evidence": mapped,
+    }
+
+
+def public_review_payload(row: dict, verified: dict) -> dict:
+    manifest, corpus = verified["manifest"], verified["corpus"]
+    book = verified["books"][row["textbook_id"]]
+    chapter = verified["chapters"][row["metadata"]["scope_max_chapter_id"]]
+    evidence = []
+    for identifier in row["metadata"]["evidence_ids"]:
+        for chunk in verified["evidence"][identifier]["chunks"]:
+            evidence.append(
+                {
+                    "chunk_id": chunk.pk,
+                    "lesson_id": chunk.lesson_id,
+                    "chapter_id": chunk.lesson.chapter_id,
+                    "text": chunk.text,
+                    "source": row["source"],
+                    "text_sha256": sha256(chunk.text.encode("utf-8")),
+                    "metadata": chunk.metadata,
+                    "metadata_sha256": sha256(canonical_bytes(chunk.metadata)),
+                }
+            )
+    snapshot = {
+        "schema_version": 1,
+        "record": row,
+        "record_sha256": sha256(canonical_bytes(row)),
+        "corpus_version_id": corpus.pk,
+        "source_manifest_sha256": manifest["manifest_sha256"],
+        "textbook": {"id": book.pk, "title": book.title},
+        "original_scope": {"id": chapter.pk, "number": chapter.number, "title": chapter.title},
+        "evidence": evidence,
+    }
+    snapshot["snapshot_sha256"] = sha256(canonical_bytes(snapshot))
+    return {
+        "question": row["question"],
+        "options": row.get("options", []),
+        "gold_answer": row.get("gold_answer", ""),
+        "public_review": snapshot,
+        "evidence": [{"text": entry["text"], "source": entry["source"]} for entry in evidence],
+    }
+
+
+def _annotators(emails) -> list:
+    normalized = [str(email).strip().casefold() for email in emails]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("Provide distinct annotator accounts")
+    users = []
+    user_model = get_user_model()
+    for email in normalized:
+        user = user_model.objects.filter(email__iexact=email, is_active=True).first()
+        if user is None or user.role not in {user_model.Role.ANNOTATOR, user_model.Role.RESEARCHER}:
+            raise ValueError("Every reviewer must be an existing active annotator or researcher account")
+        users.append(user)
+    return users
+
+
+def prepare_dataset_review(
+    directory,
+    *,
+    normalized_directory=None,
+    title=None,
+    seed=42,
+    limit=None,
+    annotator_emails=(),
+    activate=False,
+    dry_run=False,
+    created_by=None,
+) -> dict:
+    if type(seed) is not int or (limit is not None and (type(limit) is not int or limit < 1)):
+        raise ValueError("Use an integer seed and a positive optional limit")
+    users = _annotators(annotator_emails)
+    if activate and len(users) < 2:
+        raise ValueError("Activating dataset review requires at least two distinct active reviewers")
+    if created_by is not None and (not created_by.is_active or not created_by.has_role("researcher")):
+        raise ValueError("The campaign creator must be an active researcher or administrator")
+    verified = verify_imported_public_bundle(directory, normalized_directory)
+    manifest = verified["manifest"]
+    records = sorted(
+        verified["records"],
+        key=lambda row: (
+            hashlib.sha256(canonical_bytes([seed, row["source"], row["external_id"]])).hexdigest(),
+            row["source"],
+            row["external_id"],
+        ),
+    )
+    if limit is not None:
+        records = records[:limit]
+    selection_hash = sha256(canonical_bytes([sha256(canonical_bytes(row)) for row in records]))
+    protocol = {
+        "version": 1,
+        "required_reviewers": 2,
+        "source_manifest_sha256": manifest["manifest_sha256"],
+        "corpus_version_id": verified["corpus"].pk,
+        "linked_questions_sha256": manifest["files"]["linked-questions.jsonl"]["sha256"],
+        "seed": seed,
+        "limit": limit,
+        "selection_sha256": selection_hash,
+        "selection_method": "sha256_seed_source_original_id_no_model_outcomes",
+    }
+    protocol["campaign_sha256"] = sha256(canonical_bytes(protocol))
+    title = (
+        title or f"Public dataset review {manifest['manifest_sha256'][:12]} ({limit or 'all'}, seed {seed})"
+    )
+    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        raise ValueError("Use a nonempty review title of at most 200 characters")
+    if (
+        AnnotationTask.objects.filter(type=REVIEW_TYPE)
+        .filter(label_schema__review_protocol__campaign_sha256=protocol["campaign_sha256"])
+        .exists()
+        or AnnotationTask.objects.filter(type=REVIEW_TYPE, title=title).exists()
+    ):
+        raise ValueError("This public review campaign already exists; existing work is never overwritten")
+    result = {
+        "dry_run": dry_run,
+        "source_question_count": len(verified["records"]),
+        "selected_count": len(records),
+        "title": title,
+        "status": "active" if activate else "draft",
+        "annotator_count": len(users),
+        "review_protocol": protocol,
+        "research_ready": False,
+        "annotations_created": 0,
+        "approvals_created": 0,
+        "writes_performed": not dry_run,
+    }
+    if dry_run:
+        return result
+    with transaction.atomic():
+        # The manifest identifies a corpus; serialize preparations for that corpus.
+        CorpusVersion.objects.select_for_update().get(pk=verified["corpus"].pk)
+        if (
+            AnnotationTask.objects.filter(type=REVIEW_TYPE)
+            .filter(label_schema__review_protocol__campaign_sha256=protocol["campaign_sha256"])
+            .exists()
+            or AnnotationTask.objects.filter(type=REVIEW_TYPE, title=title).exists()
+        ):
+            raise ValueError("This public review campaign already exists; existing work is never overwritten")
+        task = AnnotationTask.objects.create(
+            type=REVIEW_TYPE,
+            title=title,
+            created_by=created_by,
+            description="Review source gold, learner scope, answerability, premises and S1–S5 labels.",
+            guidelines=(
+                "Review each original public question against the displayed source evidence. "
+                "Confirm or correct the answer, learner scope, answerability, "
+                "false-premise statement and S1–S5 slice. "
+                "Source chapter numbering is mechanical, not a validated pedagogical syllabus. "
+                "Do not infer approval from an upstream answer key or a provisional S5 label. "
+                "Give a rationale; reject unusable questions. At least two real reviewers and researcher "
+                "adjudication are required before export. No labels or approvals are generated automatically."
+            ),
+            label_schema={"kind": REVIEW_TYPE, "allow_comment": True, "review_protocol": protocol},
+            blind=False,
+            status=AnnotationTask.Status.ACTIVE if activate else AnnotationTask.Status.DRAFT,
+        )
+        pending = (
+            AnnotationItem(task=task, display_order=index, payload=public_review_payload(row, verified))
+            for index, row in enumerate(records)
+        )
+        while batch := list(islice(pending, 500)):
+            AnnotationItem.objects.bulk_create(batch, batch_size=500)
+        Assignment.objects.bulk_create(
+            [Assignment(task=task, annotator=user, target_count=len(records)) for user in users]
+        )
+        result["task_id"] = task.pk
+    return result

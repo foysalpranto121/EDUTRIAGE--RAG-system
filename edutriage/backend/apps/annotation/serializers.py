@@ -3,7 +3,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import Annotation, AnnotationItem, AnnotationTask, Assignment
+from .models import Annotation, AnnotationItem, AnnotationTask, Assignment, DatasetReviewDecision
 
 User = get_user_model()
 
@@ -53,6 +53,8 @@ class AnnotationTaskSerializer(serializers.ModelSerializer):
         return request.user if request else None
 
     def get_item_count(self, obj) -> int:
+        if hasattr(obj, "_item_count"):
+            return obj._item_count
         return obj.items.count()
 
     def get_status(self, obj) -> str:
@@ -93,7 +95,7 @@ class AnnotationTaskSerializer(serializers.ModelSerializer):
         return obj.created_by.display_name if obj.created_by else ""
 
     def get_annotators(self, obj) -> list[dict]:
-        total = obj.items.count()
+        total = self.get_item_count(obj)
         rows = []
         for assignment in obj.assignments.all():
             rows.append(
@@ -134,6 +136,28 @@ class AnnotationTaskWriteSerializer(serializers.ModelSerializer):
         if source_dataset_id and per_annotator:
             self._fill_from_dataset(task, source_dataset_id, per_annotator)
         return task
+
+    def validate(self, attrs):
+        existing_review = self.instance and self.instance.type == AnnotationTask.TaskType.DATASET_REVIEW
+        if attrs.get("type") == AnnotationTask.TaskType.DATASET_REVIEW and not existing_review:
+            raise serializers.ValidationError("Create dataset-review queues using prepare_dataset_review.")
+        if existing_review:
+            if set(attrs) - {"title", "description", "guidelines", "status"}:
+                raise serializers.ValidationError("Dataset-review sources and schema cannot be edited.")
+            if attrs.get("status") == AnnotationTask.Status.ACTIVE:
+                assigned = (
+                    self.instance.assignments.filter(
+                        annotator__is_active=True, annotator__role__in=["annotator", "researcher", "admin"]
+                    )
+                    .values("annotator_id")
+                    .distinct()
+                    .count()
+                )
+                if assigned < 2:
+                    raise serializers.ValidationError(
+                        "Assign at least two active reviewers before activation."
+                    )
+        return attrs
 
     @staticmethod
     def _fill_from_dataset(task, dataset_id: int, per_annotator: int) -> None:
@@ -206,6 +230,26 @@ class AnnotationWriteSerializer(serializers.ModelSerializer):
         # Ensure one annotation per annotator per item
         annotator = self.context["request"].user
         item = data["item"]
+        if item.task.type == AnnotationTask.TaskType.DATASET_REVIEW:
+            from django.core.exceptions import ValidationError as DjangoValidationError
+
+            from .review_service import validate_review_labels
+
+            if (
+                not annotator.is_active
+                or not annotator.has_role("annotator", "researcher")
+                or item.task.status != AnnotationTask.Status.ACTIVE
+                or not Assignment.objects.filter(task=item.task, annotator=annotator).exists()
+            ):
+                raise serializers.ValidationError(
+                    "Only assigned reviewers can label an active review campaign."
+                )
+            if DatasetReviewDecision.objects.filter(item=item).exists():
+                raise serializers.ValidationError("This item already has a final review decision.")
+            try:
+                data["labels"] = validate_review_labels(item, data.get("labels"))
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({"labels": exc.messages}) from exc
         if Annotation.objects.filter(item=item, annotator=annotator).exists():
             raise serializers.ValidationError("You have already labelled this item.")
         return data
@@ -235,3 +279,40 @@ class NextItemSerializer(serializers.Serializer):
     item = AnnotationItemSerializer(allow_null=True)
     done = serializers.IntegerField()
     total = serializers.IntegerField()
+
+
+class DatasetReviewDecisionSerializer(serializers.ModelSerializer):
+    adjudicated_by_name = serializers.CharField(source="adjudicated_by.display_name", read_only=True)
+
+    class Meta:
+        model = DatasetReviewDecision
+        fields = ["id", "labels", "adjudicated_by", "adjudicated_by_name", "created_at", "rationale"]
+        read_only_fields = fields
+
+
+class DatasetReviewFinalizeSerializer(serializers.Serializer):
+    labels = serializers.JSONField()
+    rationale = serializers.CharField(max_length=10000)
+
+
+class DatasetReviewHistorySerializer(serializers.Serializer):
+    item = AnnotationItemSerializer()
+    annotations = AnnotationSerializer(many=True)
+    decision = DatasetReviewDecisionSerializer(allow_null=True)
+    required_reviewers = serializers.IntegerField()
+
+
+class DatasetReviewStatusItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    position = serializers.IntegerField()
+    question = serializers.CharField()
+    review_count = serializers.IntegerField()
+    decision = DatasetReviewDecisionSerializer(allow_null=True)
+
+
+class DatasetReviewStatusSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = DatasetReviewStatusItemSerializer(many=True)
+    summary = serializers.DictField(child=serializers.IntegerField())

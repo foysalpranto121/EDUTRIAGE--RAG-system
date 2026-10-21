@@ -15,6 +15,7 @@ import { Callout, EmptyState, Kbd, Progress, Skeleton } from "@/components/ui/mi
 import { useHotkeys } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { BlindBadge, TaskTypeBadge } from "./shared";
+import DatasetReviewForm, { datasetReviewLabels, initialDatasetReview } from "./DatasetReviewForm";
 
 const TONE: Record<NonNullable<LabelOption["tone"]>, string> = {
   green: "border-green bg-green-bg text-foreground",
@@ -24,14 +25,25 @@ const TONE: Record<NonNullable<LabelOption["tone"]>, string> = {
   blue: "border-blue bg-blue-bg text-foreground",
 };
 
-function ItemView({ item, task }: { item: AnnotationItem; task: AnnotationTask }) {
+export function ItemView({ item, task }: { item: AnnotationItem; task: AnnotationTask }) {
   const p = item.payload;
+  const evidence = p.public_review?.evidence ?? p.evidence;
   return (
     <div className="grid gap-5">
       <div>
         <p className="text-xs font-medium text-muted-foreground">Question</p>
         <p className="mt-1 text-lg font-semibold leading-snug tracking-tight">{p.question}</p>
       </div>
+      {p.options && p.options.length > 0 && <ol className="grid gap-2" aria-label="Answer choices">
+        {p.options.map((option, index) => <li key={index} className="rounded-md border border-border px-3 py-2 text-[13px]">
+          <span className="mr-2 font-mono text-muted-foreground">{String.fromCharCode(65 + index)}.</span>{option}
+        </li>)}
+      </ol>}
+      {p.public_review && <Callout tone="blue" title={p.public_review.textbook.title}>
+        <p>Original learner scope: Chapter {p.public_review.original_scope.number} · {p.public_review.original_scope.title}</p>
+        <p className="mt-1">Chapter ID: <strong>{p.public_review.original_scope.id}</strong> · Draft corpus {p.public_review.corpus_version_id}</p>
+        <p className="mt-1">Mechanical source-group ordering is not a validated syllabus. Check the intended learner scope explicitly.</p>
+      </Callout>}
       {p.statement && (
         <div className="rounded-lg border border-blue-border bg-blue-bg/60 p-3.5">
           <p className="text-xs font-medium text-blue">Premise the question assumes</p>
@@ -65,10 +77,10 @@ function ItemView({ item, task }: { item: AnnotationItem; task: AnnotationTask }
         </p>
       )}
       {p.note && <Callout tone="gray">{p.note}</Callout>}
-      {p.evidence && p.evidence.length > 0 && (
+      {evidence && evidence.length > 0 && (
         <div className="grid gap-2">
           <p className="text-xs font-medium text-muted-foreground">Evidence from the corpus</p>
-          {p.evidence.map((e, i) => (
+          {evidence.map((e, i) => (
             <div key={i} className="rounded-lg border border-border bg-surface p-3.5">
               <p className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <BookOpen className="size-3.5" />
@@ -87,12 +99,14 @@ export default function WorkspacePage() {
   const { taskId } = useParams();
   const id = Number(taskId);
   const { data: task } = useAnnotationTask(id);
-  const { data: next, isLoading } = useNextItem(id);
+  const { data: next, isLoading, isError, error } = useNextItem(id);
   const submit = useSubmitAnnotation(id);
   const [choice, setChoice] = React.useState<string | null>(null);
   const [ratings, setRatings] = React.useState<Record<string, number>>({});
   const [activeScale, setActiveScale] = React.useState(0);
   const [comment, setComment] = React.useState("");
+  const [review, setReview] = React.useState(() => initialDatasetReview());
+  const [reviewItemId, setReviewItemId] = React.useState<number | null>(null);
   const [guidelinesOpen, setGuidelinesOpen] = React.useState(false);
   const startedAt = React.useRef(Date.now());
   usePageMeta([{ label: "My tasks", to: "/annotate" }, { label: task?.title ?? "Task" }]);
@@ -103,24 +117,29 @@ export default function WorkspacePage() {
     setRatings({});
     setActiveScale(0);
     setComment("");
+    setReview(initialDatasetReview(item?.payload));
+    setReviewItemId(item?.id ?? null);
     startedAt.current = Date.now();
   }, [item?.id]);
 
   const schema = task?.label_schema;
   const scales = schema?.scales ?? [];
-  const complete = schema?.kind === "choice" ? !!choice : scales.length > 0 && scales.every((s) => ratings[s.key] != null);
+  const isReview = task?.type === "dataset_review" || schema?.kind === "dataset_review";
+  const reviewLabels = reviewItemId === item?.id ? datasetReviewLabels(review) : null;
+  const complete = isReview ? !!reviewLabels : schema?.kind === "choice" ? !!choice : scales.length > 0 && scales.every((s) => ratings[s.key] != null);
 
   function save(skipped = false) {
     if (!item || submit.isPending) return;
+    if (isReview && skipped) return;
     if (!skipped && !complete) {
-      toast.error(schema?.kind === "choice" ? "Choose a label first." : "Rate every criterion first.");
+      toast.error(isReview ? "Complete the review decision, required checks and rationale." : schema?.kind === "choice" ? "Choose a label first." : "Rate every criterion first.");
       return;
     }
     submit.mutate(
       {
         itemId: item.id,
         input: {
-          labels: skipped ? {} : schema?.kind === "choice" ? { label: choice! } : ratings,
+          labels: skipped ? {} : isReview ? reviewLabels! : schema?.kind === "choice" ? { label: choice! } : ratings,
           comment: comment.trim() || undefined,
           time_spent_ms: Date.now() - startedAt.current,
           skipped,
@@ -132,9 +151,9 @@ export default function WorkspacePage() {
 
   const hotkeys: Record<string, () => void> = {
     Enter: () => save(false),
-    s: () => save(true),
     g: () => setGuidelinesOpen(true),
   };
+  if (!isReview) hotkeys.s = () => save(true);
   if (schema?.kind === "choice") {
     for (const o of schema.options ?? []) hotkeys[o.shortcut] = () => setChoice(o.value);
   } else if (scales.length) {
@@ -186,6 +205,8 @@ export default function WorkspacePage() {
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
         {isLoading || !task ? (
           <Skeleton className="h-96 w-full" />
+        ) : isError ? (
+          <Callout tone="red" title="Unable to open this task">{errorMessage(error)}</Callout>
         ) : !item ? (
           <EmptyState
             icon={PartyPopper}
@@ -205,8 +226,8 @@ export default function WorkspacePage() {
             </div>
             <aside className="grid content-start gap-4 lg:sticky lg:top-20 lg:self-start">
               <div className="rounded-lg border border-border bg-background p-4 shadow-sm">
-                <p className="mb-3 text-[13px] font-semibold">Your label</p>
-                {schema?.kind === "choice" ? (
+                <p className="mb-3 text-[13px] font-semibold">{isReview ? "Your dataset review" : "Your label"}</p>
+                {isReview ? <DatasetReviewForm value={review} onChange={setReview} disabled={submit.isPending} /> : schema?.kind === "choice" ? (
                   <div className="grid gap-2" role="radiogroup" aria-label="Label">
                     {(schema.options ?? []).map((o) => {
                       const on = choice === o.value;
@@ -269,7 +290,7 @@ export default function WorkspacePage() {
                     ))}
                   </div>
                 )}
-                {schema?.allow_comment && (
+                {!isReview && schema?.allow_comment && (
                   <Textarea
                     className="mt-4"
                     rows={2}
@@ -279,18 +300,19 @@ export default function WorkspacePage() {
                     aria-label="Comment"
                   />
                 )}
-                <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
-                  <Button variant="secondary" onClick={() => save(true)} disabled={submit.isPending}>
+                <div className={cn("mt-4 grid gap-2", !isReview && "grid-cols-[auto_1fr]")}>
+                  {!isReview && <Button variant="secondary" onClick={() => save(true)} disabled={submit.isPending}>
                     <SkipForward />
                     Skip
                     <Kbd className="ml-1">S</Kbd>
-                  </Button>
+                  </Button>}
                   <Button onClick={() => save(false)} loading={submit.isPending} disabled={!complete}>
                     Save and next
                     <CornerDownLeft />
                   </Button>
                 </div>
               </div>
+              {isReview && <p className="px-1 text-xs text-muted-foreground">Your independent review is one input. Two reviewers and a separate researcher adjudication are required before release.</p>}
               <p className="px-1 text-xs text-faint">Time is recorded per item to report annotation effort.</p>
             </aside>
           </div>

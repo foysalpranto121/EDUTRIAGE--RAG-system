@@ -8,6 +8,7 @@ export const TASK_TYPE: Record<AnnotationTaskType, { label: string; tone: "blue"
   response_rating: { label: "Response rating", tone: "purple" },
   claim_support: { label: "Claim support", tone: "green" },
   judge_validation: { label: "Judge validation", tone: "gray" },
+  dataset_review: { label: "Dataset review", tone: "amber" },
 };
 
 export function TaskTypeBadge({ type }: { type: AnnotationTaskType }) {

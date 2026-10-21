@@ -48,6 +48,8 @@ function evidenceForLesson(title: string) {
 function payloadFor(type: AnnotationTaskType, position: number, blind: boolean): AnnotationPayload {
   const i = position - 1;
   switch (type) {
+    case "dataset_review":
+      throw new Error("Dataset-review queues require verified source snapshots from the real backend.");
     case "premise_validation": {
       const e = ITEM_POOLS.S3[i % ITEM_POOLS.S3.length];
       return { question: e.q, statement: e.premise, evidence: evidenceForLesson(e.lesson) };
@@ -133,6 +135,7 @@ export const annotationHandlers = [
     const g = guard(request, ["researcher"]);
     if (g.error) return g.error;
     const body = (await request.json()) as { title: string; type: AnnotationTaskType; source_dataset_id: number; blind: boolean; per_annotator: number };
+    if (body.type === "dataset_review") return apiError(400, "verified_source_required", "Prepare dataset-review queues from a verified public-source manifest on the real backend.");
     const errors: Record<string, string[]> = {};
     if (!body.title?.trim()) errors.title = ["Enter a title."];
     const ds = getDb().datasets.find((d) => d.id === body.source_dataset_id);

@@ -62,7 +62,7 @@ function NewTaskDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Task type" htmlFor="task-type">
-              <Select id="task-type" value={type} onValueChange={(v) => setType(v as AnnotationTaskType)} options={(Object.keys(TASK_TYPE) as AnnotationTaskType[]).map((t) => ({ value: t, label: TASK_TYPE[t].label }))} />
+              <Select id="task-type" value={type} onValueChange={(v) => setType(v as AnnotationTaskType)} options={(Object.keys(TASK_TYPE) as AnnotationTaskType[]).filter((t) => t !== "dataset_review").map((t) => ({ value: t, label: TASK_TYPE[t].label }))} />
             </Field>
             <Field label="Source dataset" htmlFor="task-ds" error={errors.dataset}>
               <Select id="task-ds" value={dataset} onValueChange={setDataset} options={(datasets ?? []).map((d) => ({ value: String(d.id), label: d.name }))} placeholder="Choose…" />
@@ -102,7 +102,7 @@ export default function TasksAdminPage() {
     <PageContainer wide>
       <PageHeader
         title="Annotation tasks"
-        description="Human labels for building EduRel (false-premise and out-of-syllabus checks) and for the human evaluation."
+        description="Human labels, public-dataset review and research evaluation. Dataset-review queues are prepared from verified source manifests."
         actions={
           <Button onClick={() => setOpen(true)}>
             <Plus />

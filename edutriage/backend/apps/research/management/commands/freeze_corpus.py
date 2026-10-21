@@ -1,5 +1,6 @@
 """Create a content-addressed corpus snapshot without pretending embeddings ran."""
 
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from edutriage_core.retrieval.semantic import document_fingerprint
@@ -18,6 +19,12 @@ class Command(BaseCommand):
         corpus = CorpusVersion.objects.filter(pk=options["corpus"]).first()
         if corpus is None:
             raise CommandError("Unknown corpus version")
+        from apps.annotation.review_service import assert_public_curriculum_reviewed
+
+        try:
+            assert_public_curriculum_reviewed(corpus)
+        except ValidationError as exc:
+            raise CommandError("; ".join(exc.messages)) from exc
         documents = documents_for_corpus(corpus)
         if not documents:
             raise CommandError("The corpus has no in-scope chunks")

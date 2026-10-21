@@ -523,7 +523,8 @@ export type AnnotationTaskType =
   | "oos_verification"
   | "claim_support"
   | "response_rating"
-  | "judge_validation";
+  | "judge_validation"
+  | "dataset_review";
 
 export interface LabelOption {
   value: string;
@@ -543,10 +544,11 @@ export interface RatingScale {
 }
 
 export interface LabelSchema {
-  kind: "choice" | "ratings";
+  kind: "choice" | "ratings" | "dataset_review";
   options?: LabelOption[];
   scales?: RatingScale[];
   allow_comment: boolean;
+  review_protocol?: { version: number; required_reviewers: number; corpus_version_id: number };
 }
 
 export interface AnnotationTask {
@@ -568,6 +570,7 @@ export interface AnnotationTask {
 
 export interface AnnotationPayload {
   question: string;
+  options?: string[];
   statement?: string;
   response?: {
     system_label: string | null;
@@ -579,6 +582,25 @@ export interface AnnotationPayload {
   claim?: string;
   gold_answer?: string;
   note?: string;
+  public_review?: {
+    schema_version: number;
+    record_sha256: string;
+    corpus_version_id: number;
+    source_manifest_sha256: string;
+    record: {
+      slice?: Slice;
+      is_answerable?: boolean;
+      has_false_premise?: boolean;
+      false_premise_statement?: string;
+      gold_answer?: string;
+      gold_option?: string;
+      metadata?: { scope_max_chapter_id?: number; [key: string]: unknown };
+      [key: string]: unknown;
+    };
+    textbook: { id: number; title: string };
+    original_scope: { id: number; number: number; title: string };
+    evidence: { chunk_id: number; lesson_id: number; chapter_id: number; text: string; source: string }[];
+  };
 }
 
 export interface AnnotationItem {
@@ -595,7 +617,7 @@ export interface NextItem {
 }
 
 export interface AnnotationInput {
-  labels: Record<string, string | number>;
+  labels: Record<string, string | number | boolean>;
   comment?: string;
   time_spent_ms: number;
   skipped?: boolean;
@@ -603,10 +625,41 @@ export interface AnnotationInput {
 
 export interface Agreement {
   metric: "cohen_kappa" | "krippendorff_alpha";
-  value: number;
+  value: number | null;
   interpretation: string;
   overlap_items: number;
   label_distribution: { label: string; count: number }[];
+}
+
+export interface DatasetReviewDecision {
+  id: number;
+  labels: Record<string, string | number | boolean>;
+  adjudicated_by: number;
+  adjudicated_by_name?: string;
+  rationale?: string;
+  created_at: string;
+}
+
+export interface DatasetReviewStatus {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: { id: number; position: number; question: string; review_count: number; decision: DatasetReviewDecision | null }[];
+  summary: { pending: number; ready_for_adjudication: number; approved: number; rejected: number; total: number };
+}
+
+export interface DatasetItemReviews {
+  item: AnnotationItem;
+  annotations: {
+    id: number;
+    annotator: number;
+    annotator_name: string;
+    labels: Record<string, string | number | boolean>;
+    comment: string;
+    created_at: string;
+  }[];
+  decision: DatasetReviewDecision | null;
+  required_reviewers: number;
 }
 
 /* ---------- system ---------- */

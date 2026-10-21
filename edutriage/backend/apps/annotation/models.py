@@ -19,6 +19,7 @@ class AnnotationTask(models.Model):
         CLAIM_SUPPORT = "claim_support", "Claim support"
         RESPONSE_RATING = "response_rating", "Response rating"
         JUDGE_VALIDATION = "judge_validation", "Judge validation"
+        DATASET_REVIEW = "dataset_review", "Dataset review"
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
@@ -123,3 +124,28 @@ class Annotation(models.Model):
 
     def __str__(self):
         return f"Annotation by {self.annotator} on item {self.item_id}"
+
+
+class DatasetReviewDecision(models.Model):
+    """Append-only researcher adjudication; source rows and reviewer labels stay intact."""
+
+    item = models.OneToOneField(AnnotationItem, on_delete=models.PROTECT, related_name="review_decision")
+    labels = models.JSONField()
+    source_sha256 = models.CharField(max_length=64)
+    review_sha256 = models.CharField(max_length=64)
+    supporting_annotations = models.JSONField(default=list)
+    adjudicated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    rationale = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["item_id"]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            from django.core.exceptions import ValidationError
+
+            raise ValidationError(
+                "Final review decisions are immutable; create a new review campaign to revise."
+            )
+        return super().save(*args, **kwargs)

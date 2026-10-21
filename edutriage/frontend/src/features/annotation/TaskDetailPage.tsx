@@ -5,6 +5,7 @@ import { Download, PenLine, Users } from "lucide-react";
 import { downloadFile, errorMessage } from "@/api/client";
 import { useAgreement, useAnnotationTask } from "@/api/queries";
 import { usePageMeta } from "@/app/page-meta";
+import { hasRole, useAuth } from "@/app/auth";
 import { PageContainer } from "@/app/layout";
 import { BarList, ChartCard } from "@/components/domain/charts";
 import { Button } from "@/components/ui/button";
@@ -13,12 +14,14 @@ import { PageHeader, Progress, Skeleton, Stat } from "@/components/ui/misc";
 import { Table, TableContainer, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatNumber } from "@/lib/utils";
 import { BlindBadge, TaskTypeBadge } from "./shared";
+import DatasetReviewPanel from "./DatasetReviewPanel";
 
 export default function TaskDetailPage() {
   const { taskId } = useParams();
   const id = Number(taskId);
   const { data: task, isLoading } = useAnnotationTask(id);
   const { data: agreement } = useAgreement(id);
+  const { user } = useAuth();
   const [exporting, setExporting] = React.useState(false);
   usePageMeta([{ label: "Annotation tasks", to: "/research/annotation" }, { label: task?.title ?? "Task" }]);
 
@@ -80,11 +83,13 @@ export default function TaskDetailPage() {
         <Stat label="Annotators" value={task.annotators.length} icon={Users} />
         <Stat
           label={agreement?.metric === "krippendorff_alpha" ? "Krippendorff's α" : "Cohen's κ"}
-          value={agreement ? agreement.value.toFixed(2) : "—"}
+          value={typeof agreement?.value === "number" ? agreement.value.toFixed(2) : "—"}
           hint={agreement ? `${agreement.interpretation} · ${agreement.overlap_items} overlapping items` : "Computing…"}
-          tone={agreement ? (agreement.value >= 0.6 ? "good" : "bad") : "default"}
+          tone={typeof agreement?.value === "number" ? (agreement.value >= 0.6 ? "good" : "bad") : "default"}
         />
       </div>
+
+      {task.type === "dataset_review" && hasRole(user, ["researcher"]) && <DatasetReviewPanel task={task} currentUserId={user?.id} />}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <section>
