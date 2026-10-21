@@ -1,5 +1,7 @@
 """The research endpoints must return exactly the shapes in frontend/src/api/types.ts."""
 
+import hashlib
+
 import pytest
 
 from apps.research.models import Dataset, DatasetItem, Experiment
@@ -33,6 +35,8 @@ DATASET_KEYS = {
     "corpus_version",
     "item_count",
     "license_note",
+    "content_sha256",
+    "source_filename",
     "description",
     "created_at",
 }
@@ -203,6 +207,8 @@ def test_dataset_import_creates_a_dataset(client_for):
     body = res.json()
     assert set(body) == DATASET_KEYS
     assert body["item_count"] == 1
+    assert body["content_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert body["source_filename"] == "items.jsonl"
     assert DatasetItem.objects.filter(dataset_id=body["id"]).count() == 1
 
 
@@ -305,6 +311,8 @@ def test_results_breakdown_metrics_and_compare(client_for, experiment):
 
 def test_calibration_computes_lambda_hat(client_for, experiment, mock_system, dataset):
     run_experiment(str(experiment.id))
+    dataset.split = Dataset.Split.CALIBRATION
+    dataset.save(update_fields=["split"])
     client = client_for("researcher")
 
     res = client.post(

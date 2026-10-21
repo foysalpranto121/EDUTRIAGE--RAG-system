@@ -130,6 +130,9 @@ class DatasetViewSet(
     )
     def import_items(self, request):
         """POST /datasets/import/ – create a dataset from an uploaded JSONL or CSV file."""
+        import hashlib
+        import os
+
         from apps.curriculum.models import Chapter, CorpusVersion
 
         from .importer import parse_items
@@ -172,6 +175,8 @@ class DatasetViewSet(
             split=(request.data.get("split") or Dataset.Split.TEST).strip(),
             corpus_version=corpus_version,
             license_note=(request.data.get("license_note") or "").strip(),
+            content_sha256=hashlib.sha256(raw).hexdigest(),
+            source_filename=os.path.basename(upload.name)[:255],
             created_by=request.user,
         )
 
@@ -516,6 +521,10 @@ class ExperimentViewSet(
 
         experiment = self.get_object()
         results = ItemResult.objects.filter(experiment=experiment).select_related("dataset_item")
+        snapshot = MetricSnapshot.objects.filter(experiment=experiment).order_by("-computed_at").first()
+        provenance = (snapshot.metrics or {}).get("provenance", {}) if snapshot else {}
+        readiness = "research_ready" if provenance.get("research_ready") else "development_only"
+        readiness_reasons = "; ".join(provenance.get("reasons", []))
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(
@@ -532,6 +541,8 @@ class ExperimentViewSet(
                 "osr",
                 "latency_ms",
                 "llm_calls",
+                "evidence_status",
+                "evidence_readiness_reasons",
             ]
         )
         for r in results:
@@ -549,6 +560,8 @@ class ExperimentViewSet(
                     r.osr,
                     r.latency_ms,
                     r.llm_calls,
+                    readiness,
+                    readiness_reasons,
                 ]
             )
         response = HttpResponse(output.getvalue(), content_type="text/csv")
@@ -601,14 +614,43 @@ class GateCalibrationViewSet(
             return DRFResponse(
                 {"calibration_dataset": "Unknown dataset."}, status=status.HTTP_400_BAD_REQUEST
             )
+        if dataset.split != Dataset.Split.CALIBRATION:
+            return DRFResponse(
+                {
+                    "calibration_dataset": (
+                        "A gate calibration must use a dataset whose split is 'calibration'; "
+                        f"'{dataset.name}' is '{dataset.split}'."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # Use the most recent results of this system on this dataset.
-        results = (
-            ItemResult.objects.filter(dataset_item__dataset=dataset)
-            .filter(experiment__system_config=system)
-            .select_related("dataset_item")
-            .order_by("-created_at")[:2000]
+        # Calibration must come from one completed, reproducible run.  Mixing
+        # rows from runs with different corpus versions, seeds or parameters
+        # invalidates the threshold while looking superficially harmless.
+        source_experiment = (
+            Experiment.objects.filter(
+                system_config=system,
+                status=Experiment.Status.SUCCEEDED,
+                datasets=dataset,
+            )
+            .order_by("-finished_at", "-created_at")
+            .first()
         )
+        if source_experiment is None:
+            return DRFResponse(
+                {
+                    "detail": (
+                        "No completed experiment for this system and calibration dataset yet. "
+                        "Run that calibration split first."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        results = ItemResult.objects.filter(
+            experiment=source_experiment,
+            dataset_item__dataset=dataset,
+        ).select_related("dataset_item")
         items = [
             MetricInput(
                 outcome=result.outcome,

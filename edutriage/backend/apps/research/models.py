@@ -81,6 +81,11 @@ class Dataset(models.Model):
     )
     item_count = models.PositiveIntegerField(default=0)
     license_note = models.CharField(max_length=300, blank=True)
+    # The byte-level identity of an imported release.  This lets a paper,
+    # notebook or exported result identify the exact input even when a source
+    # dataset is later revised upstream.
+    content_sha256 = models.CharField(max_length=64, blank=True, db_index=True)
+    source_filename = models.CharField(max_length=255, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

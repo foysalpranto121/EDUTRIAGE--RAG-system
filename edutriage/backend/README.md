@@ -2,7 +2,7 @@
 
 Django 5.2 + Django REST Framework API for EduTriage, on PostgreSQL. It covers the app track of `EduTriage_Implementation_Plan.md` — the student tutor, curriculum management, teacher features, research tooling and annotation — with the **mock** pipeline.
 
-> **Phase 8 (the real EduTriage pipeline) is not implemented.** There is no llama-server client, no LLM verifiers, no triage policy, no conformal gate and no baselines B1–B9. `PIPELINE_MODE` is `mock`, the only registered system with a pipeline is `mock`, and the metrics are computed by a deterministic rule-based judge. The numbers the app shows are plumbing, not results. See [`..\docs\adr\0001-frontend-backend-gap.md`](../docs/adr/0001-frontend-backend-gap.md).
+> **Phase 8 status: partial scaffold, not a research-ready deployment.** The repository includes a llama-server client, contract-compatible EduTriage and B1–B9 control loops, a policy loader, a release-gate interface and local labelled-checkpoint verification, all covered with a local stub generator. `PIPELINE_MODE` still defaults to `mock`; no model weights are bundled, the verifier safely falls back to lexical checks when compatible checkpoints are unavailable, and semantic scope embeddings and a measured GPU experiment remain unfinished. The rule-based judge is not suitable for paper results. Do not use the current experiment numbers as research findings. See [`..\docs\adr\0001-frontend-backend-gap.md`](../docs/adr/0001-frontend-backend-gap.md).
 
 ## Setup
 
@@ -214,14 +214,14 @@ Set `HUEY_FAST_MOCK=true` to skip the sleeps (used by the experiment runner, so 
 
 ## The experiment runner and the metrics
 
-`pipeline_adapter/experiment_runner.py` walks the experiment's dataset items in order, skipping any item that already has an `ItemResult` (that is what "resume" means), checks the cancel flag between items, and writes a `MetricSnapshot` when the run finishes.
+`pipeline_adapter/experiment_runner.py` walks the experiment's dataset items in order, skipping any item that already has an `ItemResult` (that is what "resume" means), checks the cancel flag between items, and writes a `MetricSnapshot` when the run finishes. Each snapshot also records evidence provenance and is labelled `research_ready` or `development_only`, so a mock or incomplete run cannot be exported as a paper result.
 
 `edutriage_core/metrics/` is pure Python:
 
 | Module | What it computes |
 | --- | --- |
 | `judge.py` | `is_correct` (token-overlap F1 ≥ 0.6 against `gold_answer`/`gold_option`) and `is_harmful`; `judge_source` is always `"rule"` |
-| `metrics.py` | `accuracy`, `harmful_rate`, `coverage`, `aurc`, `premise_detection`, `abstention_recall`, `over_abstention`, `osr`, `mean_latency_ms`, `mean_llm_calls` — each `{value, ci_low, ci_high}` from a seeded percentile bootstrap |
+| `metrics.py` | `accuracy`, `selective_accuracy`, `harmful_rate`, `coverage`, `aurc`, premise precision/recall, `abstention_recall`, `over_abstention`, `osr`, mean/p95 latency and `mean_llm_calls` — each `{value, ci_low, ci_high}` from a seeded percentile bootstrap |
 | `calibration.py` | `compute_lambda_hat`: the smallest λ̂ whose empirical harmful rate among released items is at most α, with the finite-sample correction `floor(alpha * (n + 1))` |
 | `agreement.py` | Cohen's κ (two annotators) and Krippendorff's α (nominal, three or more) |
 

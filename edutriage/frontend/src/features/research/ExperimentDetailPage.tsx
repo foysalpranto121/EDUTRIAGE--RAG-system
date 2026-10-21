@@ -16,7 +16,7 @@ import { Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@/c
 import { Callout, CodeBlock, EmptyState, KeyValue, PageHeader, Progress, Skeleton } from "@/components/ui/misc";
 import { Pagination, Table, TableContainer, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatDateTime, formatMs, formatNumber, formatPercent } from "@/lib/utils";
-import { MockMetricsNotice } from "./shared";
+import { MockMetricsNotice, ResearchReadinessNotice } from "./shared";
 
 function eta(seconds: number | null) {
   if (seconds == null) return "—";
@@ -282,6 +282,7 @@ export default function ExperimentDetailPage() {
 
       {e.metrics ? (
         <>
+          <ResearchReadinessNotice metrics={e.metrics} className="mt-6" />
           <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
             {METRIC_DEFS.map((d) => (
               <MetricCard key={d.key} def={d} value={e.metrics![d.key]} partial={e.status !== "succeeded"} />

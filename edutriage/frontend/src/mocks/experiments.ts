@@ -222,6 +222,16 @@ export function metricsFor(e: DbExperiment): Metrics | null {
     osr: { value: round(mean(all.map((r) => r.osr))) },
     mean_latency_ms: { value: Math.round(lat), ci_low: Math.round(lat * 0.97), ci_high: Math.round(lat * 1.03) },
     mean_llm_calls: { value: round(calls, 2) },
+    provenance: {
+      status: "development_only",
+      research_ready: false,
+      reasons: ["in_browser_mock_api", "synthetic_metrics"],
+      pipeline_mode: "mock",
+      system_key: e.system_key,
+      generator_model: e.generator_model,
+      seed: e.seed,
+      judge_sources: ["rule", "nli", "llm"],
+    },
   };
 }
 

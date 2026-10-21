@@ -9,13 +9,10 @@ import sys
 
 from edutriage_core.verification import (
     AnswerSupport,
-    BackendUnavailable,
     ClaimScore,
     LexicalVerifier,
-    NeuralVerifier,
     PremiseVerdict,
     ScopeCheck,
-    VerifierFacade,
     build_verifier,
 )
 
@@ -99,7 +96,8 @@ def test_premise_check_unrelated_not_contradicted():
 
 def test_scope_check_out_of_scope():
     verifier = LexicalVerifier()
-    answer = "The photosynthesis uses quantum entanglement in chloroplasts."  # quantum/entanglement may be out of scope
+    # quantum/entanglement may be out of scope
+    answer = "The photosynthesis uses quantum entanglement in chloroplasts."
     in_scope = {"photosynthesi", "chloroplast"}  # stemmed forms
     glossary: set[str] = set()
     result = verifier.scope_check(answer, in_scope, glossary)

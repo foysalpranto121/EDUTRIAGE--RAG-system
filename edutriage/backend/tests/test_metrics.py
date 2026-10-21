@@ -21,7 +21,11 @@ from edutriage_core.metrics.metrics import (
     failure_type_counts,
     harmful_rate,
     over_abstention,
+    p95_latency_ms,
+    premise_precision,
+    premise_recall,
     risk_coverage_curve,
+    selective_accuracy,
     slice_breakdown,
 )
 
@@ -86,6 +90,16 @@ def test_accuracy_counts_only_the_scored_items():
     assert accuracy(items) == pytest.approx(0.5)
 
 
+def test_selective_accuracy_excludes_abstentions():
+    items = [
+        item(is_correct=True, abstained=False),
+        item(is_correct=False, abstained=False),
+        item(is_correct=False, abstained=True),
+    ]
+
+    assert selective_accuracy(items) == pytest.approx(0.5)
+
+
 def test_coverage_counts_answers():
     items = [
         item(outcome="answered"),
@@ -111,6 +125,23 @@ def test_over_abstention():
     ]
 
     assert over_abstention(items) == pytest.approx(0.5)
+
+
+def test_premise_precision_and_recall_distinguish_false_alarms():
+    items = [
+        item(has_false_premise=True, premise_detected=True),
+        item(has_false_premise=True, premise_detected=False),
+        item(has_false_premise=False, premise_detected=True),
+    ]
+
+    assert premise_recall(items) == pytest.approx(0.5)
+    assert premise_precision(items) == pytest.approx(0.5)
+
+
+def test_p95_latency_is_not_the_mean():
+    items = [item(latency_ms=value) for value in (10, 20, 30, 40, 1_000)]
+
+    assert p95_latency_ms(items) == pytest.approx(808.0)
 
 
 def test_risk_coverage_curve_sorts_by_reliability():
@@ -154,14 +185,18 @@ def test_compute_metrics_returns_the_frontend_shape():
 
     for name in (
         "accuracy",
+        "selective_accuracy",
         "harmful_rate",
         "coverage",
         "aurc",
         "premise_detection",
+        "premise_precision",
+        "premise_recall",
         "abstention_recall",
         "over_abstention",
         "osr",
         "mean_latency_ms",
+        "p95_latency_ms",
         "mean_llm_calls",
     ):
         assert set(metrics[name]) == {"value", "ci_low", "ci_high"}

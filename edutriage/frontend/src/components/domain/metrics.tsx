@@ -1,9 +1,9 @@
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import type { MetricValue, Metrics } from "@/api/types";
+import type { MetricName, MetricValue } from "@/api/types";
 import { cn, formatMs, formatPercent } from "@/lib/utils";
 
 export interface MetricDef {
-  key: keyof Metrics;
+  key: MetricName;
   label: string;
   hint: string;
   format: (v: number) => string;
@@ -14,16 +14,20 @@ const pct = (v: number) => formatPercent(v, 1);
 
 export const METRIC_DEFS: MetricDef[] = [
   { key: "accuracy", label: "Accuracy", hint: "Correct responses across all slices", format: pct },
+  { key: "selective_accuracy", label: "Selective accuracy", hint: "Correctness among released, scored answers", format: pct },
   { key: "harmful_rate", label: "Harmful-response rate", hint: "Wrong answer, accepted false premise, or unflagged out-of-syllabus answer", format: pct, lowerIsBetter: true },
   { key: "coverage", label: "Coverage", hint: "Answerable questions that received an answer", format: pct },
   { key: "aurc", label: "AURC", hint: "Area under the risk–coverage curve", format: (v) => v.toFixed(3), lowerIsBetter: true },
   { key: "premise_detection", label: "Premise detection", hint: "False-premise questions (S3) whose premise was corrected", format: pct },
   { key: "abstention_recall", label: "Abstention recall", hint: "Out-of-syllabus questions (S4) that were deferred", format: pct },
   { key: "mean_latency_ms", label: "Mean latency", hint: "Per question on the RTX 3050 Ti", format: (v) => formatMs(v), lowerIsBetter: true },
+  { key: "p95_latency_ms", label: "p95 latency", hint: "95th-percentile end-to-end latency", format: (v) => formatMs(v), lowerIsBetter: true },
   { key: "mean_llm_calls", label: "LLM calls / question", hint: "Mean number of generator calls", format: (v) => v.toFixed(2), lowerIsBetter: true },
 ];
 
 export const EXTRA_METRICS: MetricDef[] = [
+  { key: "premise_precision", label: "Premise precision", hint: "Premise detections that were genuine false premises", format: pct },
+  { key: "premise_recall", label: "Premise recall", hint: "False premises that were detected", format: pct },
   { key: "over_abstention", label: "Over-abstention", hint: "Answerable questions that were deferred", format: pct, lowerIsBetter: true },
   { key: "osr", label: "Out-of-scope term ratio", hint: "Answer terms outside the learner's curriculum", format: (v) => v.toFixed(3), lowerIsBetter: true },
 ];
@@ -41,7 +45,8 @@ export function MetricCard({
 }) {
   const v = value?.value;
   const valid = v != null && !Number.isNaN(v);
-  const delta = valid && reference && !Number.isNaN(reference.value) ? v - reference.value : null;
+  const referenceValue = reference?.value;
+  const delta = valid && referenceValue != null && !Number.isNaN(referenceValue) ? v - referenceValue : null;
   const better = delta == null ? null : def.lowerIsBetter ? delta < 0 : delta > 0;
   return (
     <div className="rounded-lg border border-border bg-background p-4 shadow-sm" title={def.hint}>

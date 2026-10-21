@@ -23,7 +23,7 @@
 
 **How to use this document:** read sections 1–6 once to understand the design. Then work through section 9 phase by phase and tick the checklists. Section 10 shows how the app work runs alongside the research work from the proposal.
 
-> **Status (20 October 2026):** Phases 0–7 of the app track are implemented and tested — the backend, the frontend, the mock pipeline, the experiment runner, the metrics module and the annotation tools all work against PostgreSQL. Phase 8 (the real EduTriage pipeline) is **not** started. The decisions taken while closing the frontend–backend gap are recorded in `edutriage/docs/adr/0001-frontend-backend-gap.md`.
+> **Status (21 October 2026):** Phases 0–7 of the app track are implemented and tested — the backend, frontend, mock pipeline, experiment runner, metrics module and annotation tools work against PostgreSQL. Phase 8 has a **partial code scaffold** (llama-server client, contract-compatible control loops, baseline entry points and local labelled-checkpoint verification). Verification safely falls back to lexical checks when compatible local models are unavailable; semantic scope embeddings, bundled model weights and a measured GPU experiment remain unfinished. The default deployment remains the mock pipeline, so its metrics are not paper results. The app-track decisions are recorded in `edutriage/docs/adr/0001-frontend-backend-gap.md`.
 
 ---
 

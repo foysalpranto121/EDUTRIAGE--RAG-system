@@ -20,7 +20,10 @@ from edutriage_core.verification.checks import build_verifier
 DOCUMENTS = [
     Document(
         chunk_id=1,
-        text="Plants use sunlight to make sugar from water and carbon dioxide. This process is called photosynthesis.",
+        text=(
+            "Plants use sunlight to make sugar from water and carbon dioxide. "
+            "This process is called photosynthesis."
+        ),
         lesson_id=7,
         chapter_number=2,
         textbook_id=1,
@@ -53,7 +56,9 @@ def runtime(server):
     )
 
 
-def make_input(question: str = "Why do plants need sunlight?", system_key: str = "edutriage") -> PipelineInput:
+def make_input(
+    question: str = "Why do plants need sunlight?", system_key: str = "edutriage"
+) -> PipelineInput:
     return PipelineInput(
         run_id="run-1",
         question=question,

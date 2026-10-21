@@ -6,7 +6,6 @@ The pipeline uses this facade to access the appropriate verifier backend.
 from __future__ import annotations
 
 import logging
-import os
 
 from edutriage_core.verification.lexical import LexicalVerifier
 from edutriage_core.verification.neural import BackendUnavailable, NeuralVerifier
@@ -43,6 +42,8 @@ def build_verifier(
                 verifier._lexical = LexicalVerifier(
                     in_scope_vocabulary=in_scope_vocabulary, glossary=glossary
                 )
+            if not verifier.active_checks:
+                raise BackendUnavailable("no usable neural verifier checks were loaded")
             return verifier, "neural"
         except (BackendUnavailable, Exception) as e:
             logger.info("Neural backend unavailable (%s), falling back to lexical", e)

@@ -227,6 +227,15 @@ def run_experiment(experiment_id: str) -> None:
     metric_inputs = [_metric_input(result, result.dataset_item) for result in results]
     metrics = compute_metrics(metric_inputs, seed=experiment.seed)
     metrics["per_slice"] = slice_breakdown(metric_inputs)
+    # A metric value is not enough to support a research claim.  Persist the
+    # exact pipeline, judge, calibration and dataset readiness alongside the
+    # value so a later settings change cannot make an old mock run look real.
+    from apps.research.readiness import assess_experiment
+
+    metrics["provenance"] = assess_experiment(
+        experiment,
+        judge_sources=(result.judge_source for result in results),
+    ).as_dict()
     MetricSnapshot.objects.create(experiment=experiment, metrics=metrics)
 
     experiment.status = Experiment.Status.SUCCEEDED

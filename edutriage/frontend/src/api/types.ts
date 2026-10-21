@@ -343,6 +343,8 @@ export interface Dataset {
   corpus_version: string;
   item_count: number;
   license_note: string;
+  content_sha256?: string;
+  source_filename?: string;
   description: string;
   created_at: string;
 }
@@ -364,23 +366,92 @@ export interface DatasetItem {
 export type ExperimentStatus = "draft" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface MetricValue {
-  value: number;
-  ci_low?: number;
-  ci_high?: number;
+  value: number | null;
+  ci_low?: number | null;
+  ci_high?: number | null;
+}
+
+/**
+ * Recorded with a metric snapshot so a development run cannot be presented as
+ * evidence for the research proposal after its settings have changed.
+ */
+export interface ExperimentProvenance {
+  status: "research_ready" | "development_only";
+  research_ready: boolean;
+  reasons: string[];
+  pipeline_mode?: string;
+  system_key?: string;
+  generator_model?: string | null;
+  seed?: number;
+  corpus_version?: {
+    id: number;
+    name: string;
+    status: string;
+    embedding_model: string;
+    chunk_size_words: number;
+  } | null;
+  datasets?: Array<{
+    id: number;
+    name: string;
+    source: string;
+    slice: Slice;
+    split: Split;
+    item_count: number;
+    license_note: string;
+    content_sha256?: string | null;
+    source_filename?: string | null;
+  }>;
+  verifier?: {
+    configured_backend: string;
+    configured_models_present: Record<string, boolean>;
+    actual_neural_checks?: string[] | null;
+    actual_neural_checks_attested?: boolean;
+  };
+  retrieval?: {
+    dense_backend: string;
+    fusion: string;
+    reranker: string | null;
+  };
+  scope_check?: {
+    backend: string;
+    semantic_similarity: boolean;
+  };
+  triage_policy?: {
+    version: string;
+    training_dataset_id: number | null;
+    training_split: Split | null;
+    file_available: boolean;
+  } | null;
+  gate_calibration?: {
+    id: number;
+    dataset_id: number;
+    dataset_split: Split;
+    alpha: number;
+    lambda_hat: number;
+    n: number;
+  } | null;
+  judge_sources?: Array<"rule" | "nli" | "llm" | string>;
 }
 
 export interface Metrics {
   accuracy: MetricValue;
+  selective_accuracy?: MetricValue;
   harmful_rate: MetricValue;
   coverage: MetricValue;
   aurc: MetricValue;
   premise_detection: MetricValue;
+  premise_precision?: MetricValue;
+  premise_recall?: MetricValue;
   abstention_recall: MetricValue;
   over_abstention: MetricValue;
   osr: MetricValue;
   mean_latency_ms: MetricValue;
+  p95_latency_ms?: MetricValue;
   mean_llm_calls: MetricValue;
+  provenance?: ExperimentProvenance;
 }
+
+export type MetricName = keyof Omit<Metrics, "provenance">;
 
 export interface Experiment {
   id: string;

@@ -99,6 +99,8 @@ class DatasetSerializer(serializers.ModelSerializer):
             "corpus_version",
             "item_count",
             "license_note",
+            "content_sha256",
+            "source_filename",
             "description",
             "created_at",
         ]

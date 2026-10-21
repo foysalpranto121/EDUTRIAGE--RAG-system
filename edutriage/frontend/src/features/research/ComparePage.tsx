@@ -11,10 +11,10 @@ import { FAILURE_LABEL, SystemKindBadge } from "@/components/domain/status";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Select } from "@/components/ui/form-controls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
-import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
+import { Callout, EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { Table, TableContainer, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { MockMetricsNotice } from "./shared";
+import { EvidenceReadinessBadge, MockMetricsNotice, evidenceReadiness } from "./shared";
 
 const MAX = 6;
 
@@ -58,6 +58,7 @@ export default function ComparePage() {
   const exps = data?.experiments ?? [];
   const ref = exps.find((e) => e.id === refId);
   const series = exps.map((e, i) => ({ key: e.id, name: e.system.key === e.system.name ? e.name : `${e.system.key} · ${e.system.name}`, color: SERIES_COLORS[i % SERIES_COLORS.length] }));
+  const nonResearchExperiments = exps.filter((e) => !evidenceReadiness(e.metrics).researchReady);
 
   const best = (key: (typeof METRIC_DEFS)[number]) => {
     const vals = exps.map((e) => e.metrics?.[key.key]?.value).filter((v): v is number => v != null && !Number.isNaN(v));
@@ -103,6 +104,12 @@ export default function ComparePage() {
       />
       <MockMetricsNotice className="mt-6" />
 
+      {nonResearchExperiments.length > 0 && (
+        <Callout tone="amber" className="mt-4" title="This comparison includes development-only evidence">
+          Do not report this comparison in the paper until these runs are research-ready: {nonResearchExperiments.map((e) => e.name).join(", ")}.
+        </Callout>
+      )}
+
       {ids.length === 0 ? (
         <EmptyState className="mt-6" icon={GitCompareArrows} title="Choose experiments to compare" description="Use the selector above, or open an experiment and click Compare." />
       ) : isLoading || !data ? (
@@ -135,6 +142,7 @@ export default function ComparePage() {
                         <Link to={`/research/experiments/${e.id}`} className="truncate font-medium hover:underline">
                           {e.name}
                         </Link>
+                        <EvidenceReadinessBadge metrics={e.metrics} />
                       </div>
                     </TD>
                     {METRIC_DEFS.map((d) => {

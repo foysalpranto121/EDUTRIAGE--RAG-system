@@ -60,7 +60,11 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
         logger.warning("The NLI model at %s could not be loaded (%s).", path, exc)
         return None
 
-    _scorer = _make_scorer(tokenizer, model)
+    try:
+        _scorer = _make_scorer(tokenizer, model)
+    except ValueError as exc:
+        logger.warning("The NLI model at %s has no identifiable entailment label (%s).", path, exc)
+        return None
     return _scorer
 
 
@@ -68,11 +72,7 @@ def _make_scorer(tokenizer: Any, model: Any) -> Callable[[str, str], bool]:
     """Build the entailment scorer from a loaded sequence-classification model."""
     import torch
 
-    labels = {str(label).lower(): index for index, label in enumerate(model.config.id2label.items())}
-    entail_index = next(
-        (index for label, index in labels.items() if "entail" in label),
-        0,
-    )
+    entail_index = _entailment_index(model.config)
 
     def scorer(hypothesis: str, reference: str) -> bool:
         with torch.no_grad():
@@ -87,6 +87,27 @@ def _make_scorer(tokenizer: Any, model: Any) -> Callable[[str, str], bool]:
         return int(logits.argmax().item()) == entail_index
 
     return scorer
+
+
+def _entailment_index(config: Any) -> int:
+    """Find the model's entailment class without assuming a label order.
+
+    Hugging Face checkpoints commonly use either ``label2id`` or ``id2label``;
+    using an enumeration index for the latter can silently turn a
+    contradiction class into entailment.  Research scoring must fail closed
+    when the checkpoint does not expose a meaningful label name.
+    """
+    label2id = getattr(config, "label2id", {}) or {}
+    for label, index in label2id.items():
+        if "entail" in str(label).lower():
+            return int(index)
+
+    id2label = getattr(config, "id2label", {}) or {}
+    for index, label in id2label.items():
+        if "entail" in str(label).lower():
+            return int(index)
+
+    raise ValueError("checkpoint labels do not include an entailment class")
 
 
 def reset_cache() -> None:

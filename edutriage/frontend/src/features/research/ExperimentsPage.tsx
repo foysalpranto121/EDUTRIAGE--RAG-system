@@ -11,7 +11,7 @@ import { Segmented } from "@/components/ui/form-controls";
 import { EmptyState, PageHeader, Progress, Skeleton } from "@/components/ui/misc";
 import { Table, TableContainer, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatMs, formatNumber, formatPercent, timeAgo } from "@/lib/utils";
-import { MockMetricsNotice } from "./shared";
+import { EvidenceReadinessBadge, MockMetricsNotice } from "./shared";
 
 type Filter = "all" | ExperimentStatus;
 
@@ -80,6 +80,7 @@ export default function ExperimentsPage() {
                   <TH className="min-w-72">Experiment</TH>
                   <TH>Slices</TH>
                   <TH>Status</TH>
+                  <TH>Evidence</TH>
                   <TH className="text-right">Accuracy</TH>
                   <TH className="text-right">Harmful</TH>
                   <TH className="text-right">Coverage</TH>
@@ -118,6 +119,9 @@ export default function ExperimentsPage() {
                           </>
                         )}
                       </div>
+                    </TD>
+                    <TD>
+                      {e.metrics ? <EvidenceReadinessBadge metrics={e.metrics} /> : <span className="text-xs text-faint">Not measured</span>}
                     </TD>
                     <TD className="tabular text-right">{formatPercent(e.metrics?.accuracy.value)}</TD>
                     <TD className="tabular text-right">{formatPercent(e.metrics?.harmful_rate.value)}</TD>

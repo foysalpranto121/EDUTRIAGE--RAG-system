@@ -2798,6 +2798,12 @@ components:
         license_note:
           type: string
           maxLength: 300
+        content_sha256:
+          type: string
+          maxLength: 64
+        source_filename:
+          type: string
+          maxLength: 255
         description:
           type: string
         created_at:
@@ -2832,6 +2838,12 @@ components:
         license_note:
           type: string
           maxLength: 300
+        content_sha256:
+          type: string
+          maxLength: 64
+        source_filename:
+          type: string
+          maxLength: 255
         description:
           type: string
       required:

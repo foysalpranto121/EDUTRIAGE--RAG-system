@@ -29,7 +29,12 @@ def client(server):
 
 def test_chat_sends_the_json_schema(client, server):
     completion = client.chat(
-        [{"role": "user", "content": "Textbook passages:\n\n[chunk 1]\nPlants use sunlight.\n\nStudent question: Why?"}],
+        [
+            {
+                "role": "user",
+                "content": "Textbook passages:\n\n[chunk 1]\nPlants use sunlight.\n\nStudent question: Why?",
+            }
+        ],
         json_schema=DRAFT_SCHEMA,
     )
 
@@ -43,7 +48,12 @@ def test_chat_sends_the_json_schema(client, server):
 
 def test_chat_parses_the_json_and_counts_tokens(client):
     completion = client.chat(
-        [{"role": "user", "content": "[chunk 1]\nPlants use sunlight to make sugar.\n\nStudent question: Why?"}],
+        [
+            {
+                "role": "user",
+                "content": "[chunk 1]\nPlants use sunlight to make sugar.\n\nStudent question: Why?",
+            }
+        ],
         json_schema=DRAFT_SCHEMA,
     )
 

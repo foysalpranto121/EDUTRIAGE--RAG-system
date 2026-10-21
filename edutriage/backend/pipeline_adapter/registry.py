@@ -20,7 +20,6 @@ import logging
 from collections.abc import Callable
 
 from django.conf import settings
-
 from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, TraceSink
 
 logger = logging.getLogger(__name__)

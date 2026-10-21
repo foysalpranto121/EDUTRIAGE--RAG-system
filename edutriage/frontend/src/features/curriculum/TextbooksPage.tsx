@@ -65,13 +65,14 @@ function Dropzone({ file, onFile }: { file: File | null; onFile: (f: File | null
       <input
         ref={inputRef}
         type="file"
-        accept=".txt,.md,.pdf,.docx"
+        accept=".txt,.md,text/plain,text/markdown"
         className="sr-only"
         onChange={(e) => onFile(e.target.files?.[0] ?? null)}
         aria-label="Textbook file"
       />
       <p className="text-xs text-faint">
-        PDF, DOCX, TXT or Markdown.{isMockMode ? " The mock API chunks .txt and .md files for real." : ""}
+        TXT or Markdown (.txt, .md). PDF and DOCX import is not available yet.
+        {isMockMode ? " The mock API chunks supported files locally." : ""}
       </p>
     </div>
   );

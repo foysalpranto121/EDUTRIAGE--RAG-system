@@ -14,15 +14,20 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    // Keep the browser-test server separate from the normal Vite development
+    // port (5173). This makes `npm run test:e2e` reliable while a developer is
+    // already running the app locally.
+    baseURL: "http://127.0.0.1:4173",
     trace: "retain-on-failure",
     video: "off",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "npx vite --port 5173 --strictPort",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: true,
+    command: "npx vite --host 127.0.0.1 --port 4173 --strictPort",
+    url: "http://127.0.0.1:4173",
+    // In an interactive session an already-running dedicated test server is
+    // useful; CI always starts a clean instance.
+    reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
       VITE_USE_MOCKS: "true",

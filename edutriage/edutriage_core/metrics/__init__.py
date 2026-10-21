@@ -27,8 +27,12 @@ from .metrics import (
     mean_llm_calls,
     osr,
     over_abstention,
+    p95_latency_ms,
     premise_detection,
+    premise_precision,
+    premise_recall,
     risk_coverage_curve,
+    selective_accuracy,
     slice_breakdown,
 )
 
@@ -58,7 +62,11 @@ __all__ = [
     "osr",
     "over_abstention",
     "premise_detection",
+    "premise_precision",
+    "premise_recall",
+    "p95_latency_ms",
     "risk_coverage_curve",
+    "selective_accuracy",
     "slice_breakdown",
     "token_f1",
 ]

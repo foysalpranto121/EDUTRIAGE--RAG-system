@@ -15,7 +15,6 @@ import logging
 from typing import Any
 
 from django.conf import settings
-
 from edutriage_core.generation.client import LlamaClient
 from edutriage_core.pipeline.common import Runtime
 from edutriage_core.triage.policy import TriagePolicy
@@ -56,7 +55,6 @@ def get_verifier() -> tuple[Any, str]:
                 backend,
             )
         return _verifier, backend
-    from edutriage_core.verification.checks import VerifierFacade
 
     return _verifier, getattr(_verifier, "backend_name", settings.VERIFIER_BACKEND)
 
