@@ -86,7 +86,7 @@ def krippendorff_alpha_nominal(units: Sequence[dict]) -> float | None:
             if value_a == value_b:
                 continue
             expected += count_a * count_b
-    expected /= (n - 1)
+    expected /= n - 1
     if expected <= 0:
         return None
     return 1 - observed / expected

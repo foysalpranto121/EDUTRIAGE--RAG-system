@@ -95,7 +95,7 @@ def test_the_runner_records_the_rule_judge(experiment):
 
     for result in ItemResult.objects.filter(experiment=experiment):
         assert result.judge_source == ItemResult.JudgeSource.RULE
-        assert result.judge_label == "rule-overlap-0.6"
+        assert result.judge_label == ("structural-deferral" if result.abstained else "rule-overlap-0.6")
         assert result.predicted_answer is not None
 
 

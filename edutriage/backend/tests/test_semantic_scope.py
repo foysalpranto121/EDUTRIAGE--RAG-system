@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
 from edutriage_core.verification.checks import build_verifier
 from edutriage_core.verification.lexical import LexicalVerifier
 from edutriage_core.verification.neural import (

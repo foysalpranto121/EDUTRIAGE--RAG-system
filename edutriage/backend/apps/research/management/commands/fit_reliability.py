@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from apps.research.models import Dataset, DatasetItem, Experiment
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-
 from edutriage_core.gate.reliability import fit_reliability
 from edutriage_core.triage.training import canonical_sha256, feature_vector, write_artifact
+
+from apps.research.models import Dataset, DatasetItem, Experiment
 
 
 class Command(BaseCommand):
@@ -39,7 +39,7 @@ class Command(BaseCommand):
             raise CommandError("Platt fitting only accepts calibration datasets.")
         if any(not dataset.content_sha256 for dataset in datasets):
             raise CommandError("Every calibration dataset needs an immutable imported content hash.")
-        features, labels, groups, item_ids = [], [], [], []
+        features, labels, groups, item_ids, excluded_intrinsic_deferrals = [], [], [], [], []
         dataset_ids = [dataset.id for dataset in datasets]
         items = DatasetItem.objects.filter(dataset_id__in=dataset_ids).order_by("id")
         results = {}
@@ -48,6 +48,14 @@ class Command(BaseCommand):
                 result.dataset_item_id: result
                 for result in experiment.item_results.select_related("pipeline_run").all()
             }
+        identities = [
+            result.pipeline_run.runtime_provenance.get("configuration_identity", {})
+            for result in results.values()
+            if result.pipeline_run_id
+        ]
+        configuration = (
+            identities[0] if identities and len({canonical_sha256(row) for row in identities}) == 1 else {}
+        )
         for item in items:
             metadata = item.metadata or {}
             label = metadata.get("reliability_label")
@@ -72,9 +80,14 @@ class Command(BaseCommand):
                     if result is not None and result.pipeline_run_id
                     else {}
                 )
+                if candidate.get("intrinsic_deferral") is True:
+                    excluded_intrinsic_deferrals.append(item.id)
+                    continue
                 candidate_source = candidate.get("judge_source")
                 if candidate_source == "rule" and candidate.get("judge_label") == "normalized-exact":
                     candidate_source = "exact"
+                if candidate_source == "rule" and candidate.get("judge_label") == "structural-unanswerable":
+                    candidate_source = "structural"
                 if candidate.get("independent") is True and candidate_source in {
                     "nli",
                     "llm",
@@ -82,6 +95,7 @@ class Command(BaseCommand):
                     "independent_nli",
                     "independent_llm",
                     "exact",
+                    "structural",
                 }:
                     if type(candidate.get("correct")) is bool and type(candidate.get("harmful")) is bool:
                         label = candidate["correct"] and not candidate["harmful"]
@@ -95,6 +109,7 @@ class Command(BaseCommand):
                 "independent_nli",
                 "independent_llm",
                 "independent_exact",
+                "independent_structural",
             }:
                 raise CommandError(
                     f"Item {item.id} needs independent boolean candidate judgments. "
@@ -129,8 +144,10 @@ class Command(BaseCommand):
                     "dataset_ids": dataset_ids,
                     "dataset_hashes": {str(dataset.id): dataset.content_sha256 for dataset in datasets},
                     "item_ids": item_ids,
+                    "excluded_intrinsic_deferrals": excluded_intrinsic_deferrals,
                     "experiment_id": str(experiment.id) if experiment else None,
                     "label_source": "independent_candidate_judgments",
+                    "configuration_identity": configuration,
                 },
             )
             output = write_artifact(options["output"], artifact).resolve()

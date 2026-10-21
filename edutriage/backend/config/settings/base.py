@@ -204,6 +204,11 @@ EVALUATION_ALIGN_BASE_MODEL = env_path(
     "EVALUATION_ALIGN_BASE_MODEL", default=DATA_DIR / "evaluation" / "roberta-large"
 )
 EVALUATION_FAITHFULNESS_BACKEND = env("EVALUATION_FAITHFULNESS_BACKEND", default="disabled")
+EVALUATION_JUDGE_URL = env("EVALUATION_JUDGE_URL", default="")
+EVALUATION_JUDGE_MODEL = env("EVALUATION_JUDGE_MODEL", default="")
+EVALUATION_JUDGE_MODEL_PATH = env_path(
+    "EVALUATION_JUDGE_MODEL_PATH", default=DATA_DIR / "evaluation" / "judge.gguf"
+)
 
 # Triage policy and the release gate.
 TRIAGE_POLICY_PATH = env_path("TRIAGE_POLICY_PATH", default=DATA_DIR / "models" / "triage_policy.json")

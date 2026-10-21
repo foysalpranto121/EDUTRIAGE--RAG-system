@@ -23,6 +23,23 @@ ACTIONS: tuple[str, ...] = (
     "rescope",
     "defer",
 )
+GENERIC_ACTIONS: tuple[str, ...] = tuple(
+    action for action in ACTIONS if action not in {"correct_premise", "rescope"}
+)
+EDUCATION_SIGNALS = frozenset(
+    {"false_premise_prob", "osr", "in_scope_evidence_share", "cited_chunk_in_scope", "scope_evidence_share"}
+)
+GENERIC_SIGNAL_NAMES: tuple[str, ...] = tuple(name for name in SIGNAL_NAMES if name not in EDUCATION_SIGNALS)
+
+
+def schema_for_variant(variant: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    if variant == "full":
+        return ACTIONS, SIGNAL_NAMES
+    if variant == "generic":
+        return GENERIC_ACTIONS, GENERIC_SIGNAL_NAMES
+    raise ValueError("Triage variant must be full or generic.")
+
+
 FAILURE_TYPES: tuple[str, ...] = (
     "retrieval_miss",
     "grounding_failure",
@@ -82,13 +99,22 @@ class TriagePolicy:
     @classmethod
     def _load_booster(cls, data: dict[str, Any]) -> TriagePolicy:
         """Load only LightGBM's text format; never deserialize executable pickle objects."""
-        if tuple(data.get("feature_names", ())) != SIGNAL_NAMES:
+        variant = data.get("variant", "full")
+        expected_actions, feature_names = schema_for_variant(variant)
+        source_variant = data.get("training", {}).get("source", {}).get("variant", variant)
+        if source_variant != variant:
+            raise ValueError("The policy variant disagrees with its training provenance.")
+        if tuple(data.get("feature_names", ())) != feature_names:
             raise ValueError("The trained policy feature schema does not match this pipeline.")
         actions = tuple(data.get("actions", ()))
         class_actions = tuple(data.get("class_actions", ()))
-        if actions != ACTIONS or len(class_actions) < 2 or len(set(class_actions)) != len(class_actions):
+        if (
+            actions != expected_actions
+            or len(class_actions) < 2
+            or len(set(class_actions)) != len(class_actions)
+        ):
             raise ValueError("The trained policy action schema is invalid.")
-        if not set(class_actions) <= set(ACTIONS):
+        if not set(class_actions) <= set(expected_actions):
             raise ValueError("The trained policy contains unknown actions.")
         model_text = data.get("model_text")
         if not isinstance(model_text, str) or not model_text.strip():
@@ -112,18 +138,20 @@ class TriagePolicy:
             booster = Booster(model_str=model_text)
         except Exception as exc:
             raise ValueError("The trained policy booster text could not be loaded.") from exc
-        if booster.num_feature() != len(SIGNAL_NAMES):
+        if booster.num_feature() != len(feature_names):
             raise ValueError("The trained booster has an incompatible feature count.")
-        if tuple(booster.feature_name()) != SIGNAL_NAMES:
+        if tuple(booster.feature_name()) != feature_names:
             raise ValueError("The trained booster has incompatible feature names.")
         return cls(
             name=str(data.get("name", "trained_lightgbm")),
-            actions=ACTIONS,
+            actions=expected_actions,
             weights={},
             bias={},
             model_type="lightgbm_multiclass",
+            feature_names=feature_names,
             class_actions=class_actions,
             metadata={
+                "variant": variant,
                 "training": data["training"],
                 "cv_metrics": data.get("cv_metrics", {}),
                 "model_sha256": expected,
@@ -136,7 +164,8 @@ class TriagePolicy:
         return {"name": self.name, "model_type": self.model_type, **self.metadata}
 
     @classmethod
-    def rule_based(cls) -> TriagePolicy:
+    def rule_based(cls, variant: str = "full") -> TriagePolicy:
+        allowed_actions, feature_names = schema_for_variant(variant)
         w: dict[str, dict[str, float]] = {a: {} for a in ACTIONS}
         b: dict[str, float] = {a: 0.0 for a in ACTIONS}
         # correct_premise when false_premise_prob >= 0.5
@@ -165,7 +194,17 @@ class TriagePolicy:
         b["reground"] = 2.0
         # accept otherwise: bias high
         b["accept"] = 0.0
-        return cls(name="rule_based", actions=ACTIONS, weights=w, bias=b)
+        return cls(
+            name="rule_based",
+            actions=allowed_actions,
+            weights={
+                action: {name: value for name, value in w[action].items() if name in feature_names}
+                for action in allowed_actions
+            },
+            bias={action: b[action] for action in allowed_actions},
+            feature_names=feature_names,
+            metadata={"variant": variant},
+        )
 
     @classmethod
     def from_weights(cls, weights, bias, name="custom"):
@@ -217,6 +256,8 @@ class TriagePolicy:
         probs = self.probabilities(signals)
         best_action = max(self.actions, key=lambda action: probs[action])
         ft = ACTION_FAILURE_TYPES.get(best_action, "")
+        if best_action == "defer" and self.metadata.get("variant") == "generic":
+            ft = "low_reliability"
         return TriageDecision(
             kind="triage", chosen=best_action, failure_type=ft if ft != "" else None, probabilities=probs
         )

@@ -34,8 +34,8 @@ from edutriage_core.contract.schemas import (
     TraceSink,
     null_sink,
 )
-from edutriage_core.gate.reliability import platt_scale
 from edutriage_core.gate.release import release_decision
+from edutriage_core.gate.reliability import platt_scale
 from edutriage_core.generation import prompts
 from edutriage_core.generation.errors import LLMError, LLMUnavailable
 from edutriage_core.generation.schemas import DRAFT_SCHEMA, PRESUPPOSITION_SCHEMA, REPAIR_SCHEMA
@@ -195,7 +195,9 @@ def run_edu_pipeline(
             if completion.mean_logprob is not None:
                 confidences.append(completion.mean_logprob)
             premise_out = PremiseOut(
-                statement=(statements[0] if statements else "The question takes a false assumption for granted."),
+                statement=(
+                    statements[0] if statements else "The question takes a false assumption for granted."
+                ),
                 correction=(draft.get("short_answer") or "").strip(),
                 citation=_premise_citation(draft, passages),
             )
@@ -211,7 +213,9 @@ def run_edu_pipeline(
                 payload={"corrected": (draft.get("short_answer") or "")[:280]},
             )
         else:
-            draft, completion = generate(runtime, prompts.build_draft_messages(question, passages), DRAFT_SCHEMA)
+            draft, completion = generate(
+                runtime, prompts.build_draft_messages(question, passages), DRAFT_SCHEMA
+            )
             calls += 1
             tokens_in += completion.tokens_in
             tokens_out += completion.tokens_out
@@ -235,6 +239,7 @@ def run_edu_pipeline(
         # ---------------------------------------------------------------
         # Stage 4: verify
         # ---------------------------------------------------------------
+        started = time.perf_counter()
         claim_scores, answer_support, scope = _verify(
             runtime, question, draft, passages, vocabulary, scope_check=variant.scope_check
         )
@@ -246,7 +251,7 @@ def run_edu_pipeline(
             "verify",
             f"Claim support {min((s.support_score for s in claim_scores), default=0.0):.2f}, "
             f"answer support {answer_support.score:.2f}.",
-            10,
+            int((time.perf_counter() - started) * 1000),
             signals={
                 "claim_support": round(min((s.support_score for s in claim_scores), default=0.0), 3),
                 "claim_support_mean": round(
@@ -262,6 +267,7 @@ def run_edu_pipeline(
         # ---------------------------------------------------------------
         failure_type: str | None = None
         for round_ in range(1, budget + 1):
+            triage_started = time.perf_counter()
             signals = extract_signals(
                 question=question,
                 retrieved=passages,
@@ -271,6 +277,7 @@ def run_edu_pipeline(
                 premise=premise,
                 scope=scope,
                 confidence=_mean(confidences),
+                in_scope_chunk_ids={doc.chunk_id for doc in pipeline_input.documents},
             )
             decision = runtime.policy.decide(signals, question)
             if decision.chosen not in variant.allowed_actions:
@@ -283,7 +290,7 @@ def run_edu_pipeline(
                 order,
                 "triage",
                 f"Triage: {decision.failure_type or 'none'} -> {decision.chosen} (round {round_}).",
-                5,
+                int((time.perf_counter() - triage_started) * 1000),
                 round_=round_ - 1,
                 decision=decision,
                 signals={name: round(value, 3) for name, value in signals.as_dict().items()},
@@ -368,9 +375,10 @@ def run_edu_pipeline(
 
             failure_type = decision.failure_type
 
+            verify_started = time.perf_counter()
             claim_scores, answer_support, scope = _verify(
-            runtime, question, draft, passages, vocabulary, scope_check=variant.scope_check
-        )
+                runtime, question, draft, passages, vocabulary, scope_check=variant.scope_check
+            )
             order += 1
             emit(
                 trace_sink,
@@ -379,7 +387,7 @@ def run_edu_pipeline(
                 "verify",
                 f"Claim support after the repair: "
                 f"{min((s.support_score for s in claim_scores), default=0.0):.2f}.",
-                10,
+                int((time.perf_counter() - verify_started) * 1000),
                 round_=round_,
                 signals={
                     "claim_support": round(min((s.support_score for s in claim_scores), default=0.0), 3),
@@ -391,6 +399,7 @@ def run_edu_pipeline(
         # ---------------------------------------------------------------
         # Stage 8: the conformal release gate
         # ---------------------------------------------------------------
+        gate_started = time.perf_counter()
         final_signals = extract_signals(
             question=question,
             retrieved=passages,
@@ -400,6 +409,7 @@ def run_edu_pipeline(
             premise=premise,
             scope=scope,
             confidence=_mean(confidences),
+            in_scope_chunk_ids={doc.chunk_id for doc in pipeline_input.documents},
         )
         reliability = platt_scale(final_signals.as_dict(), runtime.calibrator)
         released, reason = release_decision(reliability, lambda_hat)
@@ -419,13 +429,16 @@ def run_edu_pipeline(
             (
                 f"Gate passed (r={reliability:.2f} >= lambda={lambda_hat:.2f}). Answer released."
                 if released
-                else f"Gate blocked (r={reliability:.2f} < lambda={lambda_hat:.2f}). Deferring to the teacher."
+                else (
+                    f"Gate blocked (r={reliability:.2f} < lambda={lambda_hat:.2f}). Deferring to the teacher."
+                )
             ),
-            5,
+            int((time.perf_counter() - gate_started) * 1000),
             signals={"r": round(reliability, 4), "lambda_hat": round(lambda_hat, 4)},
             decision=gate_decision,
             payload={
                 "reliability_features": final_signals.as_dict(),
+                "reliability": reliability,
                 "candidate": draft,
                 "candidate_premise_corrected": premise_out is not None,
                 "chunk_ids": [passage["chunk_id"] for passage in passages],
@@ -524,8 +537,10 @@ def _verify(
         if not text:
             continue
         citations = sentence.get("citations") or []
-        chunk_id = int(citations[0].get("chunk_id", 0)) if citations else 0
-        chunk_text = chunk_text_for(passages, chunk_id)
+        cited_ids = [int(citation.get("chunk_id", 0)) for citation in citations]
+        cited_texts = [chunk_text_for(passages, chunk_id) for chunk_id in cited_ids]
+        chunk_id = next((chunk_id for chunk_id in cited_ids if chunk_text_for(passages, chunk_id)), 0)
+        chunk_text = "\n".join(text for text in cited_texts if text)
         claim_scores.append(runtime.verifier.claim_support(text, chunk_text, chunk_id, index))
 
     answer_text = (draft.get("short_answer") or "").strip()

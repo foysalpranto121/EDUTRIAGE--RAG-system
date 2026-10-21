@@ -32,3 +32,23 @@ def artifact_identity(path: str | Path) -> dict:
 
 class ResearchConfigurationError(ValueError):
     """A requested research run lacks a mandatory measured/validated component."""
+
+
+def attest_local_server(client, expected_path) -> dict:
+    """Bind llama-server's reported absolute GGUF path to the hashed artifact."""
+    expected = artifact_identity(expected_path)
+    props = client.props()
+    reported_path = props.get("model_path")
+    if not isinstance(reported_path, str) or not Path(reported_path).is_absolute():
+        raise ResearchConfigurationError(
+            "Start the local model server with an absolute GGUF path; /props must report it"
+        )
+    served = artifact_identity(reported_path)
+    if not expected.get("sha256") or served.get("sha256") != expected["sha256"]:
+        raise ResearchConfigurationError("The server's GGUF does not match the recorded model artifact")
+    return {
+        "bound_to_artifact": True,
+        "model_path": reported_path,
+        "sha256": served["sha256"],
+        "build_info": props.get("build_info"),
+    }

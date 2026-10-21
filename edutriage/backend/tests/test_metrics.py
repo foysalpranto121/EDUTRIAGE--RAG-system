@@ -262,17 +262,16 @@ def test_lambda_hat_picks_the_smallest_safe_threshold():
         item(reliability=0.6, is_harmful=True),
     ]
 
-    # alpha * (n + 1) = 0.2 * 5 = 1 harmful item may pass.
+    # The finite-sample +1 correction permits zero harmful releases here.
     lambda_hat, n = compute_lambda_hat(items, 0.2)
     assert n == 4
-    assert lambda_hat == pytest.approx(0.7)
-    # At 0.7 the system releases three items, one of which is harmful.
-    assert harmful_rate_at(items, lambda_hat) == pytest.approx(1 / 3)
+    assert lambda_hat == pytest.approx(0.9)
+    assert harmful_rate_at(items, lambda_hat) == 0.0
 
     # A stricter alpha needs a higher threshold.
-    assert compute_lambda_hat(items, 0.05)[0] == pytest.approx(0.9)
+    assert compute_lambda_hat(items, 0.05)[0] > 0.9
     # A laxer alpha can release everything.
-    assert compute_lambda_hat(items, 0.5)[0] == pytest.approx(0.6)
+    assert compute_lambda_hat(items, 0.5)[0] == pytest.approx(0.7)
 
 
 def test_lambda_hat_releases_nothing_when_no_threshold_is_safe():
@@ -296,7 +295,8 @@ def test_lambda_hat_rejects_a_bad_alpha():
 
 
 def test_lambda_hat_of_nothing():
-    assert compute_lambda_hat([], 0.1) == (1.0, 0)
+    threshold, n = compute_lambda_hat([], 0.1)
+    assert threshold > 1.0 and n == 0
 
 
 # ---------------------------------------------------------------------------

@@ -128,15 +128,18 @@ def paired_bootstrap(
     pairs = _aligned_runs(left, right)
     if metric in {"accuracy", "selective_accuracy"} and any(
         item.is_correct is None and not item.abstained
-        for pair in pairs for run in pair for item in run.items.values()
+        for pair in pairs
+        for run in pair
+        for item in run.items.values()
     ):
         return {"metric": metric, "not_computable": "unscored_items", "n_seeds": len(pairs)}
-    function = getattr(metric_functions, metric)
+    function = metric_functions._METRIC_FUNCTIONS[metric]
     if metric == "accuracy":
         # Match the unconditional McNemar endpoint, even when a legacy
         # snapshot used accuracy only among released responses.
         def function(items):
             return sum(not item.abstained and item.is_correct is True for item in items) / len(items)
+
     by_seed = [
         ([a.items[key] for key in sorted(a.items)], [b.items[key] for key in sorted(a.items)])
         for a, b in pairs
@@ -329,7 +332,7 @@ def build_research_report(
         released = {key for key, item in run.items.items() if not item.abstained}
         if not released <= set(run.judges) or any(
             run.judges.get(key) not in {"nli", "llm"}
-            and run.judge_labels.get(key) != "normalized-exact"
+            and run.judge_labels.get(key) not in {"normalized-exact", "structural-unanswerable"}
             for key in released
         ):
             reasons.append(f"independent_judgements_missing:{run.experiment_id}")
@@ -345,7 +348,9 @@ def build_research_report(
         mcnemar = []
         for a, b in pairs:
             if any(
-                item.is_correct is None and not item.abstained for run in (a, b) for item in run.items.values()
+                item.is_correct is None and not item.abstained
+                for run in (a, b)
+                for item in run.items.values()
             ):
                 mcnemar.append({"seed": a.seed, "not_computable": "unscored_items"})
                 continue
@@ -355,12 +360,15 @@ def build_research_report(
             )
             hypothesis = f"{left_name}:{right_name}:seed={a.seed}"
             p_values[hypothesis] = result["p_value"]
-            mcnemar.append({
-                "seed": a.seed, "hypothesis": hypothesis,
-                "endpoint": "unconditional_correct_release",
-                "endpoint_definition": "released AND is_correct; all deferrals are false",
-                **result,
-            })
+            mcnemar.append(
+                {
+                    "seed": a.seed,
+                    "hypothesis": hypothesis,
+                    "endpoint": "unconditional_correct_release",
+                    "endpoint_definition": "released AND is_correct; all deferrals are false",
+                    **result,
+                }
+            )
         comparisons.append(
             {
                 "left": left_name,

@@ -16,7 +16,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
-
 from edutriage_core.retrieval.documents import Document
 from edutriage_core.retrieval.search import Retriever
 from edutriage_core.retrieval.semantic import (

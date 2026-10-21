@@ -5,13 +5,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from apps.annotation.models import AnnotationItem, AnnotationTask
-from apps.research.models import Experiment
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-
 from edutriage_core.metrics.metrics import METRIC_NAMES, MetricInput
-from edutriage_core.research.report import COMPARISON_METRICS, DEFAULT_RESAMPLES, RunEvidence, build_research_report
+from edutriage_core.research.report import (
+    COMPARISON_METRICS,
+    DEFAULT_RESAMPLES,
+    RunEvidence,
+    build_research_report,
+)
+
+from apps.annotation.models import AnnotationItem, AnnotationTask
+from apps.research.models import Experiment
 
 
 class Command(BaseCommand):
@@ -26,7 +31,9 @@ class Command(BaseCommand):
         )
         parser.add_argument("--output", help="New output JSON path. Omit to write JSON to stdout.")
         parser.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
-        parser.add_argument("--metric", action="append", choices=METRIC_NAMES, help="Bootstrap metric; repeat.")
+        parser.add_argument(
+            "--metric", action="append", choices=METRIC_NAMES, help="Bootstrap metric; repeat."
+        )
         parser.add_argument("--seed", type=int, default=42, help="Statistical bootstrap seed.")
         parser.add_argument(
             "--paper-ready", action="store_true", help="Refuse incomplete runtime/human/statistical evidence."
@@ -41,15 +48,28 @@ class Command(BaseCommand):
                 snapshot = experiment.metric_snapshots.order_by("-computed_at").first()
                 metrics = snapshot.metrics if snapshot else {}
                 items, judges, judge_labels = {}, {}, {}
-                for result in experiment.item_results.select_related("dataset_item", "dataset_item__dataset", "pipeline_run"):
+                for result in experiment.item_results.select_related(
+                    "dataset_item", "dataset_item__dataset", "pipeline_run"
+                ):
                     item, key = result.dataset_item, str(result.dataset_item_id)
                     pipeline = result.pipeline_run
                     runtime_provenance = (pipeline.runtime_provenance or {}) if pipeline else {}
                     evaluation = runtime_provenance.get("evaluation") or {}
                     extra = {"id": result.dataset_item_id, **evaluation}
+                    extra["candidate_evaluation"] = runtime_provenance.get("candidate_evaluation", {})
                     if pipeline is not None:
-                        extra.update({name: getattr(pipeline, name, None) for name in ("tokens_in", "tokens_out", "peak_vram_mb")})
-                        extra["stage_latency_ms"] = (runtime_provenance.get("measurement") or {}).get("stage_latency_ms")
+                        extra.update(
+                            {
+                                name: getattr(pipeline, name, None)
+                                for name in ("tokens_in", "tokens_out", "peak_vram_mb")
+                            }
+                        )
+                        extra["peak_vram_mb"] = runtime_provenance.get("gpu_measurement", {}).get(
+                            "peak_vram_mb"
+                        )
+                        extra["stage_latency_ms"] = (runtime_provenance.get("measurement") or {}).get(
+                            "stage_latency_ms"
+                        )
                     items[key] = MetricInput(
                         outcome=result.outcome,
                         is_correct=result.is_correct,
@@ -138,7 +158,10 @@ class Command(BaseCommand):
                     }
                 )
             report = build_research_report(
-                runs, resamples=options["resamples"], seed=options["seed"], human_units=units,
+                runs,
+                resamples=options["resamples"],
+                seed=options["seed"],
+                human_units=units,
                 comparison_metrics=options.get("metric") or COMPARISON_METRICS,
             )
         except Experiment.DoesNotExist as exc:

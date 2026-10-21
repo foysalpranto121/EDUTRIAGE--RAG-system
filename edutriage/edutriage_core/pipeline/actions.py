@@ -15,7 +15,7 @@ from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DECOMPOSITION_SCHEMA, REPAIR_SCHEMA
 from edutriage_core.retrieval.tokenize import tokenize
 
-from .common import Runtime, chunk_text_for, generate, retrieve
+from .common import Runtime, generate, retrieve
 
 ACTION_RE_RETRIEVE = "re_retrieve"
 ACTION_REGROUND = "reground"
@@ -66,13 +66,24 @@ def apply_action(
     reports ``changed=False`` so the control loop can accept the current state.
     """
     if action == ACTION_RE_RETRIEVE:
-        return _re_retrieve(question=question, passages=passages, draft=draft, runtime=runtime, pipeline_input=pipeline_input)
+        return _re_retrieve(
+            question=question,
+            passages=passages,
+            draft=draft,
+            runtime=runtime,
+            pipeline_input=pipeline_input,
+            claim_scores=claim_scores,
+        )
     if action == ACTION_REGROUND:
         return _reground(question=question, passages=passages, draft=draft, runtime=runtime)
     if action == ACTION_DECOMPOSE:
-        return _decompose(question=question, passages=passages, runtime=runtime, pipeline_input=pipeline_input)
+        return _decompose(
+            question=question, passages=passages, runtime=runtime, pipeline_input=pipeline_input
+        )
     if action == ACTION_REPAIR_CLAIMS:
-        return _repair_claims(question=question, passages=passages, draft=draft, claim_scores=claim_scores, runtime=runtime)
+        return _repair_claims(
+            question=question, passages=passages, draft=draft, claim_scores=claim_scores, runtime=runtime
+        )
     if action == ACTION_CORRECT_PREMISE:
         return _correct_premise(
             question=question,
@@ -101,23 +112,27 @@ def _re_retrieve(
     draft: dict[str, Any] | None,
     runtime: Runtime,
     pipeline_input: Any,
+    claim_scores: list[Any] | None = None,
 ) -> ActionOutcome:
     """Map the student's words to glossary terms and search again.
 
     The unsupported claim is used as an extra query, which is what turns a
     vocabulary mismatch ("plant food making" for "photosynthesis") into a hit.
     """
-    query = _expanded_query(question, draft=draft, claim_scores=None, runtime=runtime)
+    query = _expanded_query(question, draft=draft, claim_scores=claim_scores, runtime=runtime)
     if pipeline_input is None:
         return ActionOutcome(summary="Re-retrieval is not available here.", changed=False)
 
     new_passages = retrieve(pipeline_input, runtime, query=query)
     if not new_passages:
         return ActionOutcome(summary="The expanded query found no new passage.", changed=False)
+    data, _ = generate(runtime, prompts.build_draft_messages(question, new_passages), REPAIR_SCHEMA)
     return ActionOutcome(
+        draft=data,
         passages=new_passages,
         summary=f"Re-retrieved with the expanded query '{query}'.",
         changed=True,
+        llm_calls=1,
         extra={"query": query},
     )
 
@@ -132,8 +147,12 @@ def _reground(
     """Answer again from the supporting sentences only."""
     if not draft:
         return ActionOutcome(summary="There is no draft to reground.", changed=False)
-    data, _ = generate(runtime, prompts.build_repair_messages("reground", question, passages, draft), REPAIR_SCHEMA)
-    return ActionOutcome(draft=data, summary="Regrounded the answer to the supporting sentences.", llm_calls=1, changed=True)
+    data, _ = generate(
+        runtime, prompts.build_repair_messages("reground", question, passages, draft), REPAIR_SCHEMA
+    )
+    return ActionOutcome(
+        draft=data, summary="Regrounded the answer to the supporting sentences.", llm_calls=1, changed=True
+    )
 
 
 def _decompose(
@@ -203,7 +222,9 @@ def _repair_claims(
     """Rewrite or delete the sentences that the evidence does not support."""
     if not draft:
         return ActionOutcome(summary="There is no draft to repair.", changed=False)
-    data, _ = generate(runtime, prompts.build_repair_messages("repair_claims", question, passages, draft), REPAIR_SCHEMA)
+    data, _ = generate(
+        runtime, prompts.build_repair_messages("repair_claims", question, passages, draft), REPAIR_SCHEMA
+    )
     return ActionOutcome(
         draft=data,
         summary="Repaired the unsupported sentences.",
@@ -250,8 +271,12 @@ def _rescope(
     """Rewrite the answer with in-scope evidence and simple words."""
     if not draft:
         return ActionOutcome(summary="There is no draft to rescope.", changed=False)
-    data, _ = generate(runtime, prompts.build_repair_messages("rescope", question, passages, draft), REPAIR_SCHEMA)
-    return ActionOutcome(draft=data, summary="Rewrote the answer inside the learner's scope.", llm_calls=1, changed=True)
+    data, _ = generate(
+        runtime, prompts.build_repair_messages("rescope", question, passages, draft), REPAIR_SCHEMA
+    )
+    return ActionOutcome(
+        draft=data, summary="Rewrote the answer inside the learner's scope.", llm_calls=1, changed=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -277,9 +302,7 @@ def _expanded_query(
 
     if draft and claim_scores:
         unsupported = {
-            score.sentence_index
-            for score in claim_scores
-            if not getattr(score, "supported", True)
+            score.sentence_index for score in claim_scores if not getattr(score, "supported", True)
         }
         for index, sentence in enumerate(draft.get("explanation") or []):
             if index in unsupported:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.research.models import Dataset, Experiment, SystemConfig
@@ -26,6 +27,16 @@ class Command(BaseCommand):
         parser.add_argument("--corpus", help="Corpus version id.")
         parser.add_argument("--name", help="Name of a new experiment.")
         parser.add_argument("--reset", action="store_true", help="Delete existing results first.")
+        parser.add_argument(
+            "--research", action="store_true", help="Require frozen data and real research components."
+        )
+        parser.add_argument(
+            "--purpose", choices=["train", "platt_fit", "gate_calibration", "test"], default="test"
+        )
+        parser.add_argument("--seed", type=int, default=42)
+        parser.add_argument(
+            "--generator", help="Recorded generator model; defaults to configured real model."
+        )
 
     def handle(self, *args, **options):
         experiment_id = options.get("experiment")
@@ -34,6 +45,14 @@ class Command(BaseCommand):
                 experiment = Experiment.objects.get(pk=uuid.UUID(str(experiment_id)))
             except (Experiment.DoesNotExist, ValueError):
                 raise CommandError(f"No experiment with id '{experiment_id}'.") from None
+            if options["research"]:
+                requested = {"research_strict": True, "research_purpose": options["purpose"]}
+                if experiment.item_results.exists() and experiment.run_config != requested:
+                    raise CommandError(
+                        "Do not change the research purpose of an existing run; create a new experiment"
+                    )
+                experiment.run_config = requested
+                experiment.save(update_fields=["run_config"])
         else:
             system_key = options.get("system")
             dataset_ids = options.get("dataset") or []
@@ -43,12 +62,17 @@ class Command(BaseCommand):
             if system is None:
                 raise CommandError(f"Unknown system '{system_key}'.")
             datasets = list(Dataset.objects.filter(id__in=[int(d) for d in dataset_ids]))
-            if not datasets:
-                raise CommandError("No dataset with that id.")
+            if not datasets or len(datasets) != len(set(dataset_ids)):
+                raise CommandError("At least one requested dataset ID does not exist.")
             experiment = Experiment.objects.create(
                 name=options.get("name") or f"{system_key} run {datasets[0].name}",
                 system_config=system,
-                generator_model="mock",
+                generator_model=options.get("generator")
+                or (settings.LLM_MODEL if settings.PIPELINE_MODE == "real" else "mock"),
+                seed=options["seed"],
+                run_config={"research_strict": True, "research_purpose": options["purpose"]}
+                if options["research"]
+                else {},
                 notes="Run from the command line.",
             )
             experiment.datasets.set(datasets)
@@ -64,6 +88,8 @@ class Command(BaseCommand):
         self.stdout.write(f"Running experiment {experiment.id} ({experiment.name})…")
         run_experiment(str(experiment.id))
         experiment.refresh_from_db()
+        if experiment.status == Experiment.Status.FAILED:
+            raise CommandError(experiment.notes.rsplit("Failed:", 1)[-1].strip())
         self.stdout.write(
             self.style.SUCCESS(
                 f"Done: status={experiment.status} items={experiment.items_done}/{experiment.items_total}"

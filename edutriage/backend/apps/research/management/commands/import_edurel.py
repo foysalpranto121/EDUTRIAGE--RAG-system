@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+from edutriage_core.datasets.release import SPLITS, freeze_release, parse_source, question_key, sha256
+
 from apps.curriculum.models import Chapter, CorpusVersion, Lesson
 from apps.research.importer import parse_items
 from apps.research.models import Dataset, DatasetItem
-from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
-
-from edutriage_core.datasets.release import SPLITS, freeze_release, parse_source, question_key, sha256
 
 
 class Command(BaseCommand):
@@ -138,16 +138,23 @@ class Command(BaseCommand):
         try:
             with transaction.atomic():
                 for split in SPLITS:
-                    for slice_name in Dataset.Slice.values:
+                    roles = {
+                        (row["slice"], (row.get("metadata") or {}).get("calibration_role", ""))
+                        for row in release.records
+                        if row["split"] == split
+                    }
+                    for slice_name, role in sorted(roles):
                         selected = [
                             (row, item)
                             for row, item in prepared
-                            if row["split"] == split and row["slice"] == slice_name
+                            if row["split"] == split
+                            and row["slice"] == slice_name
+                            and (row.get("metadata") or {}).get("calibration_role", "") == role
                         ]
                         if not selected:
                             continue
                         dataset = Dataset.objects.create(
-                            name=f"{options['name']} {split} {slice_name}"[:200],
+                            name=f"{options['name']} {split} {slice_name} {role}".strip()[:200],
                             description=(
                                 f"Frozen release {release.manifest['manifest_sha256']}; "
                                 f"source revision {options['revision']}."

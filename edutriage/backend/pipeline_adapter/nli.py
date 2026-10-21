@@ -15,14 +15,18 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from django.conf import settings
+from edutriage_core.artifacts import artifact_identity
+from edutriage_core.retrieval.semantic import checkpoint_fingerprint
 
 logger = logging.getLogger(__name__)
 
 _scorer: Callable[[str, str], bool] | None = None
 _loaded = False
+_provenance: dict = {}
 
 
 def nli_model_path() -> str:
@@ -36,7 +40,7 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
     The scorer answers "does the hypothesis follow from the reference?" and is
     used for the second stage of the judge.
     """
-    global _scorer, _loaded
+    global _scorer, _loaded, _provenance
     if _loaded:
         return _scorer
     _loaded = True
@@ -47,6 +51,18 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
         return None
     if not os.path.isdir(path):
         logger.info("No NLI model at %s; the judge stays rule-based.", path)
+        return None
+    internal_path = Path(settings.VERIFIER_MODEL_DIR) / "nli"
+
+    def weights(root):
+        return sorted(
+            artifact_identity(file)["sha256"]
+            for file in Path(root).rglob("*")
+            if file.is_file() and file.suffix in {".safetensors", ".bin"}
+        )
+
+    if weights(path) and weights(path) == weights(internal_path):
+        logger.warning("Evaluation NLI reuses the internal verifier weights; refusing circular evaluation")
         return None
 
     try:
@@ -65,10 +81,20 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
 
     try:
         _scorer = _make_scorer(tokenizer, model)
+        _provenance = {
+            "backend": "nli",
+            "model_path": path,
+            "model_sha256": checkpoint_fingerprint(path),
+            "independent": True,
+        }
     except ValueError as exc:
         logger.warning("The NLI model at %s has no identifiable entailment label (%s).", path, exc)
         return None
     return _scorer
+
+
+def nli_provenance() -> dict:
+    return dict(_provenance)
 
 
 def _make_scorer(tokenizer: Any, model: Any) -> Callable[[str, str], bool]:
@@ -115,6 +141,7 @@ def _entailment_index(config: Any) -> int:
 
 def reset_cache() -> None:
     """Forget the loaded model (used by the tests)."""
-    global _scorer, _loaded
+    global _scorer, _loaded, _provenance
     _scorer = None
     _loaded = False
+    _provenance = {}

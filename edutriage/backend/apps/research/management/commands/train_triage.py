@@ -9,6 +9,7 @@ from apps.research.models import Dataset, TriageModel
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from edutriage_core.triage.training import (
     canonical_sha256,
@@ -17,7 +18,7 @@ from edutriage_core.triage.training import (
     write_artifact,
 )
 
-INDEPENDENT_SOURCES = {"human", "independent_nli", "independent_llm", "independent_exact_and_alignscore"}
+INDEPENDENT_SOURCES = {"human", "independent_nli", "independent_llm", "independent_protocol_and_alignscore"}
 
 
 class Command(BaseCommand):
@@ -31,6 +32,7 @@ class Command(BaseCommand):
         parser.add_argument("--folds", type=int, default=5)
         parser.add_argument("--rounds", type=int, default=100)
         parser.add_argument("--activate", action="store_true")
+        parser.add_argument("--variant", choices=["full", "generic"], default="full")
         parser.add_argument(
             "--allow-annotated-labels",
             action="store_true",
@@ -49,10 +51,14 @@ class Command(BaseCommand):
             )
         rows = []
         item_ids = []
+        variant = options["variant"]
         for item in dataset.items.select_related("lesson").order_by("id"):
-            metadata = item.metadata or {}
-            if not isinstance(metadata, dict):
+            item_metadata = item.metadata or {}
+            if not isinstance(item_metadata, dict):
                 raise CommandError(f"Item {item.id} metadata must be a JSON object.")
+            metadata = item_metadata.get("generic_triage", {}) if variant == "generic" else item_metadata
+            if not isinstance(metadata, dict):
+                raise CommandError(f"Item {item.id} needs a valid {variant} supervision object.")
             counterfactual = metadata.get("counterfactual")
             try:
                 if options["allow_annotated_labels"]:
@@ -62,6 +68,8 @@ class Command(BaseCommand):
                 else:
                     if not isinstance(counterfactual, dict):
                         raise ValueError("Record all-repair counterfactual judgments before training.")
+                    if counterfactual.get("variant", "full") != variant:
+                        raise ValueError("The recorded counterfactuals belong to another triage variant.")
                     if counterfactual.get("judge_source") not in INDEPENDENT_SOURCES:
                         raise ValueError(
                             "Counterfactual judgments must use an independent NLI/LLM judge or human."
@@ -73,8 +81,9 @@ class Command(BaseCommand):
                         out_of_syllabus=(
                             dataset.slice == Dataset.Slice.S4 or metadata.get("out_of_syllabus") is True
                         ),
+                        variant=variant,
                     )
-                group = metadata.get("group_key") or metadata.get("group")
+                group = item_metadata.get("group_key") or item_metadata.get("group")
                 if not group:
                     group = (
                         f"lesson:{item.lesson_id}"
@@ -96,10 +105,12 @@ class Command(BaseCommand):
                     "dataset_ids": [dataset.id],
                     "content_sha256": dataset.content_sha256,
                     "item_ids": item_ids,
+                    "variant": variant,
                 },
                 label_method="supervised_annotations"
                 if options["allow_annotated_labels"]
                 else "counterfactual_all_repairs",
+                variant=variant,
             )
             version = options["model_version"] or ("lgbm-" + artifact["artifact_sha256"][:16])
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,49}", version):
@@ -114,7 +125,14 @@ class Command(BaseCommand):
             output = write_artifact(output, artifact).resolve()
             with transaction.atomic():
                 if options["activate"]:
-                    TriageModel.objects.filter(is_active=True).update(is_active=False)
+                    active = TriageModel.objects.filter(is_active=True)
+                    if variant == "generic":
+                        active = active.filter(cv_metrics__variant="generic")
+                    else:
+                        active = active.filter(
+                            Q(cv_metrics__variant="full") | Q(cv_metrics__variant__isnull=True)
+                        )
+                    active.update(is_active=False)
                 registry = TriageModel.objects.create(
                     version=version,
                     training_dataset=dataset,

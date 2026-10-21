@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from django.conf import settings
-from edutriage_core.artifacts import ResearchConfigurationError, artifact_identity
+from edutriage_core.artifacts import ResearchConfigurationError, artifact_identity, attest_local_server
 from edutriage_core.generation.client import LlamaClient
 from edutriage_core.generation.measurement import MeasuredClient
 from edutriage_core.pipeline.common import Runtime
@@ -47,8 +47,13 @@ def get_client() -> LlamaClient:
 def get_verifier(strict: bool = False) -> tuple[Any, str]:
     """The shared verifier and the backend it actually uses."""
     global _verifier, _verifier_signature
-    signature = (settings.VERIFIER_BACKEND, str(settings.VERIFIER_MODEL_DIR), strict,
-                 str(settings.EMBEDDING_MODEL_PATH), str(settings.SCOPE_NLP_MODEL_PATH))
+    signature = (
+        settings.VERIFIER_BACKEND,
+        str(settings.VERIFIER_MODEL_DIR),
+        strict,
+        str(settings.EMBEDDING_MODEL_PATH),
+        str(settings.SCOPE_NLP_MODEL_PATH),
+    )
     if _verifier is None or signature != _verifier_signature:
         _verifier, backend = build_verifier(
             settings.VERIFIER_BACKEND,
@@ -81,6 +86,7 @@ def get_policy() -> TriagePolicy:
     path = _registered_policy_path()
     if path:
         from pathlib import Path
+
         artifact = Path(path)
         stat = artifact.stat() if artifact.is_file() else None
         signature = (path, stat.st_size, stat.st_mtime_ns) if stat else (path, None)
@@ -134,7 +140,12 @@ def get_lambda_hat(system_key: str) -> float:
 
 def active_gate(system_key: str):
     from apps.research.models import GateCalibration
-    return GateCalibration.objects.filter(system_config__key=system_key, is_active=True).order_by("-computed_at").first()
+
+    return (
+        GateCalibration.objects.filter(system_config__key=system_key, is_active=True)
+        .order_by("-computed_at")
+        .first()
+    )
 
 
 def get_glossary(textbook_id: int | None) -> dict[str, str]:
@@ -172,7 +183,9 @@ def build_runtime(
     if purpose not in {"train", "platt_fit", "gate_calibration", "test"}:
         raise ResearchConfigurationError("Unknown research_purpose")
     if strict and "lambda_hat" in params:
-        raise ResearchConfigurationError("Research thresholds must come from the certified calibration, not params")
+        raise ResearchConfigurationError(
+            "Research thresholds must come from the certified calibration, not params"
+        )
     verifier, backend = get_verifier(strict=strict and system_key in {"edutriage", "B9"})
     documents = documents or []
     if hasattr(verifier, "for_scope"):
@@ -183,33 +196,47 @@ def build_runtime(
     calibrator_artifact = artifact_identity(settings.RELIABILITY_CALIBRATOR_PATH)
     if calibrator_artifact["available"]:
         from edutriage_core.gate.reliability import load_calibrator
+
         calibrator = load_calibrator(settings.RELIABILITY_CALIBRATOR_PATH)
     generator_artifact = artifact_identity(settings.GENERATOR_MODEL_PATH)
     if strict and not generator_artifact["available"]:
         raise ResearchConfigurationError("GENERATOR_MODEL_PATH must identify the local GGUF artifact")
+    generator_server = attest_local_server(get_client(), settings.GENERATOR_MODEL_PATH) if strict else {}
     if strict and system_key in {"edutriage", "B9"}:
         if purpose != "train" and policy_info.get("model_type") != "lightgbm_multiclass":
             raise ResearchConfigurationError("A registered trained LightGBM triage policy is required")
         training = policy_info.get("training", {})
-        if purpose != "train" and (training.get("split") != "train"
-                or training.get("label_method") != "counterfactual_all_repairs"
-                or training.get("missing_actions", ["unattested"])
-                or policy_info.get("cv_metrics", {}).get("n_folds") != 5):
-            raise ResearchConfigurationError("The policy needs all eight counterfactual labels and grouped five-fold CV")
+        if purpose != "train" and (
+            training.get("split") != "train"
+            or training.get("label_method") != "counterfactual_all_repairs"
+            or training.get("missing_actions", ["unattested"])
+            or policy_info.get("cv_metrics", {}).get("n_folds") != 5
+        ):
+            raise ResearchConfigurationError(
+                "The policy needs all eight counterfactual labels and grouped five-fold CV"
+            )
         if purpose in {"gate_calibration", "test"} and calibrator is None:
             raise ResearchConfigurationError("A fitted reliability calibrator is required")
     from apps.curriculum.retrieval import configured_retriever
+
     retriever = configured_retriever(documents, strict=strict) if system_key != "B1" else None
     from edutriage_core.retrieval.semantic import document_fingerprint
+
     corpus_hash = document_fingerprint(documents)
     if corpus_version_id:
-        from apps.curriculum.retrieval import corpus_documents
+        from apps.curriculum.retrieval import corpus_documents, read_index_artifact
+
         corpus_hash = document_fingerprint(corpus_documents(corpus_version_id))
+        artifact = read_index_artifact(corpus_version_id)
+        if strict and (not artifact or artifact.get("content_sha256") != corpus_hash):
+            raise ResearchConfigurationError("Freeze/rebuild the corpus index before a research run")
     verifier_info = verifier.provenance() if hasattr(verifier, "provenance") else {}
     retrieval_info = retriever.provenance() if retriever else {}
     identity = {
-        "system_key": system_key, "generator_sha256": generator_artifact.get("sha256"),
-        "generator_model": settings.LLM_MODEL, "corpus_version_id": corpus_version_id,
+        "system_key": system_key,
+        "generator_sha256": generator_artifact.get("sha256"),
+        "generator_model": settings.LLM_MODEL,
+        "corpus_version_id": corpus_version_id,
         "corpus_content_sha256": corpus_hash,
         "policy_sha256": policy_info.get("artifact_sha256"),
         "calibrator_sha256": calibrator_artifact.get("sha256"),
@@ -219,14 +246,29 @@ def build_runtime(
         "scope_threshold": settings.SCOPE_SIMILARITY_THRESHOLD,
         "top_k": int(params.get("top_k", settings.PIPELINE_TOP_K)),
         "budget": int(params.get("budget", settings.REPAIR_BUDGET)),
-        "candidate_k": settings.RETRIEVAL_CANDIDATE_K, "rrf_k": settings.RETRIEVAL_RRF_K,
-        "algorithm_params": {k: v for k, v in params.items() if k not in {
-            "research_strict", "research_purpose", "lambda_hat", "alpha"}},
+        "candidate_k": settings.RETRIEVAL_CANDIDATE_K,
+        "rrf_k": settings.RETRIEVAL_RRF_K,
+        "algorithm_params": {
+            k: v
+            for k, v in params.items()
+            if k not in {"research_strict", "research_purpose", "lambda_hat", "alpha"}
+        },
     }
     calibration = active_gate(system_key) if system_key in {"edutriage", "B9"} else None
     alpha = float(params.get("alpha", settings.GATE_ALPHA))
+    if strict and system_key in {"edutriage", "B9"} and purpose in {"gate_calibration", "test"}:
+        fit_identity = (calibrator or {}).get("fit", {}).get("source", {}).get("configuration_identity", {})
+
+        def comparable(row):
+            return {key: value for key, value in row.items() if key != "calibrator_sha256"}
+
+        if not fit_identity or comparable(fit_identity) != comparable(identity):
+            raise ResearchConfigurationError(
+                "The fitted Platt artifact belongs to different or unattested models/corpus"
+            )
     if strict and system_key in {"edutriage", "B9"} and purpose == "test":
         from apps.research.protocol import validate_active_gate
+
         validate_active_gate(calibration, identity, alpha=alpha)
     threshold = float(params.get("lambda_hat", get_lambda_hat(system_key)))
     if strict and purpose != "test":
@@ -246,15 +288,29 @@ def build_runtime(
         strict_research=strict,
         calibrator=calibrator,
         provenance={
-            "pipeline_mode": "real", "system_key": system_key,
-            "research_strict": strict, "research_purpose": purpose,
+            "pipeline_mode": "real",
+            "system_key": system_key,
+            "research_strict": strict,
+            "research_purpose": purpose,
             "configuration_identity": identity,
-            "generator_artifact": generator_artifact, "triage_policy": policy_info,
-            "reliability_calibrator": {**calibrator_artifact,
+            "generator_artifact": generator_artifact,
+            "generator_server": generator_server,
+            "triage_policy": policy_info,
+            "reliability_calibrator": {
+                **calibrator_artifact,
                 "fit": (calibrator or {}).get("fit"),
-                "kind": (calibrator or {}).get("model_type")},
-            "gate_calibration": ({"id": calibration.id, "lambda_hat": calibration.lambda_hat,
-                "alpha": calibration.alpha, **calibration.provenance} if calibration else None),
+                "kind": (calibrator or {}).get("model_type"),
+            },
+            "gate_calibration": (
+                {
+                    "id": calibration.id,
+                    "lambda_hat": calibration.lambda_hat,
+                    "alpha": calibration.alpha,
+                    **calibration.provenance,
+                }
+                if calibration
+                else None
+            ),
             "params": dict(params),
         },
     )

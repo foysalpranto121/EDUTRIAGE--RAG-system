@@ -1,7 +1,10 @@
 """pytest settings. Tests use the local PostgreSQL server; Django creates test_edutriage itself."""
 
 from .base import *  # noqa: F403
-from .base import HUEY, REST_FRAMEWORK
+from .base import DATABASES, HUEY, REST_FRAMEWORK, env
+
+# Separate concurrent test workers/tasks without touching the development DB.
+DATABASES["default"]["TEST"] = {"NAME": env("TEST_DATABASE_NAME", default="test_edutriage")}
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 

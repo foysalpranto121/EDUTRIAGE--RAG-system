@@ -4,10 +4,8 @@ import io
 import json
 
 import pytest
-from apps.research.models import Experiment, ItemResult, MetricSnapshot
 from django.core.management import call_command
 from django.core.management.base import CommandError
-
 from edutriage_core.metrics.metrics import MetricInput
 from edutriage_core.research.report import (
     RunEvidence,
@@ -17,6 +15,8 @@ from edutriage_core.research.report import (
     human_evaluation_summary,
     paired_bootstrap,
 )
+
+from apps.research.models import Experiment, ItemResult, MetricSnapshot
 from tests.factories import DatasetFactory, DatasetItemFactory, ExperimentFactory
 
 

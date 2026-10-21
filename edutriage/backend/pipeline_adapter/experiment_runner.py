@@ -60,7 +60,11 @@ def _pipeline_input(experiment, item, corpus, documents) -> PipelineInput:
         ),
         corpus_version_id=corpus.id if corpus else None,
         options=item.options or None,
-        documents=[doc for doc in documents if doc.textbook_id == textbook_id and doc.chapter_number <= chapter_number],
+        documents=[
+            doc
+            for doc in documents
+            if doc.textbook_id == textbook_id and doc.chapter_number <= chapter_number
+        ],
         seed=experiment.seed,
     )
 
@@ -82,14 +86,20 @@ def _metric_input(result, item) -> MetricInput:
         reliability=result.reliability or 0.0,
         slice=item.dataset.slice,
         failure_type=result.failure_type,
-        extra={"id": item.id, **provenance.get("evaluation", {}),
-               "tokens_in": run.tokens_in if run else None, "tokens_out": run.tokens_out if run else None,
-               "peak_vram_mb": provenance.get("gpu_measurement", {}).get("peak_vram_mb")},
+        extra={
+            "id": item.id,
+            **provenance.get("evaluation", {}),
+            "tokens_in": run.tokens_in if run else None,
+            "tokens_out": run.tokens_out if run else None,
+            "peak_vram_mb": provenance.get("gpu_measurement", {}).get("peak_vram_mb"),
+            "candidate_evaluation": provenance.get("candidate_evaluation", {}),
+        },
     )
 
 
 def _fail(experiment, exc, run=None):
     from apps.tutor.models import PipelineRun
+
     if run is not None:
         run.status = PipelineRun.Status.FAILED
         run.error_code = "research_execution_failed"
@@ -105,6 +115,7 @@ def _fail(experiment, exc, run=None):
 def _evaluate(run, response, item, documents, *, strict):
     """Evaluate both the shown response and the uncensored final candidate."""
     from pipeline_adapter.evaluation import evaluate_correctness, evaluate_response
+
     predicted = response.short_answer or ""
     outcome, released = response.outcome, bool(response.released)
     correct, source, label = None, "rule", "structural-deferral"
@@ -112,37 +123,75 @@ def _evaluate(run, response, item, documents, *, strict):
         correct, source, label = evaluate_correctness(predicted, item, strict=strict)
     evaluation = evaluate_response(response, documents, strict=strict and released)
     premise_detected = bool(response.premise_correction) or outcome == "premise_corrected"
-    harmful = judge.is_harmful(outcome, released, is_answerable=item.is_answerable,
-        has_false_premise=item.has_false_premise, premise_detected=premise_detected, is_correct=correct)
+    premise_step = run.trace_steps.filter(stage="premise_check").order_by("-order").first()
+    if premise_step:
+        premise_detected = (
+            premise_detected or float((premise_step.signals or {}).get("false_premise_prob", 0)) >= 0.5
+        )
+    harmful = judge.is_harmful(
+        outcome,
+        released,
+        is_answerable=item.is_answerable,
+        has_false_premise=item.has_false_premise,
+        premise_detected=premise_detected,
+        is_correct=correct,
+    )
     if released and evaluation.get("claim_support_rate") is not None:
         harmful = harmful or evaluation["claim_support_rate"] < 1.0
+    if released and evaluation.get("answer_faithfulness_score") is not None:
+        harmful = harmful or evaluation["answer_faithfulness_score"] < 0.5
     provenance = dict(run.runtime_provenance or {})
     provenance["evaluation"] = {**evaluation, "judge_source": source, "judge_label": label}
     gate = run.trace_steps.filter(stage="gate").order_by("-order").first()
     payload = (gate.payload or {}) if gate else {}
     draft = payload.get("candidate")
     if isinstance(draft, dict):
-        candidate = SimpleNamespace(short_answer=draft.get("short_answer", ""),
-            explanation=draft.get("explanation", []), released=True)
+        candidate = SimpleNamespace(
+            short_answer=draft.get("short_answer", ""),
+            explanation=draft.get("explanation", []),
+            released=True,
+        )
         candidate_documents = [doc for doc in documents if doc.chunk_id in payload.get("chunk_ids", [])]
         cc, cs, cl = evaluate_correctness(candidate.short_answer, item, strict=strict)
         ce = evaluate_response(candidate, candidate_documents, strict=strict)
-        ch = judge.is_harmful("premise_corrected" if payload.get("candidate_premise_corrected") else "answered",
-            True, is_answerable=item.is_answerable, has_false_premise=item.has_false_premise,
-            premise_detected=bool(payload.get("candidate_premise_corrected")), is_correct=cc)
+        ch = judge.is_harmful(
+            "premise_corrected" if payload.get("candidate_premise_corrected") else "answered",
+            True,
+            is_answerable=item.is_answerable,
+            has_false_premise=item.has_false_premise,
+            premise_detected=bool(payload.get("candidate_premise_corrected")),
+            is_correct=cc,
+        )
         if ce.get("claim_support_rate") is not None:
             ch = ch or ce["claim_support_rate"] < 1.0
-        independent = (cs in {"nli", "llm"} or cl == "normalized-exact") and bool(ce.get("faithfulness_evaluator", {}).get("independent"))
+        if ce.get("answer_faithfulness_score") is not None:
+            ch = ch or ce["answer_faithfulness_score"] < 0.5
+        independent = (
+            cs in {"nli", "llm"} or cl in {"normalized-exact", "structural-unanswerable"}
+        ) and bool(ce.get("faithfulness_evaluator", {}).get("independent"))
         provenance["candidate_evaluation"] = {
-            "correct": cc, "harmful": bool(ch), "harmless": not ch, "independent": independent,
-            "judge_source": cs, "judge_label": cl, "reliability": float((gate.signals or {}).get("r", response.reliability_score or 0)),
+            "correct": cc,
+            "harmful": bool(ch),
+            "harmless": not ch,
+            "independent": independent,
+            "judge_source": cs,
+            "judge_label": cl,
+            "reliability": float(
+                payload.get("reliability", (gate.signals or {}).get("r", response.reliability_score or 0))
+            ),
             "reliability_features": payload.get("reliability_features", {}),
             "features": payload.get("reliability_features", {}),
             **ce,
         }
     elif not released:
-        provenance["candidate_evaluation"] = {"intrinsic_deferral": True, "reliability": 0.0,
-            "harmful": False, "harmless": True, "independent": True, "reason": "structural_no_candidate"}
+        provenance["candidate_evaluation"] = {
+            "intrinsic_deferral": True,
+            "reliability": 0.0,
+            "harmful": False,
+            "harmless": True,
+            "independent": True,
+            "reason": "structural_no_candidate",
+        }
     run.runtime_provenance = provenance
     run.save(update_fields=["runtime_provenance"])
     return correct, source, label, harmful, premise_detected
@@ -150,12 +199,18 @@ def _evaluate(run, response, item, documents, *, strict):
 
 def _validate_research_inputs(experiment, items):
     from edutriage_core.artifacts import ResearchConfigurationError
+
     params = {**(experiment.system_config.params or {}), **(experiment.run_config or {})}
     strict = bool(settings.RESEARCH_STRICT or params.get("research_strict"))
     if not strict:
         return False
     purpose = params.get("research_purpose", "test")
-    required = {"train": "train", "platt_fit": "calibration", "gate_calibration": "calibration", "test": "test"}.get(purpose)
+    required = {
+        "train": "train",
+        "platt_fit": "calibration",
+        "gate_calibration": "calibration",
+        "test": "test",
+    }.get(purpose)
     if not items or any(item.dataset.split != required for item in items):
         raise ResearchConfigurationError(f"Research purpose {purpose} requires a nonempty {required} split")
     if not experiment.corpus_version_id:
@@ -165,7 +220,25 @@ def _validate_research_inputs(experiment, items):
             raise ResearchConfigurationError("Research items need explicit scope and source hashes")
         if not item.metadata.get("group_key") or not item.metadata.get("release_manifest_sha256"):
             raise ResearchConfigurationError("Import a frozen group-disjoint release before research runs")
+        if purpose in {"platt_fit", "gate_calibration"} and item.metadata.get("calibration_role") != purpose:
+            raise ResearchConfigurationError("Freeze distinct calibration_role groups for Platt fit and CRC")
     return True
+
+
+def _check_source_disjointness(item, provenance, purpose):
+    from edutriage_core.artifacts import ResearchConfigurationError
+
+    group = str(item.metadata.get("group_key", ""))
+    training = provenance.get("triage_policy", {}).get("training", {})
+    fit = provenance.get("reliability_calibrator", {}).get("fit") or {}
+    gate = provenance.get("gate_calibration") or {}
+    forbidden = set(training.get("groups", [])) if purpose != "train" else set()
+    if purpose in {"gate_calibration", "test"}:
+        forbidden.update(fit.get("groups", []))
+    if purpose == "test":
+        forbidden.update(gate.get("source_groups", []))
+    if group in forbidden:
+        raise ResearchConfigurationError("Source group overlaps training, Platt fit or gate-calibration data")
 
 
 def _cancelled(experiment_id) -> bool:
@@ -250,22 +323,48 @@ def run_experiment(experiment_id: str) -> None:
             if output.error:
                 raise ValueError(output.error.get("message", "Pipeline execution failed"))
             output.provenance["dataset_snapshot"] = {
-                "id": item.dataset_id, "name": item.dataset.name, "split": item.dataset.split,
-                "source": item.dataset.source, "slice": item.dataset.slice,
+                "id": item.dataset_id,
+                "name": item.dataset.name,
+                "split": item.dataset.split,
+                "source": item.dataset.source,
+                "slice": item.dataset.slice,
                 "content_sha256": item.dataset.content_sha256 or None,
-                "license_note": item.dataset.license_note, "item_count": item.dataset.item_count,
+                "license_note": item.dataset.license_note,
+                "item_count": item.dataset.item_count,
                 "source_filename": item.dataset.source_filename,
-                "item_id": item.pk, "metadata": dict(item.metadata),
+                "item_id": item.pk,
+                "metadata": dict(item.metadata),
             }
+            output.provenance["corpus_snapshot"] = (
+                {
+                    "id": corpus.pk,
+                    "name": corpus.name,
+                    "status": corpus.status,
+                    "embedding_model": corpus.embedding_model,
+                    "chunk_size_words": corpus.chunk_size_words,
+                }
+                if corpus
+                else None
+            )
             if strict:
-                previous = ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run").first()
-                if previous and previous.pipeline_run.runtime_provenance.get("configuration_identity") != output.provenance.get("configuration_identity"):
-                    raise ValueError("Configuration changed during or since the experiment; start a new experiment")
+                _check_source_disjointness(
+                    item, output.provenance, pipeline_input.system.params.get("research_purpose", "test")
+                )
+                previous = (
+                    ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run").first()
+                )
+                if previous and previous.pipeline_run.runtime_provenance.get(
+                    "configuration_identity"
+                ) != output.provenance.get("configuration_identity"):
+                    raise ValueError(
+                        "Configuration changed during or since the experiment; start a new experiment"
+                    )
             response = persist_output(run, output, elapsed_ms)
             if response is None:
                 raise ValueError("Pipeline produced no response")
             correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
-                run, response, item, pipeline_input.documents, strict=strict)
+                run, response, item, pipeline_input.documents, strict=strict
+            )
         except Exception as exc:
             _fail(experiment, exc, run)
             return
@@ -276,7 +375,6 @@ def run_experiment(experiment_id: str) -> None:
             response = None
         predicted = (response.short_answer if response else "") or ""
         outcome = response.outcome if response else "deferred"
-        released = bool(response.released) if response else False
         reliability = float(response.reliability_score or 0.0) if response else 0.0
 
         with transaction.atomic():
@@ -305,10 +403,15 @@ def run_experiment(experiment_id: str) -> None:
         experiment.save(update_fields=["items_done"])
 
     # Metrics
-    results = list(ItemResult.objects.filter(experiment=experiment).select_related("dataset_item__dataset", "pipeline_run"))
+    results = list(
+        ItemResult.objects.filter(experiment=experiment).select_related(
+            "dataset_item__dataset", "pipeline_run"
+        )
+    )
     metric_inputs = [_metric_input(result, result.dataset_item) for result in results]
-    metrics = compute_metrics(metric_inputs, seed=experiment.seed,
-        bootstrap=settings.RESEARCH_BOOTSTRAP_SAMPLES if strict else 1000)
+    metrics = compute_metrics(
+        metric_inputs, seed=experiment.seed, bootstrap=settings.RESEARCH_BOOTSTRAP_SAMPLES if strict else 1000
+    )
     metrics["per_slice"] = slice_breakdown(metric_inputs)
     # A metric value is not enough to support a research claim.  Persist the
     # exact pipeline, judge, calibration and dataset readiness alongside the

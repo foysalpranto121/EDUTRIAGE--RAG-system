@@ -94,8 +94,9 @@ def _make_entry(key: str, fn) -> PipelineCallable:
     """Wrap a core callable so it receives a runtime built from the settings."""
 
     def entry(pipeline_input: PipelineInput, trace_sink: TraceSink, fast: bool = False) -> PipelineOutput:
-        from pipeline_adapter.runtime import build_runtime
         from edutriage_core.generation.measurement import DeviceMemorySampler
+
+        from pipeline_adapter.runtime import build_runtime
 
         runtime = build_runtime(
             system_key=key,
@@ -117,11 +118,13 @@ def _make_entry(key: str, fn) -> PipelineCallable:
         output.cost.latency_ms = int((time.perf_counter() - started) * 1000)
         output.cost.peak_vram_mb = memory["peak_vram_mb"] or 0
         verifier_info = (
-            runtime.verifier.provenance() if hasattr(runtime.verifier, "provenance")
+            runtime.verifier.provenance()
+            if hasattr(runtime.verifier, "provenance")
             else {"backend": runtime.verifier_backend, "executed_checks": [], "fallback_checks": ["lexical"]}
         )
         retrieval_info = (
-            runtime.retriever.provenance() if runtime.retriever is not None
+            runtime.retriever.provenance()
+            if runtime.retriever is not None
             else {"backend": "none", "reason": "closed_book_baseline"}
         )
         output.provenance = {
@@ -134,6 +137,7 @@ def _make_entry(key: str, fn) -> PipelineCallable:
         }
         if runtime.strict_research:
             from edutriage_core.artifacts import ResearchConfigurationError
+
             reported_models = output.provenance["generator"]["models_reported_by_server"]
             if reported_models != [settings.LLM_MODEL]:
                 raise ResearchConfigurationError("The generator did not attest the configured server model")

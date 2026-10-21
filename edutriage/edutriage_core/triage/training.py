@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .policy import ACTIONS
+from .policy import ACTIONS, schema_for_variant
 from .signals import SIGNAL_NAMES
 
 REPAIR_ACTIONS = tuple(action for action in ACTIONS if action not in {"accept", "defer"})
@@ -29,6 +29,7 @@ def select_counterfactual_label(
     draft_harmful: bool,
     candidates: Sequence[Mapping[str, Any]],
     out_of_syllabus: bool = False,
+    variant: str = "full",
 ) -> str:
     """Choose the cheapest independently judged successful repair (proposal §5.3).
 
@@ -40,14 +41,16 @@ def select_counterfactual_label(
         raise ValueError("The draft needs explicit correctness and harmfulness labels.")
     if type(out_of_syllabus) is not bool:
         raise ValueError("The out-of-syllabus label must be boolean.")
-    if out_of_syllabus:
+    allowed_actions, _ = schema_for_variant(variant)
+    repairs = tuple(action for action in allowed_actions if action not in {"accept", "defer"})
+    if out_of_syllabus and variant == "full":
         return "defer"
     if draft_correct and not draft_harmful:
         return "accept"
     by_action: dict[str, Mapping[str, Any]] = {}
     for candidate in candidates:
         action = candidate.get("action")
-        if action not in REPAIR_ACTIONS or action in by_action:
+        if action not in repairs or action in by_action:
             raise ValueError("Counterfactual repairs must have distinct, known actions.")
         if type(candidate.get("correct")) is not bool or type(candidate.get("harmful")) is not bool:
             raise ValueError("Each repair needs explicit correctness and harmfulness labels.")
@@ -55,12 +58,10 @@ def select_counterfactual_label(
         if not math.isfinite(cost) or cost < 0:
             raise ValueError("Every counterfactual repair needs a finite nonnegative measured cost.")
         by_action[action] = candidate
-    if set(by_action) != set(REPAIR_ACTIONS):
+    if set(by_action) != set(repairs):
         raise ValueError("Attempt every repair action once before assigning a counterfactual label.")
     successful = [
-        action
-        for action in REPAIR_ACTIONS
-        if by_action[action]["correct"] and not by_action[action]["harmful"]
+        action for action in repairs if by_action[action]["correct"] and not by_action[action]["harmful"]
     ]
     return (
         min(successful, key=lambda action: (float(by_action[action]["cost"]), ACTIONS.index(action)))
@@ -75,11 +76,12 @@ def canonical_sha256(value: Any) -> str:
     ).hexdigest()
 
 
-def feature_vector(features: Mapping[str, Any]) -> list[float]:
-    unknown = set(features) - set(SIGNAL_NAMES)
+def feature_vector(features: Mapping[str, Any], *, variant: str = "full") -> list[float]:
+    _, feature_names = schema_for_variant(variant)
+    unknown = set(features) - set(feature_names)
     if unknown:
         raise ValueError(f"Unknown feature names: {', '.join(sorted(unknown))}.")
-    vector = [float(features.get(name, 0.0)) for name in SIGNAL_NAMES]
+    vector = [float(features.get(name, 0.0)) for name in feature_names]
     if not all(math.isfinite(value) for value in vector):
         raise ValueError("All policy features must be finite numbers.")
     return vector
@@ -107,13 +109,15 @@ def grouped_folds(groups: Sequence[str], *, n_folds: int, seed: int) -> list[tup
     return [(sorted(all_indices - set(test)), sorted(test)) for test in partitions]
 
 
-def _fit_lightgbm(x: list[list[float]], y: list[int], n_classes: int, seed: int, rounds: int):
+def _fit_lightgbm(
+    x: list[list[float]], y: list[int], n_classes: int, seed: int, rounds: int, *, feature_names=SIGNAL_NAMES
+):
     try:
         import lightgbm as lgb
         import numpy as np
     except ImportError as exc:
         raise ValueError("Install the optional research dependencies to train a LightGBM policy.") from exc
-    dataset = lgb.Dataset(np.asarray(x, dtype=float), label=y, feature_name=list(SIGNAL_NAMES))
+    dataset = lgb.Dataset(np.asarray(x, dtype=float), label=y, feature_name=list(feature_names))
     return lgb.train(
         {
             "objective": "multiclass",
@@ -163,10 +167,16 @@ def train_policy(
     rounds: int = 100,
     source: Mapping[str, Any] | None = None,
     label_method: str = "supervised_annotations",
+    variant: str = "full",
 ) -> dict[str, Any]:
     """Fit group-validated LightGBM and return a self-checking JSON artifact."""
     if split != "train":
         raise ValueError("Triage training only accepts the train split.")
+    allowed_actions, feature_names = schema_for_variant(variant)
+    source = dict(source or {})
+    if source.get("variant", variant) != variant:
+        raise ValueError("The source supervision belongs to another triage variant.")
+    source["variant"] = variant
     if not rows or rounds < 1:
         raise ValueError("Training needs labeled rows and at least one boosting round.")
     if label_method not in {"supervised_annotations", "counterfactual_all_repairs"}:
@@ -174,7 +184,7 @@ def train_policy(
     normalized = []
     for row in rows:
         action = row.get("action")
-        if action not in ACTIONS:
+        if action not in allowed_actions:
             raise ValueError("Every training row requires a known supervised action.")
         features = row.get("signals")
         if not isinstance(features, Mapping) or not features:
@@ -182,8 +192,12 @@ def train_policy(
         group = row.get("group")
         if not isinstance(group, str) or not group.strip():
             raise ValueError("Every training row requires a source lesson/group identifier.")
-        normalized.append({"signals": feature_vector(features), "action": action, "group": group})
-    class_actions = tuple(action for action in ACTIONS if any(row["action"] == action for row in normalized))
+        normalized.append(
+            {"signals": feature_vector(features, variant=variant), "action": action, "group": group}
+        )
+    class_actions = tuple(
+        action for action in allowed_actions if any(row["action"] == action for row in normalized)
+    )
     if len(class_actions) < 2:
         raise ValueError("Training needs at least two distinct action classes.")
     x = [row["signals"] for row in normalized]
@@ -192,13 +206,14 @@ def train_policy(
     folds = grouped_folds(groups, n_folds=n_folds, seed=seed)
     predictions: list[int] = [-1] * len(rows)
     fold_results = []
+    fit_kwargs = {"feature_names": feature_names} if variant == "generic" else {}
     for fold, (train, test) in enumerate(folds):
         if set(y[index] for index in train) != set(range(len(class_actions))):
             raise ValueError(
                 "Each training fold must contain every action class; collect more source groups."
             )
         booster = _fit_lightgbm(
-            [x[i] for i in train], [y[i] for i in train], len(class_actions), seed, rounds
+            [x[i] for i in train], [y[i] for i in train], len(class_actions), seed, rounds, **fit_kwargs
         )
         values = booster.predict([x[i] for i in test], num_threads=1)
         predicted = [max(range(len(class_actions)), key=lambda cls: float(value[cls])) for value in values]
@@ -216,7 +231,7 @@ def train_policy(
                 **_metrics([y[i] for i in test], predicted, len(class_actions)),
             }
         )
-    fitted = _fit_lightgbm(x, y, len(class_actions), seed, rounds)
+    fitted = _fit_lightgbm(x, y, len(class_actions), seed, rounds, **fit_kwargs)
     text = fitted.model_to_string()
     model_size_bytes = len(text.encode("utf-8"))
     if model_size_bytes >= 1_000_000:
@@ -225,9 +240,10 @@ def train_policy(
         "format_version": 1,
         "name": "trained_lightgbm",
         "model_type": "lightgbm_multiclass",
-        "actions": list(ACTIONS),
+        "variant": variant,
+        "actions": list(allowed_actions),
         "class_actions": list(class_actions),
-        "feature_names": list(SIGNAL_NAMES),
+        "feature_names": list(feature_names),
         "model_text": text,
         "model_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         "training": {
@@ -241,10 +257,11 @@ def train_policy(
             "rows_sha256": canonical_sha256(normalized),
             "label_counts": dict(Counter(row["action"] for row in normalized)),
             "label_method": label_method,
-            "missing_actions": [action for action in ACTIONS if action not in class_actions],
-            "source": dict(source or {}),
+            "missing_actions": [action for action in allowed_actions if action not in class_actions],
+            "source": source,
         },
         "cv_metrics": {
+            "variant": variant,
             "scheme": "group_kfold_shuffled",
             "n_folds": n_folds,
             "seed": seed,

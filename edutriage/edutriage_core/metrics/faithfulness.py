@@ -8,8 +8,10 @@ from collections.abc import Callable, Mapping, Sequence
 
 
 def score_faithfulness(
-    explanation: Sequence[dict], documents: Mapping[int, str],
-    scorer: Callable[[str, str], float], threshold: float = 0.5,
+    explanation: Sequence[dict],
+    documents: Mapping[int, str],
+    scorer: Callable[[str, str], float],
+    threshold: float = 0.5,
 ) -> dict:
     """Score each claim against its citations and the available evidence pool.
 
@@ -19,8 +21,13 @@ def score_faithfulness(
     """
     claims = [sentence for sentence in explanation if str(sentence.get("text", "")).strip()]
     if not claims:
-        return {"claim_support_rate": None, "citation_precision": None, "citation_recall": None,
-                "n_claims": 0, "n_citations": 0}
+        return {
+            "claim_support_rate": None,
+            "citation_precision": None,
+            "citation_recall": None,
+            "n_claims": 0,
+            "n_citations": 0,
+        }
 
     def supports(context, claim):
         value = float(scorer(context, claim))
@@ -45,7 +52,8 @@ def score_faithfulness(
         "claim_support_rate": supported_claims / len(claims),
         "citation_precision": valid_citations / n_citations if n_citations else None,
         "citation_recall": cited_claims / len(claims),
-        "n_claims": len(claims), "n_citations": n_citations,
+        "n_claims": len(claims),
+        "n_citations": n_citations,
         "citation_definition": "individual_support_precision_and_cited_pool_claim_recall",
     }
 

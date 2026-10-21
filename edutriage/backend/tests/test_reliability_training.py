@@ -5,7 +5,6 @@ import json
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-
 from edutriage_core.gate.reliability import (
     fit_platt_calibrator,
     fit_reliability,
@@ -106,10 +105,10 @@ def test_fit_command_rejects_non_calibration_and_rule_labels(tmp_path):
 
 @pytest.mark.django_db
 def test_fit_command_uses_independent_uncensored_experiment_candidates(tmp_path):
-    from apps.research.models import Experiment, ItemResult
-    from apps.tutor.models import PipelineRun, TraceStep
     from django.utils import timezone
 
+    from apps.research.models import Experiment, ItemResult
+    from apps.tutor.models import PipelineRun, TraceStep
     from tests.factories import DatasetFactory, DatasetItemFactory, ExperimentFactory
 
     if not any(field.name == "runtime_provenance" for field in PipelineRun._meta.fields):

@@ -32,6 +32,14 @@ METRIC_NAMES = (
     "mean_latency_ms",
     "p95_latency_ms",
     "mean_llm_calls",
+    "correct_release_rate",
+    "claim_support_rate",
+    "citation_precision",
+    "citation_recall",
+    "mean_flesch_kincaid_grade",
+    "mean_tokens_in",
+    "mean_tokens_out",
+    "peak_vram_mb",
 )
 
 
@@ -179,19 +187,40 @@ def mean_llm_calls(items: Sequence[MetricInput]) -> float | None:
     return _mean([float(item.llm_calls) for item in items])
 
 
+def correct_release_rate(items: Sequence[MetricInput]) -> float | None:
+    """Unconditional correct-release event; abstentions count as false."""
+    return _mean([float(not item.abstained and item.is_correct is True) for item in items])
+
+
+def _extra_mean(items, name):
+    return _mean([item.extra.get(name) for item in items])
+
+
+def peak_vram_mb(items):
+    values = [item.extra["peak_vram_mb"] for item in items if item.extra.get("peak_vram_mb") is not None]
+    return max(values) if values else None
+
+
 def risk_coverage_curve(items: Sequence[MetricInput]) -> list[dict]:
     """The risk–coverage curve: items sorted by reliability, risk at each coverage."""
     if not items:
         return []
-    ordered = sorted(items, key=lambda item: (-item.reliability, item.extra.get("id", 0)))
+    eligible = [
+        item for item in items if not item.extra.get("candidate_evaluation", {}).get("intrinsic_deferral")
+    ]
+
+    def score(item):
+        return item.extra.get("candidate_evaluation", {}).get("reliability", item.reliability)
+
+    ordered = sorted(eligible, key=lambda item: (-score(item), item.extra.get("id", 0)))
     curve = []
     harmful = 0
     for index, item in enumerate(ordered, start=1):
-        if item.is_harmful:
+        if item.extra.get("candidate_evaluation", {}).get("harmful", item.is_harmful):
             harmful += 1
         curve.append(
             {
-                "coverage": round(index / len(ordered), 4),
+                "coverage": round(index / len(items), 4),
                 "risk": round(harmful / index, 4),
                 "n": index,
             }
@@ -204,7 +233,7 @@ def aurc(items: Sequence[MetricInput]) -> float | None:
     curve = risk_coverage_curve(items)
     if not curve:
         return None
-    return sum(point["risk"] for point in curve) / len(curve)
+    return sum(point["risk"] for point in curve) / len(items)
 
 
 _METRIC_FUNCTIONS = {
@@ -222,6 +251,14 @@ _METRIC_FUNCTIONS = {
     "mean_latency_ms": mean_latency_ms,
     "p95_latency_ms": p95_latency_ms,
     "mean_llm_calls": mean_llm_calls,
+    "correct_release_rate": correct_release_rate,
+    "claim_support_rate": lambda items: _extra_mean(items, "claim_support_rate"),
+    "citation_precision": lambda items: _extra_mean(items, "citation_precision"),
+    "citation_recall": lambda items: _extra_mean(items, "citation_recall"),
+    "mean_flesch_kincaid_grade": lambda items: _extra_mean(items, "flesch_kincaid_grade"),
+    "mean_tokens_in": lambda items: _extra_mean(items, "tokens_in"),
+    "mean_tokens_out": lambda items: _extra_mean(items, "tokens_out"),
+    "peak_vram_mb": peak_vram_mb,
 }
 
 

@@ -25,8 +25,7 @@ def lambda_hat_from_reliability(
         if bound <= alpha:
             return (float(cand), n)
     # none: release nothing
-    mx = max(reliability)
-    thr = math.nextafter(mx, math.inf)
+    thr = math.nextafter(1.0, math.inf)
     return (float(thr), n)
 
 

@@ -28,6 +28,18 @@ const REASON_LABELS: Record<string, string> = {
   neural_verifier_not_configured: "a neural verifier was not configured",
   neural_verifier_weights_not_available: "neural verifier weights were unavailable",
   actual_neural_verifier_checks_not_attested: "the actual neural verifier checks were not attested",
+  semantic_retrieval_not_attested: "semantic retrieval execution was not recorded",
+  rrf_reranker_not_attested: "RRF and cross-encoder execution were not recorded",
+  semantic_scope_check_not_attested: "semantic scope-check execution was not recorded",
+  frozen_dataset_release_not_attested: "the dataset is not tied to a frozen release",
+  frozen_configuration_identity_missing_or_mixed: "the frozen model/corpus configuration is missing or mixed",
+  trained_counterfactual_triage_not_attested: "the trained counterfactual triage policy was not attested",
+  fitted_reliability_not_attested: "the fitted reliability calibrator was not recorded",
+  certified_gate_not_attested: "a certified conformal gate was not recorded",
+  independent_faithfulness_not_attested: "independent faithfulness evaluation was not recorded",
+  peak_vram_not_measured: "peak device VRAM was not measured",
+  runtime_fallback_used: "a required component used a fallback",
+  test_source_group_leakage: "a test source group overlaps training or calibration",
   semantic_retrieval_not_implemented: "semantic embedding retrieval is not implemented",
   rrf_reranker_not_implemented: "RRF fusion and cross-encoder reranking are not implemented",
   semantic_scope_check_not_implemented: "semantic curriculum-scope checking is not implemented",
@@ -88,8 +100,8 @@ export function ResearchReadinessNotice({ metrics, className }: { metrics: Metri
   if (readiness.researchReady) {
     return (
       <Callout tone="green" icon={BadgeCheck} className={className} title="Research-ready evidence">
-        This snapshot passed the recorded pipeline, evaluator, triage-policy and gate-calibration checks. Keep its
-        provenance with any reported result.
+        This snapshot passed the recorded runtime checks. Human evaluation, baseline fidelity and statistical
+        reporting still need verification before publication. Keep its provenance with any reported result.
       </Callout>
     );
   }

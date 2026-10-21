@@ -598,6 +598,7 @@ class GateCalibrationViewSet(
         """Compute the conformal release threshold from the latest run on the dataset."""
         from django.conf import settings
         from edutriage_core.artifacts import ResearchConfigurationError
+
         from .protocol import certify_gate
 
         serializer = GateCalibrationCreateSerializer(data=request.data)
@@ -649,8 +650,12 @@ class GateCalibrationViewSet(
                 status=status.HTTP_409_CONFLICT,
             )
         try:
-            calibration = certify_gate(source_experiment, dataset, alpha=data["alpha"],
-                strict=bool(settings.RESEARCH_STRICT or (system.params or {}).get("research_strict")))
+            calibration = certify_gate(
+                source_experiment,
+                dataset,
+                alpha=data["alpha"],
+                strict=bool(settings.RESEARCH_STRICT or (system.params or {}).get("research_strict")),
+            )
         except (ValueError, ResearchConfigurationError) as exc:
             return DRFResponse(
                 {"detail": str(exc)},

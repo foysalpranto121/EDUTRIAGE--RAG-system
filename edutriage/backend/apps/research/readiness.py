@@ -12,16 +12,24 @@ class Readiness:
     provenance: dict
 
     def as_dict(self):
-        return {"status": "research_ready" if self.research_ready else "development_only",
-                "research_ready": self.research_ready, "reasons": list(self.reasons), **self.provenance}
+        return {
+            "status": "research_ready" if self.research_ready else "development_only",
+            "research_ready": self.research_ready,
+            "reasons": list(self.reasons),
+            **self.provenance,
+        }
 
 
 def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
     from .models import ItemResult
     from .protocol import canonical_hash
 
-    results = list(ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run", "dataset_item"))
-    snapshots = [(result.pipeline_run.runtime_provenance or {}) if result.pipeline_run_id else {} for result in results]
+    results = list(
+        ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run", "dataset_item")
+    )
+    snapshots = [
+        (result.pipeline_run.runtime_provenance or {}) if result.pipeline_run_id else {} for result in results
+    ]
     reasons = set()
     key = experiment.system_config.key
     if key == "mock":
@@ -46,7 +54,9 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         if row.get("research_purpose", "test") != "test":
             reasons.add("calibration_or_training_run_not_test_evidence")
         generator = row.get("generator", {})
-        if not generator.get("models_reported_by_server") or not row.get("generator_artifact", {}).get("sha256"):
+        if not generator.get("models_reported_by_server") or not row.get("generator_artifact", {}).get(
+            "sha256"
+        ):
             reasons.add("real_generator_artifact_not_attested")
         if generator.get("seed") != experiment.seed:
             reasons.add("generator_seed_not_attested")
@@ -54,10 +64,15 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         actual_checks.update(verifier.get("neural_inference_checks", []))
         retrieval = row.get("retrieval", {})
         if key != "B1":
-            if not retrieval.get("semantic_executed") or not (retrieval.get("embedding") or {}).get("model_sha256"):
+            if not retrieval.get("semantic_executed") or not (retrieval.get("embedding") or {}).get(
+                "model_sha256"
+            ):
                 reasons.add("semantic_retrieval_not_attested")
-            if key != "B2" and not (retrieval.get("rrf_executed") and retrieval.get("reranker_executed")
-                    and (retrieval.get("reranker") or {}).get("model_sha256")):
+            if key != "B2" and not (
+                retrieval.get("rrf_executed")
+                and retrieval.get("reranker_executed")
+                and (retrieval.get("reranker") or {}).get("model_sha256")
+            ):
                 reasons.add("rrf_reranker_not_attested")
         if retrieval.get("fallbacks") or verifier.get("fallback_checks"):
             reasons.add("runtime_fallback_used")
@@ -65,16 +80,22 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
             required = {"claim_support", "answer_support"}
             if key == "edutriage":
                 required.add("premise_check")
-                if not verifier.get("scope", {}).get("executed") or not verifier.get("available_checks", {}).get("scope_check"):
+                if not verifier.get("scope", {}).get("executed") or "scope_check" not in verifier.get(
+                    "available_checks", []
+                ):
                     reasons.add("semantic_scope_check_not_attested")
-            if not required <= set(verifier.get("neural_inference_checks", [])):
+            if not required <= set(verifier.get("executed_checks", [])):
                 reasons.add("actual_neural_verifier_checks_not_attested")
             policy = row.get("triage_policy", {})
             training = policy.get("training", {})
-            if (policy.get("model_type") != "lightgbm_multiclass" or not policy.get("artifact_sha256")
-                    or training.get("split") != "train" or training.get("missing_actions", ["unknown"])
-                    or training.get("label_method") != "counterfactual_all_repairs"
-                    or policy.get("cv_metrics", {}).get("n_folds") != 5):
+            if (
+                policy.get("model_type") != "lightgbm_multiclass"
+                or not policy.get("artifact_sha256")
+                or training.get("split") != "train"
+                or training.get("missing_actions", ["unknown"])
+                or training.get("label_method") != "counterfactual_all_repairs"
+                or policy.get("cv_metrics", {}).get("n_folds") != 5
+            ):
                 reasons.add("trained_counterfactual_triage_not_attested")
             if not row.get("reliability_calibrator", {}).get("fit"):
                 reasons.add("fitted_reliability_not_attested")
@@ -83,10 +104,17 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
                 reasons.add("certified_gate_not_attested")
             group = str(dataset.get("metadata", {}).get("group_key", ""))
             fit = row.get("reliability_calibrator", {}).get("fit") or {}
-            if group and (group in training.get("groups", []) or group in fit.get("groups", []) or group in gate.get("source_groups", [])):
+            if group and (
+                group in training.get("groups", [])
+                or group in fit.get("groups", [])
+                or group in gate.get("source_groups", [])
+            ):
                 reasons.add("test_source_group_leakage")
         if not result.abstained:
-            if result.judge_source not in {"nli", "llm"} and result.judge_label != "normalized-exact":
+            if result.judge_source not in {"nli", "llm"} and result.judge_label not in {
+                "normalized-exact",
+                "structural-unanswerable",
+            }:
                 reasons.add("rule_based_judge_used")
             if not row.get("evaluation", {}).get("faithfulness_evaluator", {}).get("independent"):
                 reasons.add("independent_faithfulness_not_attested")
@@ -98,19 +126,48 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         reasons.add("corpus_version_not_recorded")
     if key == "B7":
         reasons.add("adaptive_rag_router_is_heuristic_not_trained")
+    required_inference = (
+        {"claim_support", "answer_support", "premise_check"}
+        if key == "edutriage"
+        else {"claim_support", "answer_support"}
+        if key == "B9"
+        else set()
+    )
+    if not required_inference <= actual_checks:
+        reasons.add("actual_neural_verifier_checks_not_attested")
+    if key == "B9" and any(
+        row.get("triage_policy", {}).get("training", {}).get("source", {}).get("variant") != "generic"
+        for row in snapshots
+    ):
+        reasons.add("separately_trained_generic_triage_not_attested")
     if not results:
         reasons.add("no_completed_results")
     if experiment.items_total and len(results) != experiment.items_total:
         reasons.add("incomplete_experiment")
     first = snapshots[0] if snapshots else {}
-    provenance = {"pipeline_mode": first.get("pipeline_mode", "unknown"), "system_key": key,
-        "generator_model": first.get("generator", {}).get("models_reported_by_server"),
-        "seed": experiment.seed, "corpus_version": first.get("configuration_identity", {}).get("corpus_version_id"),
-        "datasets": list(datasets.values()), "configuration_identity": first.get("configuration_identity"),
-        "verifier": {**first.get("verifier", {}), "actual_neural_checks": sorted(actual_checks),
-            "actual_neural_checks_attested": bool(actual_checks)},
-        "retrieval": first.get("retrieval", {}), "scope_check": first.get("verifier", {}).get("scope", {}),
-        "triage_policy": first.get("triage_policy"), "gate_calibration": first.get("gate_calibration"),
+    retrieval_summary = dict(first.get("retrieval", {}))
+    if isinstance(retrieval_summary.get("reranker"), dict):
+        retrieval_summary["reranker_artifact"] = retrieval_summary["reranker"]
+        retrieval_summary["reranker"] = retrieval_summary["reranker"].get("backend", "unknown")
+    provenance = {
+        "pipeline_mode": first.get("pipeline_mode", "unknown"),
+        "system_key": key,
+        "generator_model": ", ".join(first.get("generator", {}).get("models_reported_by_server", [])) or None,
+        "seed": experiment.seed,
+        "corpus_version": first.get("corpus_snapshot"),
+        "datasets": list(datasets.values()),
+        "configuration_identity": first.get("configuration_identity"),
+        "verifier": {
+            **first.get("verifier", {}),
+            "actual_neural_checks": sorted(actual_checks),
+            "actual_neural_checks_attested": bool(actual_checks),
+        },
+        "retrieval": retrieval_summary,
+        "scope_check": first.get("verifier", {}).get("scope", {}),
+        "triage_policy": first.get("triage_policy"),
+        "gate_calibration": first.get("gate_calibration"),
         "judge_sources": sorted({source for source in judge_sources if source}),
-        "assessment_basis": "persisted_per_run_execution_only", "n_recorded_runs": len(results)}
+        "assessment_basis": "persisted_per_run_execution_only",
+        "n_recorded_runs": len(results),
+    }
     return Readiness(not reasons, tuple(sorted(reasons)), provenance)

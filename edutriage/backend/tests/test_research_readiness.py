@@ -37,16 +37,14 @@ def test_mock_metrics_are_explicitly_development_only(mock_experiment):
     assert {
         "mock_pipeline",
         "pipeline_mode_is_not_real",
-        "rule_based_judge_used",
-        "semantic_retrieval_not_implemented",
-        "rrf_reranker_not_implemented",
-        "semantic_scope_check_not_implemented",
+        "semantic_retrieval_not_attested",
+        "rrf_reranker_not_attested",
         "dataset_content_hash_missing",
     } <= set(provenance["reasons"])
     assert provenance["judge_sources"] == ["rule"]
     assert provenance["datasets"][0]["split"] == Dataset.Split.TEST
-    assert provenance["retrieval"]["dense_backend"] == "hashing_tfidf_cosine"
-    assert provenance["scope_check"]["semantic_similarity"] is False
+    assert provenance["retrieval"] == {}
+    assert provenance["scope_check"] == {}
     assert provenance["datasets"][0]["content_sha256"] is None
 
 

@@ -210,6 +210,16 @@ def freeze_release(
             else:  # Floating point accumulation at 1.0.
                 group_splits[group] = "test"
         record["split"] = group_splits[group]
+    calibration_roles = {}
+    for record in records:
+        role = (record.get("metadata") or {}).get("calibration_role", "")
+        if role and (record["split"] != "calibration" or role not in {"platt_fit", "gate_calibration"}):
+            raise ValueError("calibration_role must be platt_fit/gate_calibration on calibration rows only")
+        if record["split"] == "calibration":
+            group = record["group_key"]
+            if group in calibration_roles and calibration_roles[group] != role:
+                raise ValueError("One source group cannot cross Platt-fit and CRC calibration roles")
+            calibration_roles[group] = role
     records.sort(key=lambda record: (record["split"], record["source"], record["external_id"]))
     split_files = {}
     for split in SPLITS:
@@ -237,6 +247,9 @@ def freeze_release(
         "ratios": {split: ratio_map[split] for split in SPLITS},
         "record_count": len(records),
         "group_count": len(group_splits),
+        "calibration_role_group_counts": dict(
+            sorted(Counter(role or "unassigned" for role in calibration_roles.values()).items())
+        ),
         "slice_counts": dict(sorted(Counter(record["slice"] for record in records).items())),
         "splits": split_files,
     }

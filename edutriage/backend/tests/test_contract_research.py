@@ -325,7 +325,9 @@ def test_calibration_computes_lambda_hat(client_for, experiment, mock_system, da
     assert set(body) == GATE_CALIBRATION_KEYS
     assert body["system_key"] == "mock"
     assert body["n"] == 2
-    assert 0.0 <= body["lambda_hat"] <= 1.0
+    # With two samples alpha=.1 cannot meet the finite-sample correction;
+    # threshold > 1 explicitly means no possible score is released.
+    assert body["lambda_hat"] > 1.0
 
 
 def test_playground_returns_runs(client_for, mock_system, textbook):

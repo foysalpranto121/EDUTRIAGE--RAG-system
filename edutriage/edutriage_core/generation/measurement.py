@@ -68,7 +68,10 @@ class DeviceMemorySampler:
         try:
             result = subprocess.run(
                 ["nvidia-smi", "--id=0", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=3, check=True,
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=True,
             )
             self.values.append(int(result.stdout.strip()))
         except (OSError, ValueError, subprocess.SubprocessError):

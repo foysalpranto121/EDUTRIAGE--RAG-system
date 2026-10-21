@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-
 from edutriage_core.triage.policy import ACTIONS, TriagePolicy
 from edutriage_core.triage.signals import SIGNAL_NAMES, TriageSignals
 from edutriage_core.triage.training import (
@@ -171,7 +170,6 @@ def test_training_command_rejects_a_test_dataset_before_model_training(tmp_path)
 @pytest.mark.django_db
 def test_training_command_registers_independent_counterfactual_policy(fake_training, tmp_path):
     from apps.research.models import TriageModel
-
     from tests.factories import DatasetFactory, DatasetItemFactory
 
     dataset = DatasetFactory(split="train", content_sha256="c" * 64)

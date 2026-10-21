@@ -205,6 +205,9 @@ class NeuralVerifier:
 
     def claim_support(self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int) -> ClaimScore:
         if self.available.get("claim_support"):
+            if not sentence.strip() or not chunk_text.strip():
+                self._record("claim_support")
+                return ClaimScore(sentence_index, chunk_id, False, 0.0)
             score = _pair_probability(
                 self._claim_tokenizer,
                 self._claim_model,

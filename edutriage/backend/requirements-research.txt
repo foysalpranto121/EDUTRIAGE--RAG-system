@@ -1,0 +1,8 @@
+# Optional offline research stack. Keep the web/demo runtime lightweight.
+-r requirements.txt
+lightgbm>=4.6,<5
+scikit-learn>=1.6,<2
+torch>=2.6,<3
+transformers>=4.48,<5
+sentence-transformers>=3.4,<6
+spacy>=3.8,<4

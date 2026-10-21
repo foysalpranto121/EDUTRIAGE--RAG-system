@@ -4,10 +4,8 @@ import io
 import json
 
 import pytest
-from apps.research.models import Dataset, DatasetItem
 from django.core.management import call_command
 from django.core.management.base import CommandError
-
 from edutriage_core.datasets.release import (
     canonical_bytes,
     freeze_release,
@@ -15,6 +13,8 @@ from edutriage_core.datasets.release import (
     sha256,
     verify_release,
 )
+
+from apps.research.models import Dataset, DatasetItem
 
 
 def record(index, **changes):
