@@ -1,5 +1,5 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { useTheme, type ThemePreference } from "@/app/theme";
+import { THEME_NAME, useTheme, type ThemePreference } from "@/app/theme";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -23,7 +23,7 @@ export function ThemeToggle() {
   const Icon = resolved === "dark" ? Moon : Sun;
   return (
     <DropdownMenu>
-      <Tooltip content="Change theme">
+      <Tooltip content={`${THEME_NAME} appearance`}>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" size="icon-sm" aria-label={`Theme: ${preference}. Change theme`}>
             <Icon />
@@ -31,7 +31,7 @@ export function ThemeToggle() {
         </DropdownMenuTrigger>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuLabel>Theme</DropdownMenuLabel>
+        <DropdownMenuLabel>{THEME_NAME} appearance</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {OPTIONS.map((o) => (
           <DropdownMenuItem key={o.value} onSelect={() => setPreference(o.value)}>

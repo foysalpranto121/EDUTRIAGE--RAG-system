@@ -27,6 +27,8 @@ class Retriever:
         self.documents = list(documents)
         self.bm25 = Bm25Index.build(self.documents)
         self.dense = DenseIndex.build(self.documents)
+        self.executed = False
+        self.fallbacks: list[str] = []
 
     def __len__(self) -> int:
         return len(self.documents)
@@ -45,6 +47,8 @@ class Retriever:
         if not terms:
             return []
 
+        self.executed = True
+
         bm25_scores = dict(self.bm25.search(terms, top_k=self.bm25.n_docs))
         dense_scores = dict(self.dense.search(terms, top_k=self.dense.n_docs))
         bm25_norm = _normalise_scores(bm25_scores)
@@ -58,6 +62,29 @@ class Retriever:
 
         ranked = sorted(combined.items(), key=lambda pair: (-pair[1], pair[0]))
         return [(chunk_id, round(score, 6)) for chunk_id, score in ranked[:top_k]]
+
+    def provenance(self) -> dict:
+        return {
+            "dense_backend": "hashing_tfidf_cosine",
+            "fusion": "normalised_weighted_score_sum",
+            "reranker": None,
+            "semantic_executed": False,
+            "reranker_executed": False,
+            "fallbacks": list(self.fallbacks),
+        }
+
+    def rank_documents(
+        self,
+        query: str,
+        top_k: int = 10,
+        *,
+        bm25_weight: float = DEFAULT_BM25_WEIGHT,
+        dense_weight: float = DEFAULT_DENSE_WEIGHT,
+        rerank: bool = True,
+    ) -> list[dict]:
+        """The same enriched result interface as the optional semantic ranker."""
+        ranked = self.search(query, top_k, bm25_weight, dense_weight)
+        return _enrich(self, query, ranked)
 
 
 def _normalise_scores(scores: dict[int, float]) -> dict[int, float]:
@@ -104,8 +131,12 @@ def rank_documents(
     ranked = retriever.search(query, top_k=top_k, bm25_weight=bm25_weight, dense_weight=dense_weight)
     if not ranked:
         return []
+    return _enrich(retriever, query, ranked)
+
+
+def _enrich(retriever: Retriever, query: str, ranked: list[tuple[int, float]]) -> list[dict]:
     bm25_scores = dict(retriever.bm25.search(tokenize(query), top_k=retriever.bm25.n_docs))
-    by_id = {doc.chunk_id: doc for doc in documents}
+    by_id = {doc.chunk_id: doc for doc in retriever.documents}
     query_terms = set(tokenize(query))
 
     results: list[dict] = []

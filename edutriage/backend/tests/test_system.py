@@ -49,13 +49,13 @@ def test_seed_demo_refuses_without_debug(settings):
 
 
 def test_root_page_links_to_the_app_docs_and_admin(client, settings):
-    settings.FRONTEND_URL = "http://localhost:5173"
+    settings.FRONTEND_URL = "http://localhost:5174"
 
     res = client.get("/")
 
     assert res.status_code == 200
     html = res.content.decode()
-    assert 'href="http://localhost:5173"' in html
+    assert 'href="http://localhost:5174"' in html
     assert 'href="/api/v1/docs/"' in html
     assert 'href="/admin/"' in html
 

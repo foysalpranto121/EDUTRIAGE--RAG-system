@@ -112,6 +112,10 @@ class Runtime:
     in_scope_vocabulary: set[str] = field(default_factory=set)
     rerank: Callable[[str, list[dict]], list[dict]] | None = None
     verifier_backend: str = "lexical"
+    retriever: Any = None
+    seed: int = 42
+    strict_research: bool = False
+    provenance: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.client is None:
@@ -189,6 +193,13 @@ def retrieve(
     The documents already have the learner's scope and the held-out lessons
     removed (contract v1.3), so the pipeline never has to filter them again.
     """
+    if runtime.retriever is not None:
+        return runtime.retriever.rank_documents(
+            query or pipeline_input.question,
+            top_k=top_k or runtime.top_k,
+            rerank=rerank,
+            dense_only=bm25_weight == 0,
+        )
     results = rank_documents(
         pipeline_input.documents,
         query or pipeline_input.question,
@@ -223,6 +234,7 @@ def generate(
         json_schema=schema,
         temperature=0.0,
         max_tokens=max_tokens,
+        seed=runtime.seed,
     )
     data = completion.data
     if data is None:

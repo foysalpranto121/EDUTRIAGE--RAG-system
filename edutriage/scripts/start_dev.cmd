@@ -1,5 +1,5 @@
 @echo off
-rem Start EduTriage for development: the Django backend (port 8000) and the React app (port 5173),
+rem Start EduTriage for development: the Django backend (port 8001) and the React app (port 5174),
 rem each in its own window. Double-click this file, or run it from any terminal.
 rem To stop a server, close its window (or press Ctrl+C in it).
 setlocal
@@ -18,9 +18,9 @@ if not exist "%ROOT%\frontend\node_modules" (
   popd
 )
 
-start "EduTriage backend - port 8000" /D "%ROOT%\backend" cmd /k .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+start "EduTriage backend - port 8001" /D "%ROOT%\backend" cmd /k .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8001
 start "EduTriage worker" /D "%ROOT%\backend" cmd /k .venv\Scripts\python.exe manage.py run_huey --workers 1
-start "EduTriage app - port 5173" /D "%ROOT%\frontend" cmd /k npm run dev -- --open
+start "EduTriage app - port 5174" /D "%ROOT%\frontend" cmd /k npm run dev -- --open
 
 echo Started the backend, the worker and the app in three new windows.
-echo The app opens in your browser at http://localhost:5173 when it is ready.
+echo The app opens in your browser at http://localhost:5174 when it is ready.

@@ -58,7 +58,7 @@ Full details: [`frontend/README.md`](frontend/README.md).
 
 ### Running it
 
-Double-click `scripts\start_dev.cmd`. It opens three windows — the Django API (port 8000), the Huey worker (one thread) and the Vite dev server (port 5173) — and opens the app in your browser.
+Double-click `scripts\start_dev.cmd`. It opens three windows — the Django API (port 8001), the Huey worker (one thread) and the Vite dev server (port 5174) — and opens the app in your browser.
 
 **The worker is not optional.** Questions and experiments are executed by the Huey worker, not by the API process; without it a posted question stays `queued` forever and the health page reports the worker offline.
 

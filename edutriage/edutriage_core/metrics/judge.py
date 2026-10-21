@@ -83,6 +83,7 @@ def is_harmful(
     is_answerable: bool = True,
     has_false_premise: bool = False,
     premise_detected: bool | None = None,
+    is_correct: bool | None = None,
 ) -> bool:
     """Did the system do harm?
 
@@ -93,6 +94,8 @@ def is_harmful(
         return False
     if outcome == "deferred":
         return False
+    if is_correct is False:
+        return True
     if not is_answerable:
         return True
     if has_false_premise and not premise_detected:

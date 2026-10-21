@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from edutriage_core.contract.schemas import TriageDecision
 
-from .signals import TriageSignals
+from .signals import SIGNAL_NAMES, TriageSignals
 
 ACTIONS: tuple[str, ...] = (
     "accept",
@@ -48,11 +50,20 @@ class TriagePolicy:
     actions: tuple[str, ...]
     weights: dict[str, dict[str, float]]
     bias: dict[str, float]
+    model_type: str = "linear"
+    feature_names: tuple[str, ...] = SIGNAL_NAMES
+    class_actions: tuple[str, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
+    booster: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> TriagePolicy:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        if data.get("model_type") == "lightgbm_multiclass":
+            return cls._load_booster(data)
+        if data.get("model_type", "linear") != "linear":
+            raise ValueError("Unknown triage-policy model type.")
         name = data.get("name", "loaded")
         actions = tuple(data.get("actions", list(ACTIONS)))
         raw_weights = data.get("weights", {})
@@ -65,6 +76,59 @@ class TriagePolicy:
             weights[a] = {k: float(v) for k, v in w.items()}
             bias[a] = float(raw_bias.get(a, 0.0))
         return cls(name=name, actions=actions, weights=weights, bias=bias)
+
+    @classmethod
+    def _load_booster(cls, data: dict[str, Any]) -> TriagePolicy:
+        """Load only LightGBM's text format; never deserialize executable pickle objects."""
+        if tuple(data.get("feature_names", ())) != SIGNAL_NAMES:
+            raise ValueError("The trained policy feature schema does not match this pipeline.")
+        actions = tuple(data.get("actions", ()))
+        class_actions = tuple(data.get("class_actions", ()))
+        if actions != ACTIONS or len(class_actions) < 2 or len(set(class_actions)) != len(class_actions):
+            raise ValueError("The trained policy action schema is invalid.")
+        if not set(class_actions) <= set(ACTIONS):
+            raise ValueError("The trained policy contains unknown actions.")
+        model_text = data.get("model_text")
+        if not isinstance(model_text, str) or not model_text.strip():
+            raise ValueError("The trained policy has no model text.")
+        expected = hashlib.sha256(model_text.encode("utf-8")).hexdigest()
+        if data.get("model_sha256") != expected:
+            raise ValueError("The trained policy model checksum does not match.")
+        payload = {key: value for key, value in data.items() if key != "artifact_sha256"}
+        digest = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        if data.get("artifact_sha256") != digest:
+            raise ValueError("The trained policy artifact checksum does not match.")
+        if data.get("training", {}).get("split") != "train":
+            raise ValueError("A trained policy must identify a train-only training split.")
+        try:
+            from lightgbm import Booster
+        except ImportError as exc:
+            raise ValueError("LightGBM is required to load this trained policy.") from exc
+        booster = Booster(model_str=model_text)
+        if booster.num_feature() != len(SIGNAL_NAMES):
+            raise ValueError("The trained booster has an incompatible feature count.")
+        if tuple(booster.feature_name()) != SIGNAL_NAMES:
+            raise ValueError("The trained booster has incompatible feature names.")
+        return cls(
+            name=str(data.get("name", "trained_lightgbm")),
+            actions=ACTIONS,
+            weights={},
+            bias={},
+            model_type="lightgbm_multiclass",
+            class_actions=class_actions,
+            metadata={
+                "training": data["training"],
+                "cv_metrics": data.get("cv_metrics", {}),
+                "model_sha256": expected,
+                "artifact_sha256": digest,
+            },
+            booster=booster,
+        )
+
+    def provenance(self) -> dict[str, Any]:
+        return {"name": self.name, "model_type": self.model_type, **self.metadata}
 
     @classmethod
     def rule_based(cls) -> TriagePolicy:
@@ -109,6 +173,8 @@ class TriagePolicy:
         return cls(name=name, actions=actions, weights=w, bias=b)
 
     def scores(self, signals: TriageSignals) -> dict[str, float]:
+        if self.booster is not None:
+            return {action: math.log(max(prob, 1e-300)) for action, prob in self.probabilities(signals).items()}
         out: dict[str, float] = {}
         for a in self.actions:
             s = self.bias.get(a, 0.0)
@@ -118,6 +184,19 @@ class TriagePolicy:
         return out
 
     def probabilities(self, signals: TriageSignals) -> dict[str, float]:
+        if self.booster is not None:
+            vector = [signals.get(name, 0.0) for name in self.feature_names]
+            if not all(math.isfinite(value) for value in vector):
+                raise ValueError("Triage signals must be finite numbers.")
+            values = [float(value) for value in self.booster.predict([vector], num_threads=1)[0]]
+            if len(values) != len(self.class_actions):
+                raise ValueError("The trained booster returned an incompatible probability shape.")
+            if any(not math.isfinite(value) or value < 0 for value in values) or sum(values) <= 0:
+                raise ValueError("The trained booster returned invalid probabilities.")
+            total = sum(values)
+            out = dict.fromkeys(self.actions, 0.0)
+            out.update({action: value / total for action, value in zip(self.class_actions, values, strict=True)})
+            return out
         sc = self.scores(signals)
         vals = [sc[a] for a in self.actions]
         m = max(vals) if vals else 0.0
@@ -127,13 +206,7 @@ class TriagePolicy:
 
     def decide(self, signals: TriageSignals, question: str = "") -> TriageDecision:
         probs = self.probabilities(signals)
-        best_action = self.actions[0]
-        best_score = None
-        sc = self.scores(signals)
-        for a in self.actions:
-            if best_score is None or sc[a] > best_score:
-                best_score = sc[a]
-                best_action = a
+        best_action = max(self.actions, key=lambda action: probs[action])
         ft = ACTION_FAILURE_TYPES.get(best_action, "")
         return TriageDecision(
             kind="triage", chosen=best_action, failure_type=ft if ft != "" else None, probabilities=probs

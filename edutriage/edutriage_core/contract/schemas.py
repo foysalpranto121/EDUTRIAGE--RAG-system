@@ -88,6 +88,7 @@ class PipelineInput:
     # never imports Django.  The caller fills the learner's scope and the
     # held-out lessons are already excluded.
     documents: list[Document] = field(default_factory=list)
+    seed: int = 42
 
 
 # ---------------------------------------------------------------------------
@@ -150,6 +151,7 @@ class PipelineOutput:
     failure_type: str | None = None  # one of FAILURE_TYPES or None
     cost: CostOut = field(default_factory=CostOut)
     error: dict[str, str] | None = None  # {"code": …, "message": …}
+    provenance: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

@@ -2,87 +2,90 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens — neutral, Geist-style palette. Light values first, dark overrides below. */
+/* AutomaTex — warm paper, typeset ink, and a botanical teal accent. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --surface: #fafafa;
-  --subtle: #f4f4f5;
-  --hover: #f2f2f2;
-  --muted-foreground: #666666;
-  --faint-foreground: #8f8f8f;
-  --border: #ebebeb;
-  --border-strong: #d6d6d6;
-  --popover: #ffffff;
-  --primary: #171717;
-  --primary-foreground: #ffffff;
-  --ring: #0a72ef;
+  --background: #f5f4ee;
+  --foreground: #23342f;
+  --surface: #eeeee5;
+  --card: #fffef9;
+  --subtle: #e7ece3;
+  --hover: #e6eae0;
+  --muted-foreground: #5c6c63;
+  --faint-foreground: #69796e;
+  --border: #dce0d4;
+  --border-strong: #bdc8b8;
+  --popover: #fffef9;
+  --primary: #176c58;
+  --primary-foreground: #fffef9;
+  --ring: #22836b;
+  color-scheme: light;
 
-  --blue: #0062d1;
-  --blue-bg: #eef6ff;
-  --blue-border: #cbe2ff;
-  --green: #127c3c;
-  --green-bg: #ecfdf2;
-  --green-border: #c3ecd0;
-  --amber: #a04f00;
-  --amber-bg: #fff6e5;
-  --amber-border: #fbdfa7;
-  --red: #c8102e;
-  --red-bg: #fff0f0;
-  --red-border: #ffd0d3;
-  --purple: #7a2bd1;
-  --purple-bg: #f8f0ff;
-  --purple-border: #e6d2fb;
+  --blue: #286582;
+  --blue-bg: #eaf1f3;
+  --blue-border: #c4dae2;
+  --green: #236342;
+  --green-bg: #edf3e8;
+  --green-border: #cadbc2;
+  --amber: #8c5a17;
+  --amber-bg: #f8f0dc;
+  --amber-border: #e8d5a8;
+  --red: #b04438;
+  --red-bg: #faeee8;
+  --red-border: #edc7bb;
+  --purple: #72527d;
+  --purple-bg: #f1edf4;
+  --purple-border: #d8cbe2;
 
-  --chart-1: #0a72ef;
-  --chart-2: #7a2bd1;
-  --chart-3: #12a150;
-  --chart-4: #e8890c;
-  --chart-5: #d6337a;
-  --chart-6: #8f8f8f;
+  --chart-1: #22836b;
+  --chart-2: #8570a6;
+  --chart-3: #719449;
+  --chart-4: #b98739;
+  --chart-5: #b86c63;
+  --chart-6: #648591;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 2px 3px rgba(28, 53, 40, 0.035);
+  --shadow-md: 0 6px 20px rgba(28, 53, 40, 0.055), 0 1px 3px rgba(28, 53, 40, 0.04);
+  --shadow-lg: 0 18px 48px rgba(28, 53, 40, 0.12), 0 3px 8px rgba(28, 53, 40, 0.04);
 }
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #ededed;
-  --surface: #0f0f0f;
-  --subtle: #1a1a1a;
-  --hover: #1f1f1f;
-  --muted-foreground: #a1a1a1;
-  --faint-foreground: #707070;
-  --border: #262626;
-  --border-strong: #363636;
-  --popover: #111111;
-  --primary: #ededed;
-  --primary-foreground: #0a0a0a;
-  --ring: #3b8eff;
+  --background: #13211d;
+  --foreground: #ebece1;
+  --surface: #192a23;
+  --card: #1d3028;
+  --subtle: #263c31;
+  --hover: #2c4338;
+  --muted-foreground: #a8b8aa;
+  --faint-foreground: #93a997;
+  --border: #30463a;
+  --border-strong: #4c6655;
+  --popover: #21362c;
+  --primary: #a9d9bd;
+  --primary-foreground: #16392a;
+  --ring: #a9d9bd;
 
-  --blue: #52a8ff;
-  --blue-bg: #0b1a2e;
-  --blue-border: #12345c;
-  --green: #4ade80;
-  --green-bg: #0b2416;
-  --green-border: #14482a;
-  --amber: #f5b544;
-  --amber-bg: #2a1c05;
-  --amber-border: #4d3510;
-  --red: #ff6b70;
-  --red-bg: #2b0e11;
-  --red-border: #55181e;
-  --purple: #c48cff;
-  --purple-bg: #1f1030;
-  --purple-border: #3e1f63;
+  --blue: #9dc6d7;
+  --blue-bg: #1b303a;
+  --blue-border: #365466;
+  --green: #b0d6a2;
+  --green-bg: #223924;
+  --green-border: #3f5c3d;
+  --amber: #dfbf7a;
+  --amber-bg: #3b321f;
+  --amber-border: #625232;
+  --red: #e9a295;
+  --red-bg: #402a26;
+  --red-border: #6e433b;
+  --purple: #c7b4dd;
+  --purple-bg: #322b40;
+  --purple-border: #514365;
 
-  --chart-1: #3b8eff;
-  --chart-2: #b07cff;
-  --chart-3: #3ccf74;
-  --chart-4: #f2a33a;
-  --chart-5: #f0609e;
-  --chart-6: #8a8a8a;
+  --chart-1: #9ccfb4;
+  --chart-2: #b7a0d0;
+  --chart-3: #a4c580;
+  --chart-4: #dbba76;
+  --chart-5: #d69589;
+  --chart-6: #86b4c3;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
@@ -94,6 +97,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-card: var(--card);
   --color-subtle: var(--subtle);
   --color-hover: var(--hover);
   --color-muted-foreground: var(--muted-foreground);
@@ -123,6 +127,7 @@
 
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
 
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
@@ -169,6 +174,11 @@
     text-wrap: balance;
     letter-spacing: -0.02em;
   }
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+  }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -178,6 +188,51 @@
   }
   button:disabled {
     cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .automatex-sidebar {
+    --background: #172e26;
+    --foreground: #eff2e8;
+    --surface: #172e26;
+    --subtle: #2a4537;
+    --hover: #253f32;
+    --muted-foreground: #b6c8b8;
+    --faint-foreground: #9eb8a5;
+    --border: #304c3b;
+    --border-strong: #4b6955;
+    --primary: #b5dfc5;
+    --primary-foreground: #173b29;
+    --ring: #b5dfc5;
+    background-color: var(--surface);
+    color: var(--foreground);
+  }
+  .dark .automatex-sidebar {
+    --background: #0e1d17;
+    --surface: #0e1d17;
+  }
+  .automatex-topbar {
+    background-color: color-mix(in srgb, var(--background) 92%, transparent);
+  }
+  .automatex-eyebrow,
+  .automatex-theme-label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.6;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .automatex-eyebrow {
+    color: var(--primary);
+  }
+  .automatex-theme-label {
+    color: var(--muted-foreground);
+  }
+  .automatex-rule {
+    height: 1px;
+    background-color: var(--border);
   }
 }
 

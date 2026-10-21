@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("rounded-lg border border-border bg-background shadow-sm", className)}
+      className={cn("rounded-xl border border-border bg-card shadow-sm", className)}
       {...props}
     />
   );
@@ -30,7 +30,7 @@ export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDiv
   return (
     <div
       className={cn(
-        "flex items-center gap-3 rounded-b-lg border-t border-border bg-surface px-5 py-3",
+        "flex items-center gap-3 rounded-b-xl border-t border-border bg-surface px-5 py-3",
         className,
       )}
       {...props}

@@ -46,19 +46,28 @@ export default function AskPage() {
   }
 
   return (
-    <PageContainer className="max-w-3xl">
-      <div className="pt-4 text-center sm:pt-10">
-        <div className="mx-auto mb-5 flex size-11 items-center justify-center rounded-xl border border-border bg-surface shadow-sm">
-          <BookOpenCheck className="size-5" />
+    <PageContainer className="max-w-4xl pb-12">
+      <div className="pt-2 sm:pt-8">
+        <div className="mb-6 flex items-center gap-3">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <BookOpenCheck className="size-[18px]" aria-hidden />
+          </span>
+          <p className="automatex-eyebrow">Your study workspace</p>
         </div>
-        <h1 className="text-3xl font-semibold tracking-tight">What do you want to understand?</h1>
-        <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
+        <h1 className="max-w-2xl font-[family-name:var(--font-display)] text-4xl font-normal leading-[1.14] tracking-tight sm:text-5xl">
+          What do you want to understand?
+        </h1>
+        <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
           Answers come from your textbook. Every sentence links to the passage it's based on, and the tutor tells you when a
           topic isn't in your course.
         </p>
       </div>
 
-      <div className="mt-8 grid gap-4 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+      <div className="mt-8 grid gap-5 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
+        <div className="flex items-center gap-3 border-b border-border pb-4">
+          <span className="font-mono text-xs text-primary" aria-hidden>01 /</span>
+          <h2 className="text-sm font-medium">Start with your course</h2>
+        </div>
         <ScopeSelector value={scope} onChange={onScope} />
         <Composer
           autoFocus
@@ -71,13 +80,13 @@ export default function AskPage() {
       </div>
 
       {suggestions && suggestions.length > 0 && (
-        <section className="mt-6" aria-labelledby="try-heading">
-          <h2 id="try-heading" className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Sparkles className="size-3.5" />
+        <section className="mt-7" aria-labelledby="try-heading">
+          <h2 id="try-heading" className="mb-3 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Sparkles className="size-3.5 text-primary" aria-hidden />
             Try asking
           </h2>
           <div className="grid gap-2 sm:grid-cols-2">
-            {suggestions.map((s) => (
+            {suggestions.map((s, index) => (
               <button
                 key={s.question}
                 type="button"
@@ -85,27 +94,32 @@ export default function AskPage() {
                   setDraft(s.question);
                   requestAnimationFrame(() => document.getElementById("composer")?.focus());
                 }}
-                className="group flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3.5 py-3 text-left text-[13px] shadow-sm transition-colors hover:border-border-strong hover:bg-surface"
+                className="group flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card px-4 py-4 text-left text-[13px] transition-[border-color,background-color] hover:border-primary/35 hover:bg-primary/5"
               >
-                <span className="font-medium leading-snug">{s.question}</span>
+                <span className="pt-0.5 font-mono text-[11px] text-faint" aria-hidden>
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span className="min-w-0 flex-1 leading-relaxed">{s.question}</span>
                 {isMockMode && TAG_LABEL[s.tag] && (
                   <Badge tone={TAG_LABEL[s.tag].tone} className="mt-px shrink-0">
                     {TAG_LABEL[s.tag].label}
                   </Badge>
                 )}
+                <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-faint transition-colors group-hover:text-primary" aria-hidden />
               </button>
             ))}
           </div>
         </section>
       )}
 
-      <section className="mt-12" aria-labelledby="recent-heading">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 id="recent-heading" className="text-sm font-semibold">
+      <section className="mt-10 border-t border-border pt-6" aria-labelledby="recent-heading">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="recent-heading" className="text-sm font-medium">
             Recent conversations
           </h2>
-          <Link to="/history" className="text-[13px] text-muted-foreground hover:text-foreground">
+          <Link to="/history" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-primary">
             View history
+            <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
         {isLoading ? (
@@ -114,12 +128,12 @@ export default function AskPage() {
             <Skeleton className="h-16" />
           </div>
         ) : !conversations?.length ? (
-          <div className="flex items-center gap-3 rounded-lg border border-dashed border-border-strong px-4 py-5 text-[13px] text-muted-foreground">
-            <MessagesSquare className="size-4" />
+          <div className="flex items-center gap-3 rounded-xl border border-dashed border-border-strong bg-card/60 px-4 py-5 text-[13px] text-muted-foreground">
+            <MessagesSquare className="size-4 shrink-0 text-primary" aria-hidden />
             Your conversations will appear here.
           </div>
         ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background shadow-sm">
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm">
             {conversations.slice(0, 6).map((c) => (
               <li key={c.id}>
                 <Link to={`/ask/${c.id}`} className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface">

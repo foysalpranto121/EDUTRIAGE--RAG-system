@@ -41,11 +41,11 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const user = useUser();
   const groups = navFor(user.role);
   return (
-    <nav className="flex flex-col gap-5 px-3" aria-label="Main">
+    <nav className="flex flex-col gap-7 px-4" aria-label="Main">
       {groups.map((g) => (
         <div key={g.label}>
-          <p className="mb-1 px-2 text-[11px] font-medium uppercase tracking-wider text-faint">{g.label}</p>
-          <ul className="flex flex-col gap-0.5">
+          <p className="mb-2 px-3 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">{g.label}</p>
+          <ul className="flex flex-col gap-1">
             {g.items.map((item) => (
               <li key={item.to}>
                 <NavLink
@@ -54,8 +54,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   onClick={onNavigate}
                   className={({ isActive }) =>
                     cn(
-                      "group flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
-                      isActive && "bg-subtle text-foreground",
+                      "group flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                      isActive && "bg-primary/12 text-primary ring-1 ring-inset ring-primary/15",
                     )
                   }
                 >
@@ -103,7 +103,7 @@ function UserMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex w-full items-center gap-2.5 rounded-md p-2 text-left transition-colors hover:bg-hover">
+        <button className="flex w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover:bg-hover">
           <Avatar name={user.display_name} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium">{user.display_name}</span>
@@ -146,15 +146,16 @@ function UserMenu() {
 function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-2 px-5">
-        <Link to="/" onClick={onNavigate} className="rounded-md">
+      <div className="flex min-h-24 shrink-0 flex-col justify-center gap-2 px-7">
+        <Link to="/" onClick={onNavigate} className="w-fit rounded-md">
           <Logo />
         </Link>
+        <p className="pl-[43px] font-mono text-[10px] uppercase tracking-[0.18em] text-faint">AutomaTex</p>
       </div>
-      <div className="scrollbar-thin flex-1 overflow-y-auto py-3">
+      <div className="scrollbar-thin flex-1 overflow-y-auto pb-6 pt-3">
         <SidebarNav onNavigate={onNavigate} />
       </div>
-      <div className="border-t border-border p-2">
+      <div className="border-t border-border p-3">
         <UserMenu />
       </div>
     </div>
@@ -184,7 +185,7 @@ function HealthIndicator() {
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const crumbs = useCrumbState();
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
+    <header className="automatex-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
       <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onMenu} aria-label="Open navigation">
         <Menu />
       </Button>
@@ -208,6 +209,10 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
         </ol>
       </nav>
       <div className="flex items-center gap-2">
+        <span className="automatex-theme-label mr-3 hidden items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground xl:inline-flex">
+          <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+          AutomaTex
+        </span>
         {isMockMode && (
           <Tooltip content="The app is using the in-browser mock API. Data and metrics are synthetic samples.">
             <span>
@@ -239,16 +244,16 @@ export function AppShell() {
         >
           Skip to content
         </a>
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-border bg-surface lg:block">
+        <aside className="automatex-sidebar fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-border bg-surface lg:block">
           <SidebarInner />
         </aside>
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="w-64 bg-surface p-0" aria-describedby={undefined}>
+          <SheetContent side="left" className="automatex-sidebar w-72 bg-surface p-0" aria-describedby={undefined}>
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SidebarInner onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
         </Sheet>
-        <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
+        <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
           <Topbar onMenu={() => setMobileOpen(true)} />
           <main id="main" className="flex-1">
             <Outlet />

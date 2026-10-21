@@ -16,16 +16,16 @@ python -m venv .venv
 copy .env.example .env      # then set DJANGO_SECRET_KEY and DB_PASSWORD
 .venv\Scripts\python manage.py migrate
 .venv\Scripts\python manage.py seed_demo
-.venv\Scripts\python manage.py runserver
+.venv\Scripts\python manage.py runserver 127.0.0.1:8001
 ```
 
-- API: <http://localhost:8000/api/v1/>
-- Swagger UI: <http://localhost:8000/api/v1/docs/> (raw schema at `/api/v1/schema/`)
-- Django admin: <http://localhost:8000/admin/> (user management happens here)
+- API: <http://localhost:8001/api/v1/>
+- Swagger UI: <http://localhost:8001/api/v1/docs/> (raw schema at `/api/v1/schema/`)
+- Django admin: <http://localhost:8001/admin/> (user management happens here)
 
 ### Daily start
 
-After setup, double-click `edutriage\scripts\start_dev.cmd`, or run it from any terminal. It opens three windows — the backend (port 8000), the Huey worker and the app (port 5173) — and opens the app in your browser. Close a window to stop that server.
+After setup, double-click `edutriage\scripts\start_dev.cmd`, or run it from any terminal. It opens three windows — the backend (port 8001), the Huey worker and the app (port 5174) — and opens the app in your browser. Close a window to stop that server.
 
 Always run backend commands from `edutriage\backend` with `.venv\Scripts\python`. A plain `python` (for example Conda's `(base)`) doesn't have Django installed.
 
@@ -65,7 +65,7 @@ It also loads the five demo textbooks with their suggested questions, four corpu
 
 ## Using it from the frontend
 
-`npm run dev` uses this backend by default (`VITE_USE_MOCKS=false` in `frontend/.env.development`). The Vite dev server proxies `/api` to `http://localhost:8000`, so start Django **and the worker** first.
+`npm run dev` uses this backend by default (`VITE_USE_MOCKS=false` in `frontend/.env.development`). The Vite dev server proxies `/api` to `http://localhost:8001` by default; set `VITE_BACKEND_PORT` to choose another local backend port. Start Django **and the worker** first.
 
 ## Endpoints (all under `/api/v1/`)
 
@@ -179,7 +179,7 @@ It also loads the five demo textbooks with their suggested questions, four corpu
   * `SEARCH_DENSE_WEIGHT` (default `0.5`)
 * **Example**:
 ```bash
-curl "http://localhost:8000/api/v1/search/?corpus_id=1&q=moon" \
+curl "http://localhost:8001/api/v1/search/?corpus_id=1&q=moon" \
   -H "Authorization: Bearer <access_token>"
 ```
 

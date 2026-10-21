@@ -117,7 +117,7 @@ STATIC_ROOT = DATA_DIR / "static"
 STATIC_URL = "static/"
 
 CORS_ALLOWED_ORIGINS = env.list(
-    "CORS_ALLOWED_ORIGINS", default=["http://localhost:5173", "http://127.0.0.1:5173"]
+    "CORS_ALLOWED_ORIGINS", default=["http://localhost:5174", "http://127.0.0.1:5174"]
 )
 CORS_URLS_REGEX = r"^/api/.*$"
 
@@ -192,7 +192,7 @@ GATE_LAMBDA_HAT = env.float("GATE_LAMBDA_HAT", default=0.50)
 HUEY_FAST_MOCK = env.bool("HUEY_FAST_MOCK", default=False)
 
 # Where the React app runs; the API server's root page links to it.
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5174")
 
 # Huey queue (plan §7.4): SqliteHuey – no Redis or Docker needed, works on Windows.
 # Job messages go to a small SQLite file in data/; all results go to PostgreSQL.

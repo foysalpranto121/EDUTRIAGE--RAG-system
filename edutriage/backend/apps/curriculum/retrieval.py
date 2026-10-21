@@ -12,11 +12,19 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
 from edutriage_core.retrieval.documents import Document
 from edutriage_core.retrieval.search import Retriever
+from edutriage_core.retrieval.semantic import (
+    LocalCrossEncoder,
+    LocalSentenceEncoder,
+    SemanticBackendUnavailable,
+    SemanticRetriever,
+    document_fingerprint,
+)
 
 from .models import Chunk, CorpusVersion, Textbook
 
@@ -24,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # In-process cache: corpus id -> (fingerprint, retriever).  The fingerprint is a
 # cheap signal that the corpus changed, so a rebuilt index is not served stale.
-_retriever_cache: dict[int, tuple[tuple[int, int, int], Retriever]] = {}
+_retriever_cache: dict[int, tuple[tuple, Retriever | SemanticRetriever]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +165,7 @@ def save_index_artifact(corpus: CorpusVersion, documents: list[Document]) -> Pat
         "name": corpus.name,
         "chunk_count": len(documents),
         "fingerprint": list(corpus_fingerprint(corpus)),
+        "content_sha256": document_fingerprint(documents),
         "documents": [doc.to_dict() for doc in documents],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -184,19 +193,84 @@ def _fingerprint(documents: list[Document]) -> tuple[int, int, int]:
     )
 
 
-def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever:
+@lru_cache(maxsize=2)
+def _embedding_model(path: str, device: str, instruction: str) -> LocalSentenceEncoder:
+    return LocalSentenceEncoder(path, device=device, query_instruction=instruction)
+
+
+@lru_cache(maxsize=2)
+def _reranker_model(path: str, device: str) -> LocalCrossEncoder:
+    return LocalCrossEncoder(path, device=device)
+
+
+def configured_retriever(
+    documents: list[Document], *, strict: bool = False
+) -> Retriever | SemanticRetriever:
+    """Construct the selected backend over already-filtered learner documents.
+
+    Research callers set ``strict=True``. A missing semantic stack then raises
+    instead of silently producing lexical results under a semantic label.
+    """
+    backend = getattr(settings, "RETRIEVAL_BACKEND", "lexical")
+    if backend not in {"lexical", "semantic"}:
+        raise ValueError(f"Unknown retrieval backend: {backend}")
+    if backend == "lexical":
+        if strict:
+            raise SemanticBackendUnavailable("Research retrieval requires RETRIEVAL_BACKEND=semantic")
+        return Retriever(documents)
+    device = str(getattr(settings, "RETRIEVAL_DEVICE", "cpu"))
+    default_models = Path(getattr(settings, "VERIFIER_MODEL_DIR", Path(settings.DATA_DIR) / "models"))
+    embedding_path = str(getattr(settings, "EMBEDDING_MODEL_PATH", default_models / "embedding"))
+    reranker_path = str(getattr(settings, "RERANKER_MODEL_PATH", default_models / "reranker"))
+    instruction = str(
+        getattr(
+            settings,
+            "EMBEDDING_QUERY_INSTRUCTION",
+            "Represent this sentence for searching relevant passages: ",
+        )
+    )
+    try:
+        return SemanticRetriever(
+            documents,
+            _embedding_model(embedding_path, device, instruction),
+            _reranker_model(reranker_path, device),
+            candidate_k=int(getattr(settings, "RETRIEVAL_CANDIDATE_K", 20)),
+            rrf_k=int(getattr(settings, "RETRIEVAL_RRF_K", 60)),
+            strict=strict,
+        )
+    except SemanticBackendUnavailable:
+        if strict:
+            raise
+        logger.warning("Semantic retrieval is unavailable; using explicitly attested lexical retrieval")
+        retriever = Retriever(documents)
+        retriever.fallbacks.append("semantic_backend_unavailable")
+        return retriever
+
+
+def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever | SemanticRetriever:
     """A cached retriever for a corpus version. The fingerprint invalidates it."""
-    fingerprint = _fingerprint(documents)
+    strict = bool(getattr(settings, "RESEARCH_STRICT", False))
+    fingerprint = (
+        document_fingerprint(documents),
+        str(getattr(settings, "RETRIEVAL_BACKEND", "lexical")),
+        str(getattr(settings, "EMBEDDING_MODEL_PATH", "")),
+        str(getattr(settings, "RERANKER_MODEL_PATH", "")),
+        int(getattr(settings, "RETRIEVAL_CANDIDATE_K", 20)),
+        int(getattr(settings, "RETRIEVAL_RRF_K", 60)),
+        strict,
+    )
     cached = _retriever_cache.get(corpus_id)
     if cached is not None and cached[0] == fingerprint:
         return cached[1]
-    retriever = Retriever(documents)
+    retriever = configured_retriever(documents, strict=strict)
     _retriever_cache[corpus_id] = (fingerprint, retriever)
     return retriever
 
 
 def clear_retriever_cache() -> None:
     _retriever_cache.clear()
+    _embedding_model.cache_clear()
+    _reranker_model.cache_clear()
 
 
 def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Document]:
@@ -204,13 +278,18 @@ def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Doc
     corpus = CorpusVersion.objects.get(pk=corpus_id)
     payload = read_index_artifact(corpus_id)
     if payload is not None:
-        stored = payload.get("fingerprint")
-        if stored is None or tuple(stored) == corpus_fingerprint(corpus):
-            documents = [Document.from_dict(entry) for entry in payload.get("documents", [])]
+        documents = [Document.from_dict(entry) for entry in payload.get("documents", [])]
+        current_documents = documents_for_corpus(corpus)
+        # Content hashes detect equal-length edits and changed hold-out sets;
+        # legacy count/max-id/length fingerprints cannot detect those changes.
+        if document_fingerprint(documents) == document_fingerprint(current_documents):
             if max_chapter is None:
                 return documents
             return [doc for doc in documents if doc.chapter_number <= max_chapter]
         logger.info("Index artifact for corpus %s is stale; using the database", corpus_id)
+        if max_chapter is None:
+            return current_documents
+        return [doc for doc in current_documents if doc.chapter_number <= max_chapter]
     return documents_for_corpus(corpus, max_chapter=max_chapter)
 
 

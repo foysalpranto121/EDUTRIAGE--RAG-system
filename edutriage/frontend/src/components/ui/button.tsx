@@ -5,13 +5,13 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-150 select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-150 select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/88 shadow-sm",
         secondary:
-          "border border-border bg-background text-foreground hover:bg-hover hover:border-border-strong shadow-sm",
+          "border border-border bg-card text-foreground hover:bg-hover hover:border-border-strong shadow-sm",
         ghost: "text-foreground hover:bg-hover",
         muted: "text-muted-foreground hover:bg-hover hover:text-foreground",
         destructive: "bg-red text-white hover:bg-red/90 shadow-sm dark:text-black",

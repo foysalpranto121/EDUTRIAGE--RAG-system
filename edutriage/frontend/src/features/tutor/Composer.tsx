@@ -46,7 +46,7 @@ export function Composer({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border bg-background shadow-sm transition-[border-color,box-shadow] focus-within:border-foreground/30 focus-within:ring-[3px] focus-within:ring-ring/15",
+        "rounded-xl border border-border-strong bg-background/70 transition-[border-color,box-shadow] focus-within:border-primary/45 focus-within:ring-[3px] focus-within:ring-primary/10",
         className,
       )}
     >
@@ -68,9 +68,9 @@ export function Composer({
             submit();
           }
         }}
-        className="block max-h-[180px] min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] leading-6 outline-none placeholder:text-faint disabled:opacity-60"
+        className="block max-h-[180px] min-h-[88px] w-full resize-none bg-transparent px-4 pt-4 text-[15px] leading-6 outline-none placeholder:text-faint disabled:opacity-60"
       />
-      <div className="flex items-center gap-3 px-3 pb-3 pt-1">
+      <div className="flex items-center gap-3 px-3 pb-3 pt-2">
         <span className="hidden items-center gap-1 text-xs text-faint sm:inline-flex">
           <Kbd>Enter</Kbd> to send · <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> new line
         </span>
@@ -79,7 +79,7 @@ export function Composer({
         </span>
         <Button
           size="icon-sm"
-          className="rounded-lg"
+          className="rounded-lg shadow-sm"
           onClick={submit}
           disabled={!value.trim() || disabled || value.length > max}
           loading={loading}

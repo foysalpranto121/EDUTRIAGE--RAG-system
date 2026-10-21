@@ -15,7 +15,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     // Keep the browser-test server separate from the normal Vite development
-    // port (5173). This makes `npm run test:e2e` reliable while a developer is
+    // port (5174). This makes `npm run test:e2e` reliable while a developer is
     // already running the app locally.
     baseURL: "http://127.0.0.1:4173",
     trace: "retain-on-failure",
