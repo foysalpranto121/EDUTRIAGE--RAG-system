@@ -26,9 +26,9 @@ DEFAULT_RATIOS = {"train": 0.6, "dev": 0.1, "calibration": 0.15, "test": 0.15}
 
 
 def canonical_bytes(value: Any) -> bytes:
-    return (json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode(
-        "utf-8"
-    )
+    return (
+        json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
+    ).encode("utf-8")
 
 
 def sha256(value: bytes) -> str:
@@ -84,6 +84,7 @@ def _bool(value: Any, *, default: bool) -> bool:
 
 def _normalise(raw: Mapping, source: str) -> dict:
     record = dict(raw)
+    item_source = str(raw.get("source") or source).strip()
     external_id = str(raw.get("external_id") or raw.get("id") or "").strip()
     question = str(raw.get("question") or "").strip()
     group = str(raw.get("group_id") or raw.get("textbook_id") or raw.get("lesson_group") or "").strip()
@@ -106,9 +107,9 @@ def _normalise(raw: Mapping, source: str) -> dict:
     record.update(
         external_id=external_id,
         question=question,
-        source=source,
+        source=item_source,
         group_id=group,
-        group_key=f"{source}:{group}",
+        group_key=f"{item_source}:{group}",
         split=split,
         options=options,
         is_answerable=_bool(raw.get("is_answerable"), default=True),
@@ -164,10 +165,14 @@ def freeze_release(
     if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
         raise ValueError("source_sha256 must identify the exact original input bytes.")
     ratio_map = dict(DEFAULT_RATIOS if ratios is None else ratios)
-    if set(ratio_map) != set(SPLITS) or any(
-        not math.isfinite(value) or value < 0 for value in ratio_map.values()
-    ) or not math.isclose(sum(ratio_map.values()), 1.0, abs_tol=1e-9):
-        raise ValueError("Split ratios must be finite, nonnegative train/dev/calibration/test values summing to 1.")
+    if (
+        set(ratio_map) != set(SPLITS)
+        or any(not math.isfinite(value) or value < 0 for value in ratio_map.values())
+        or not math.isclose(sum(ratio_map.values()), 1.0, abs_tol=1e-9)
+    ):
+        raise ValueError(
+            "Split ratios must be finite, nonnegative train/dev/calibration/test values summing to 1."
+        )
     records = [_normalise(row, source) for row in rows]
     if not records:
         raise ValueError("The release contains no questions.")
@@ -175,13 +180,18 @@ def freeze_release(
     questions: set[str] = set()
     group_splits: dict[str, str] = {}
     for record in records:
-        if record["external_id"] in ids:
+        record_id = f"{record['source']}:{record['external_id']}"
+        if record_id in ids:
             raise ValueError(f"Duplicate original external_id {record['external_id']!r}.")
         key = question_key(record["question"])
         if key in questions:
             raise ValueError(f"Duplicate normalised question: {record['external_id']}.")
-        ids.add(record["external_id"])
+        ids.add(record_id)
         questions.add(key)
+        if record["source"] != source and not (record.get("source_revision") and record.get("license_note")):
+            raise ValueError("Mixed-source rows require their own source_revision and license_note.")
+        record["source_revision"] = record.get("source_revision") or source_revision
+        record["license_note"] = record.get("license_note") or license_note
         group, split = record["group_key"], record["split"]
         if split:
             if group in group_splits and group_splits[group] != split:
@@ -216,6 +226,12 @@ def freeze_release(
         "source_revision": source_revision,
         "license_note": license_note,
         "source_sha256": source_sha256,
+        "sources": [
+            {"source": name, "revision": revision, "license_note": license_text}
+            for name, revision, license_text in sorted(
+                {(row["source"], row["source_revision"], row["license_note"]) for row in records}
+            )
+        ],
         "seed": seed,
         "split_method": "sha256_group_v1_with_preserved_explicit_splits",
         "ratios": {split: ratio_map[split] for split in SPLITS},
@@ -238,6 +254,7 @@ def verify_release(directory: str | Path) -> dict:
         raise ValueError("Release manifest SHA-256 does not match its content.")
     if set(manifest.get("splits", {})) != set(SPLITS):
         raise ValueError("Release manifest must describe all four splits.")
+    all_rows = []
     for split in SPLITS:
         info = manifest["splits"][split]
         if info["file"] != f"{split}.jsonl":
@@ -248,4 +265,17 @@ def verify_release(directory: str | Path) -> dict:
         rows = parse_source(raw, info["file"])
         if len(rows) != info["count"] or any(row.get("split") != split for row in rows):
             raise ValueError(f"Frozen {split} rows/count do not match the manifest.")
+        all_rows.extend(rows)
+    rebuilt = freeze_release(
+        all_rows,
+        name=manifest["release_name"],
+        source=manifest["source"],
+        source_revision=manifest["source_revision"],
+        license_note=manifest["license_note"],
+        source_sha256=manifest["source_sha256"],
+        seed=manifest["seed"],
+        ratios=manifest["ratios"],
+    )
+    if rebuilt.manifest != manifest:
+        raise ValueError("Release metadata, counts, groups or row identities are inconsistent.")
     return manifest

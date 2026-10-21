@@ -81,9 +81,10 @@ class Retriever:
         bm25_weight: float = DEFAULT_BM25_WEIGHT,
         dense_weight: float = DEFAULT_DENSE_WEIGHT,
         rerank: bool = True,
+        dense_only: bool = False,
     ) -> list[dict]:
         """The same enriched result interface as the optional semantic ranker."""
-        ranked = self.search(query, top_k, bm25_weight, dense_weight)
+        ranked = self.search(query, top_k, 0.0 if dense_only else bm25_weight, dense_weight)
         return _enrich(self, query, ranked)
 
 
@@ -105,9 +106,7 @@ def search(
     dense_weight: float = DEFAULT_DENSE_WEIGHT,
 ) -> list[tuple[int, float]]:
     """One-shot search over a document collection."""
-    return Retriever(documents).search(
-        query, top_k=top_k, bm25_weight=bm25_weight, dense_weight=dense_weight
-    )
+    return Retriever(documents).search(query, top_k=top_k, bm25_weight=bm25_weight, dense_weight=dense_weight)
 
 
 def rank_documents(

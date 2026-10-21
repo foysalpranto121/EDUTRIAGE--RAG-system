@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import math
 import os
 from dataclasses import dataclass, field
@@ -60,6 +60,8 @@ class TriagePolicy:
     def load(cls, path: str | os.PathLike[str]) -> TriagePolicy:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("A triage-policy artifact must be a JSON object.")
         if data.get("model_type") == "lightgbm_multiclass":
             return cls._load_booster(data)
         if data.get("model_type", "linear") != "linear":
@@ -100,13 +102,16 @@ class TriagePolicy:
         ).hexdigest()
         if data.get("artifact_sha256") != digest:
             raise ValueError("The trained policy artifact checksum does not match.")
-        if data.get("training", {}).get("split") != "train":
+        if not isinstance(data.get("training"), dict) or data["training"].get("split") != "train":
             raise ValueError("A trained policy must identify a train-only training split.")
         try:
             from lightgbm import Booster
-        except ImportError as exc:
+        except (ImportError, OSError) as exc:
             raise ValueError("LightGBM is required to load this trained policy.") from exc
-        booster = Booster(model_str=model_text)
+        try:
+            booster = Booster(model_str=model_text)
+        except Exception as exc:
+            raise ValueError("The trained policy booster text could not be loaded.") from exc
         if booster.num_feature() != len(SIGNAL_NAMES):
             raise ValueError("The trained booster has an incompatible feature count.")
         if tuple(booster.feature_name()) != SIGNAL_NAMES:
@@ -174,7 +179,9 @@ class TriagePolicy:
 
     def scores(self, signals: TriageSignals) -> dict[str, float]:
         if self.booster is not None:
-            return {action: math.log(max(prob, 1e-300)) for action, prob in self.probabilities(signals).items()}
+            return {
+                action: math.log(max(prob, 1e-300)) for action, prob in self.probabilities(signals).items()
+            }
         out: dict[str, float] = {}
         for a in self.actions:
             s = self.bias.get(a, 0.0)
@@ -195,7 +202,9 @@ class TriagePolicy:
                 raise ValueError("The trained booster returned invalid probabilities.")
             total = sum(values)
             out = dict.fromkeys(self.actions, 0.0)
-            out.update({action: value / total for action, value in zip(self.class_actions, values, strict=True)})
+            out.update(
+                {action: value / total for action, value in zip(self.class_actions, values, strict=True)}
+            )
             return out
         sc = self.scores(signals)
         vals = [sc[a] for a in self.actions]

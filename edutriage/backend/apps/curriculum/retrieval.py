@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
+
 from edutriage_core.retrieval.documents import Document
 from edutriage_core.retrieval.search import Retriever
 from edutriage_core.retrieval.semantic import (
@@ -30,8 +31,7 @@ from .models import Chunk, CorpusVersion, Textbook
 
 logger = logging.getLogger(__name__)
 
-# In-process cache: corpus id -> (fingerprint, retriever).  The fingerprint is a
-# cheap signal that the corpus changed, so a rebuilt index is not served stale.
+# In-process cache: corpus id -> (content/config fingerprint, retriever).
 _retriever_cache: dict[int, tuple[tuple, Retriever | SemanticRetriever]] = {}
 
 
@@ -203,9 +203,7 @@ def _reranker_model(path: str, device: str) -> LocalCrossEncoder:
     return LocalCrossEncoder(path, device=device)
 
 
-def configured_retriever(
-    documents: list[Document], *, strict: bool = False
-) -> Retriever | SemanticRetriever:
+def configured_retriever(documents: list[Document], *, strict: bool = False) -> Retriever | SemanticRetriever:
     """Construct the selected backend over already-filtered learner documents.
 
     Research callers set ``strict=True``. A missing semantic stack then raises
@@ -287,6 +285,10 @@ def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Doc
                 return documents
             return [doc for doc in documents if doc.chapter_number <= max_chapter]
         logger.info("Index artifact for corpus %s is stale; using the database", corpus_id)
+        if getattr(settings, "RESEARCH_STRICT", False):
+            raise SemanticBackendUnavailable(
+                "The stored corpus artifact differs from current text; rebuild or freeze the corpus first"
+            )
         if max_chapter is None:
             return current_documents
         return [doc for doc in current_documents if doc.chapter_number <= max_chapter]

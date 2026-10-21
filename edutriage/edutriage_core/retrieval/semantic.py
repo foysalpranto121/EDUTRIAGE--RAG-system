@@ -240,6 +240,7 @@ class SemanticRetriever:
         self.bm25 = Bm25Index.build(self.documents)
         self.content_sha256 = document_fingerprint(self.documents)
         self.executed = False
+        self.fusion_executed = False
         self.reranker_executed = False
         self.fallbacks: list[str] = []
         self._vectors: tuple[tuple[float, ...], ...] | None = None
@@ -276,14 +277,13 @@ class SemanticRetriever:
         rerank: bool = True,
         bm25_weight: float = 1.0,
         dense_weight: float = 1.0,
+        dense_only: bool = False,
     ) -> list[dict[str, Any]]:
         if top_k < 1 or not query.strip() or not self.documents:
             return []
         candidate_k = max(top_k, self.candidate_k)
         try:
-            query_vector = normalise_vectors(
-                self.embedder.encode([query], query=True), expected_count=1
-            )[0]
+            query_vector = normalise_vectors(self.embedder.encode([query], query=True), expected_count=1)[0]
             dense = sorted(
                 (
                     (doc.chunk_id, cosine(query_vector, vector))
@@ -295,12 +295,26 @@ class SemanticRetriever:
             raise
         except Exception as exc:
             raise SemanticBackendUnavailable(f"Semantic retrieval failed: {exc}") from exc
+        self.executed = True
+        if dense_only:
+            by_id = {doc.chunk_id: doc for doc in self.documents}
+            return [
+                {
+                    **by_id[chunk_id].to_dict(),
+                    "score": max(0.0, score),
+                    "dense_score": score,
+                    "relevance": max(0.0, score),
+                    "bm25": 0.0,
+                }
+                for chunk_id, score in dense[:top_k]
+            ]
         bm25 = self.bm25.search(tokenize(query), top_k=candidate_k)
         fused = reciprocal_rank_fusion(
             [[chunk_id for chunk_id, _ in bm25], [chunk_id for chunk_id, _ in dense[:candidate_k]]],
             k=self.rrf_k,
             weights=[bm25_weight, dense_weight],
         )
+        self.fusion_executed = True
         # Re-rank the complete union of the independently retrieved candidates,
         # not just the already-truncated final top-k.
         by_id = {doc.chunk_id: doc for doc in self.documents}
@@ -317,7 +331,6 @@ class SemanticRetriever:
             }
             for chunk_id, score in fused
         ]
-        self.executed = True
         if rerank and rows:
             if self.reranker is None:
                 if self.strict:
@@ -346,13 +359,14 @@ class SemanticRetriever:
     def provenance(self) -> dict[str, Any]:
         return {
             "dense_backend": "sentence_transformers_cosine",
-            "fusion": "reciprocal_rank_fusion",
+            "fusion": "reciprocal_rank_fusion" if self.fusion_executed else "dense_only",
             "rrf_k": self.rrf_k,
             "candidate_k": self.candidate_k,
             "corpus_content_sha256": self.content_sha256,
             "embedding": _model_provenance(self.embedder),
             "reranker": _model_provenance(self.reranker),
             "semantic_executed": self.executed,
+            "rrf_executed": self.fusion_executed,
             "reranker_executed": self.reranker_executed,
             "fallbacks": list(self.fallbacks),
         }

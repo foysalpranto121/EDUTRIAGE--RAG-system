@@ -180,6 +180,30 @@ LLM_TIMEOUT = env.float("LLM_TIMEOUT", default=120.0)
 # VERIFIER_MODEL_DIR and falls back to lexical when they are not installed.
 VERIFIER_BACKEND = env("VERIFIER_BACKEND", default="lexical")
 VERIFIER_MODEL_DIR = env_path("VERIFIER_MODEL_DIR", default=DATA_DIR / "models")
+RESEARCH_STRICT = env.bool("RESEARCH_STRICT", default=False)
+RESEARCH_BOOTSTRAP_SAMPLES = env.int("RESEARCH_BOOTSTRAP_SAMPLES", default=10000)
+RESEARCH_MEASURE_GPU = env.bool("RESEARCH_MEASURE_GPU", default=False)
+RETRIEVAL_BACKEND = env("RETRIEVAL_BACKEND", default="lexical")
+RETRIEVAL_DEVICE = env("RETRIEVAL_DEVICE", default="cpu")
+EMBEDDING_MODEL_PATH = env_path("EMBEDDING_MODEL_PATH", default=VERIFIER_MODEL_DIR / "embedding")
+RERANKER_MODEL_PATH = env_path("RERANKER_MODEL_PATH", default=VERIFIER_MODEL_DIR / "reranker")
+RETRIEVAL_CANDIDATE_K = env.int("RETRIEVAL_CANDIDATE_K", default=20)
+RETRIEVAL_RRF_K = env.int("RETRIEVAL_RRF_K", default=60)
+SCOPE_NLP_MODEL_PATH = env_path("SCOPE_NLP_MODEL_PATH", default=VERIFIER_MODEL_DIR / "scope_nlp")
+SCOPE_SIMILARITY_THRESHOLD = env.float("SCOPE_SIMILARITY_THRESHOLD", default=0.8)
+CLAIM_SUPPORT_LABEL_INDEX = env.int("CLAIM_SUPPORT_LABEL_INDEX", default=None)
+GENERATOR_MODEL_PATH = env_path("GENERATOR_MODEL_PATH", default=VERIFIER_MODEL_DIR / "generator.gguf")
+RELIABILITY_CALIBRATOR_PATH = env_path(
+    "RELIABILITY_CALIBRATOR_PATH", default=VERIFIER_MODEL_DIR / "reliability.json"
+)
+EVALUATION_NLI_MODEL_DIR = env_path("EVALUATION_NLI_MODEL_DIR", default=DATA_DIR / "evaluation" / "nli")
+EVALUATION_ALIGN_CHECKPOINT = env_path(
+    "EVALUATION_ALIGN_CHECKPOINT", default=DATA_DIR / "evaluation" / "AlignScore-large.ckpt"
+)
+EVALUATION_ALIGN_BASE_MODEL = env_path(
+    "EVALUATION_ALIGN_BASE_MODEL", default=DATA_DIR / "evaluation" / "roberta-large"
+)
+EVALUATION_FAITHFULNESS_BACKEND = env("EVALUATION_FAITHFULNESS_BACKEND", default="disabled")
 
 # Triage policy and the release gate.
 TRIAGE_POLICY_PATH = env_path("TRIAGE_POLICY_PATH", default=DATA_DIR / "models" / "triage_policy.json")

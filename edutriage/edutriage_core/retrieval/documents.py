@@ -29,7 +29,7 @@ class Document:
         }
 
     @classmethod
-    def from_dict(cls, raw: dict) -> "Document":
+    def from_dict(cls, raw: dict) -> Document:
         return cls(
             chunk_id=int(raw["chunk_id"]),
             text=raw.get("text", ""),

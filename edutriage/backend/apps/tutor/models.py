@@ -88,6 +88,7 @@ class PipelineRun(models.Model):
 
     # The LLM model name in use (empty in mock mode)
     model_name = models.CharField(max_length=200, blank=True)
+    runtime_provenance = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-queued_at", "-id"]

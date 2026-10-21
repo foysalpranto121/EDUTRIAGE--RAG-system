@@ -596,8 +596,9 @@ class GateCalibrationViewSet(
 
     def create(self, request, *args, **kwargs):
         """Compute the conformal release threshold from the latest run on the dataset."""
-        from edutriage_core.metrics.calibration import compute_lambda_hat
-        from edutriage_core.metrics.metrics import MetricInput
+        from django.conf import settings
+        from edutriage_core.artifacts import ResearchConfigurationError
+        from .protocol import certify_gate
 
         serializer = GateCalibrationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -647,43 +648,14 @@ class GateCalibrationViewSet(
                 },
                 status=status.HTTP_409_CONFLICT,
             )
-        results = ItemResult.objects.filter(
-            experiment=source_experiment,
-            dataset_item__dataset=dataset,
-        ).select_related("dataset_item")
-        items = [
-            MetricInput(
-                outcome=result.outcome,
-                is_correct=result.is_correct,
-                is_harmful=result.is_harmful,
-                abstained=result.abstained,
-                premise_detected=result.premise_detected,
-                is_answerable=result.dataset_item.is_answerable,
-                has_false_premise=result.dataset_item.has_false_premise,
-                osr=result.osr,
-                reliability=result.reliability or 0.0,
-            )
-            for result in results
-        ]
-        if not items:
+        try:
+            calibration = certify_gate(source_experiment, dataset, alpha=data["alpha"],
+                strict=bool(settings.RESEARCH_STRICT or (system.params or {}).get("research_strict")))
+        except (ValueError, ResearchConfigurationError) as exc:
             return DRFResponse(
-                {
-                    "detail": (
-                        "No results for this system on this dataset yet. "
-                        "Run an experiment first, then calibrate."
-                    )
-                },
+                {"detail": str(exc)},
                 status=status.HTTP_409_CONFLICT,
             )
-
-        lambda_hat, n = compute_lambda_hat(items, data["alpha"])
-        calibration = GateCalibration.objects.create(
-            system_config=system,
-            calibration_dataset=dataset,
-            alpha=data["alpha"],
-            lambda_hat=lambda_hat,
-            n=n,
-        )
         return DRFResponse(GateCalibrationSerializer(calibration).data, status=status.HTTP_201_CREATED)
 
 

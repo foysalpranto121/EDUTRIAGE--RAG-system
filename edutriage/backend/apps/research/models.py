@@ -145,6 +145,7 @@ class Experiment(models.Model):
     )
     generator_model = models.CharField(max_length=200, blank=True)
     seed = models.IntegerField(default=42)
+    run_config = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT, db_index=True)
     items_done = models.PositiveIntegerField(default=0)
     items_total = models.PositiveIntegerField(default=0)
@@ -236,6 +237,7 @@ class GateCalibration(models.Model):
     n = models.PositiveIntegerField(help_text="Number of calibration samples")
     computed_at = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
+    provenance = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-computed_at"]

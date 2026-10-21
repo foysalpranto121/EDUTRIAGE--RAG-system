@@ -1,197 +1,116 @@
-"""Truthful provenance for experiment outputs.
-
-The application deliberately supports a scripted mock pipeline and lightweight
-fallbacks so the UI can be developed on a laptop.  Those runs are useful for
-testing the application, but they must never silently become evidence for the
-research proposal.  This module records the configuration actually used for a
-run and evaluates whether it satisfies the minimum publication-readiness
-requirements from the implementation plan.
-
-The result is stored inside a :class:`MetricSnapshot` rather than inferred by
-the frontend.  That makes exported metrics self-describing and preserves the
-information even if settings change after a run completes.
-"""
+"""Assess recorded execution, never upgrade old runs using today's settings."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-from django.conf import settings
-
-if TYPE_CHECKING:
-    from .models import Experiment
 
 
 @dataclass(frozen=True)
 class Readiness:
-    """A stable, serialisable assessment of one completed experiment."""
-
     research_ready: bool
     reasons: tuple[str, ...]
-    provenance: dict[str, Any]
+    provenance: dict
 
-    def as_dict(self) -> dict[str, Any]:
-        """Return the public metric metadata shape."""
-        return {
-            "status": "research_ready" if self.research_ready else "development_only",
-            "research_ready": self.research_ready,
-            "reasons": list(self.reasons),
-            **self.provenance,
-        }
+    def as_dict(self):
+        return {"status": "research_ready" if self.research_ready else "development_only",
+                "research_ready": self.research_ready, "reasons": list(self.reasons), **self.provenance}
 
 
-def assess_experiment(experiment: Experiment, *, judge_sources: Iterable[str] = ()) -> Readiness:
-    """Describe the actual evidence behind an experiment's metrics.
+def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
+    from .models import ItemResult
+    from .protocol import canonical_hash
 
-    ``research_ready`` intentionally has a high bar.  A missing requirement
-    does not make a run useless—it is still an application or development
-    result—but it prevents the result from being labelled as paper evidence.
-    """
-    # Local imports prevent a model import cycle when Django discovers apps.
-    from .models import Dataset, GateCalibration, TriageModel
-
-    system = experiment.system_config
-    mode = str(getattr(settings, "PIPELINE_MODE", "mock"))
-    verifier_backend = str(getattr(settings, "VERIFIER_BACKEND", "lexical"))
-    model_dir = Path(getattr(settings, "VERIFIER_MODEL_DIR", ""))
-    configured_neural_models = {
-        "nli": (model_dir / "nli").is_dir(),
-        "claim_support": (model_dir / "claim_support").is_dir(),
-    }
-    active_policy = (
-        TriageModel.objects.select_related("training_dataset")
-        .filter(is_active=True)
-        .order_by("-created_at")
-        .first()
-    )
-    active_calibration = (
-        GateCalibration.objects.select_related("calibration_dataset")
-        .filter(system_config=system, is_active=True)
-        .order_by("-computed_at")
-        .first()
-    )
-    dataset_rows = list(experiment.datasets.all().order_by("id"))
-    source_judges = sorted({source for source in judge_sources if source})
-
-    reasons: list[str] = []
-    if mode != "real":
-        reasons.append("pipeline_mode_is_not_real")
-    if system.key == "mock":
-        reasons.append("mock_pipeline")
-    if (experiment.generator_model or "").strip().lower() in {"", "mock"}:
-        reasons.append("real_generator_model_not_recorded")
-    if verifier_backend != "neural":
-        reasons.append("neural_verifier_not_configured")
-    if not all(configured_neural_models.values()):
-        reasons.append("neural_verifier_weights_not_available")
-    # The current core stores neither the verifier instance nor its active
-    # neural checks on PipelineRun.  A configured checkpoint directory is not
-    # proof that it loaded or that every proposed check ran, so preserve that
-    # distinction instead of silently upgrading a result to research-ready.
-    reasons.append("actual_neural_verifier_checks_not_attested")
-    # The shipped retrieval backend is a hashing-trick lexical proxy combined
-    # by normalised-score addition.  It is deliberately not described as the
-    # proposal's bge + RRF + cross-encoder stack.
-    reasons.append("semantic_retrieval_not_implemented")
-    reasons.append("rrf_reranker_not_implemented")
-    # Scope checking is currently vocabulary based.  The proposed embedding
-    # similarity check has no configured implementation yet.
-    reasons.append("semantic_scope_check_not_implemented")
-    if active_policy is None:
-        reasons.append("trained_triage_policy_not_registered")
-    elif (
-        active_policy.training_dataset_id is None
-        or active_policy.training_dataset.split != Dataset.Split.TRAIN
-    ):
-        reasons.append("triage_policy_training_split_not_recorded")
-    elif not Path(active_policy.file_path).is_file():
-        reasons.append("triage_policy_file_not_available")
-    if active_calibration is None:
-        reasons.append("active_gate_calibration_missing")
-    elif active_calibration.calibration_dataset.split != Dataset.Split.CALIBRATION:
-        reasons.append("gate_calibration_not_from_calibration_split")
+    results = list(ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run", "dataset_item"))
+    snapshots = [(result.pipeline_run.runtime_provenance or {}) if result.pipeline_run_id else {} for result in results]
+    reasons = set()
+    key = experiment.system_config.key
+    if key == "mock":
+        reasons.add("mock_pipeline")
+    if not snapshots or any(row.get("pipeline_mode") != "real" for row in snapshots):
+        reasons.add("pipeline_mode_is_not_real")
+    identities = {canonical_hash(row.get("configuration_identity", {})) for row in snapshots}
+    if len(identities) != 1 or any(not row.get("configuration_identity") for row in snapshots):
+        reasons.add("frozen_configuration_identity_missing_or_mixed")
+    datasets = {}
+    actual_checks = set()
+    for result, row in zip(results, snapshots, strict=True):
+        dataset = row.get("dataset_snapshot", {})
+        if dataset:
+            datasets[dataset["id"]] = {k: v for k, v in dataset.items() if k not in {"item_id", "metadata"}}
+        if not dataset.get("content_sha256"):
+            reasons.add("dataset_content_hash_missing")
+        if not dataset.get("metadata", {}).get("release_manifest_sha256"):
+            reasons.add("frozen_dataset_release_not_attested")
+        if dataset.get("split") != "test":
+            reasons.add("not_a_test_split_run")
+        if row.get("research_purpose", "test") != "test":
+            reasons.add("calibration_or_training_run_not_test_evidence")
+        generator = row.get("generator", {})
+        if not generator.get("models_reported_by_server") or not row.get("generator_artifact", {}).get("sha256"):
+            reasons.add("real_generator_artifact_not_attested")
+        if generator.get("seed") != experiment.seed:
+            reasons.add("generator_seed_not_attested")
+        verifier = row.get("verifier", {})
+        actual_checks.update(verifier.get("neural_inference_checks", []))
+        retrieval = row.get("retrieval", {})
+        if key != "B1":
+            if not retrieval.get("semantic_executed") or not (retrieval.get("embedding") or {}).get("model_sha256"):
+                reasons.add("semantic_retrieval_not_attested")
+            if key != "B2" and not (retrieval.get("rrf_executed") and retrieval.get("reranker_executed")
+                    and (retrieval.get("reranker") or {}).get("model_sha256")):
+                reasons.add("rrf_reranker_not_attested")
+        if retrieval.get("fallbacks") or verifier.get("fallback_checks"):
+            reasons.add("runtime_fallback_used")
+        if key in {"edutriage", "B9"}:
+            required = {"claim_support", "answer_support"}
+            if key == "edutriage":
+                required.add("premise_check")
+                if not verifier.get("scope", {}).get("executed") or not verifier.get("available_checks", {}).get("scope_check"):
+                    reasons.add("semantic_scope_check_not_attested")
+            if not required <= set(verifier.get("neural_inference_checks", [])):
+                reasons.add("actual_neural_verifier_checks_not_attested")
+            policy = row.get("triage_policy", {})
+            training = policy.get("training", {})
+            if (policy.get("model_type") != "lightgbm_multiclass" or not policy.get("artifact_sha256")
+                    or training.get("split") != "train" or training.get("missing_actions", ["unknown"])
+                    or training.get("label_method") != "counterfactual_all_repairs"
+                    or policy.get("cv_metrics", {}).get("n_folds") != 5):
+                reasons.add("trained_counterfactual_triage_not_attested")
+            if not row.get("reliability_calibrator", {}).get("fit"):
+                reasons.add("fitted_reliability_not_attested")
+            gate = row.get("gate_calibration") or {}
+            if not gate.get("certified") or gate.get("method") != "joint_harm_crc_v1":
+                reasons.add("certified_gate_not_attested")
+            group = str(dataset.get("metadata", {}).get("group_key", ""))
+            fit = row.get("reliability_calibrator", {}).get("fit") or {}
+            if group and (group in training.get("groups", []) or group in fit.get("groups", []) or group in gate.get("source_groups", [])):
+                reasons.add("test_source_group_leakage")
+        if not result.abstained:
+            if result.judge_source not in {"nli", "llm"} and result.judge_label != "normalized-exact":
+                reasons.add("rule_based_judge_used")
+            if not row.get("evaluation", {}).get("faithfulness_evaluator", {}).get("independent"):
+                reasons.add("independent_faithfulness_not_attested")
+        if not row.get("gpu_measurement", {}).get("available"):
+            reasons.add("peak_vram_not_measured")
+        if result.pipeline_run_id and result.pipeline_run.status != "succeeded":
+            reasons.add("failed_pipeline_run")
     if not experiment.corpus_version_id:
-        reasons.append("corpus_version_not_recorded")
-    if not dataset_rows:
-        reasons.append("no_datasets_attached")
-    elif not any(dataset.split == Dataset.Split.TEST for dataset in dataset_rows):
-        reasons.append("no_test_split_in_experiment")
-    if any(not dataset.content_sha256 for dataset in dataset_rows):
-        reasons.append("dataset_content_hash_missing")
-    if not source_judges:
-        reasons.append("judge_source_not_recorded")
-    elif "rule" in source_judges:
-        reasons.append("rule_based_judge_used")
-
-    provenance: dict[str, Any] = {
-        "pipeline_mode": mode,
-        "system_key": system.key,
-        "generator_model": experiment.generator_model or None,
-        "seed": experiment.seed,
-        "corpus_version": (
-            {
-                "id": experiment.corpus_version_id,
-                "name": experiment.corpus_version.name,
-                "status": experiment.corpus_version.status,
-                "embedding_model": experiment.corpus_version.embedding_model,
-                "chunk_size_words": experiment.corpus_version.chunk_size_words,
-            }
-            if experiment.corpus_version_id
-            else None
-        ),
-        "datasets": [
-            {
-                "id": dataset.id,
-                "name": dataset.name,
-                "source": dataset.source,
-                "slice": dataset.slice,
-                "split": dataset.split,
-                "item_count": dataset.item_count,
-                "license_note": dataset.license_note,
-                "content_sha256": dataset.content_sha256 or None,
-                "source_filename": dataset.source_filename or None,
-            }
-            for dataset in dataset_rows
-        ],
-        "verifier": {
-            "configured_backend": verifier_backend,
-            "configured_models_present": configured_neural_models,
-            "actual_neural_checks": None,
-            "actual_neural_checks_attested": False,
-        },
-        "retrieval": {
-            "dense_backend": "hashing_tfidf_cosine",
-            "fusion": "normalised_weighted_score_sum",
-            "reranker": None,
-        },
-        "scope_check": {"backend": "lexical_vocabulary", "semantic_similarity": False},
-        "triage_policy": (
-            {
-                "version": active_policy.version,
-                "training_dataset_id": active_policy.training_dataset_id,
-                "training_split": (
-                    active_policy.training_dataset.split if active_policy.training_dataset_id else None
-                ),
-                "file_available": Path(active_policy.file_path).is_file(),
-            }
-            if active_policy is not None
-            else None
-        ),
-        "gate_calibration": (
-            {
-                "id": active_calibration.id,
-                "dataset_id": active_calibration.calibration_dataset_id,
-                "dataset_split": active_calibration.calibration_dataset.split,
-                "alpha": active_calibration.alpha,
-                "lambda_hat": active_calibration.lambda_hat,
-                "n": active_calibration.n,
-            }
-            if active_calibration is not None
-            else None
-        ),
-        "judge_sources": source_judges,
-    }
-    return Readiness(research_ready=not reasons, reasons=tuple(reasons), provenance=provenance)
+        reasons.add("corpus_version_not_recorded")
+    if key == "B7":
+        reasons.add("adaptive_rag_router_is_heuristic_not_trained")
+    if not results:
+        reasons.add("no_completed_results")
+    if experiment.items_total and len(results) != experiment.items_total:
+        reasons.add("incomplete_experiment")
+    first = snapshots[0] if snapshots else {}
+    provenance = {"pipeline_mode": first.get("pipeline_mode", "unknown"), "system_key": key,
+        "generator_model": first.get("generator", {}).get("models_reported_by_server"),
+        "seed": experiment.seed, "corpus_version": first.get("configuration_identity", {}).get("corpus_version_id"),
+        "datasets": list(datasets.values()), "configuration_identity": first.get("configuration_identity"),
+        "verifier": {**first.get("verifier", {}), "actual_neural_checks": sorted(actual_checks),
+            "actual_neural_checks_attested": bool(actual_checks)},
+        "retrieval": first.get("retrieval", {}), "scope_check": first.get("verifier", {}).get("scope", {}),
+        "triage_policy": first.get("triage_policy"), "gate_calibration": first.get("gate_calibration"),
+        "judge_sources": sorted({source for source in judge_sources if source}),
+        "assessment_basis": "persisted_per_run_execution_only", "n_recorded_runs": len(results)}
+    return Readiness(not reasons, tuple(sorted(reasons)), provenance)

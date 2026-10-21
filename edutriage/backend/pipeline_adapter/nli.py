@@ -27,7 +27,7 @@ _loaded = False
 
 def nli_model_path() -> str:
     """Where the NLI model is expected to live."""
-    return os.path.join(str(settings.VERIFIER_MODEL_DIR), "nli")
+    return str(settings.EVALUATION_NLI_MODEL_DIR)
 
 
 def get_nli_scorer() -> Callable[[str, str], bool] | None:
@@ -42,6 +42,9 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
     _loaded = True
 
     path = nli_model_path()
+    if os.path.realpath(path) == os.path.realpath(os.path.join(str(settings.VERIFIER_MODEL_DIR), "nli")):
+        logger.warning("The evaluation NLI checkpoint must be separate from the internal verifier")
+        return None
     if not os.path.isdir(path):
         logger.info("No NLI model at %s; the judge stays rule-based.", path)
         return None
@@ -53,8 +56,8 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
         return None
 
     try:
-        tokenizer = AutoTokenizer.from_pretrained(path)
-        model = AutoModelForSequenceClassification.from_pretrained(path)
+        tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
+        model = AutoModelForSequenceClassification.from_pretrained(path, local_files_only=True)
         model.eval()
     except Exception as exc:  # pragma: no cover - depends on the local weights
         logger.warning("The NLI model at %s could not be loaded (%s).", path, exc)

@@ -34,7 +34,7 @@ class DenseIndex:
     doc_freq: Counter = field(default_factory=Counter)
 
     @classmethod
-    def build(cls, documents: list[Document]) -> "DenseIndex":
+    def build(cls, documents: list[Document]) -> DenseIndex:
         index = cls()
         tokenised = []
         for doc in documents:

@@ -8,9 +8,19 @@ keep ``edutriage_core`` usable from scripts and notebooks without an ML stack.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
+from collections import OrderedDict
+from copy import copy
+from pathlib import Path
 
+from edutriage_core.retrieval.semantic import (
+    LocalSentenceEncoder,
+    checkpoint_fingerprint,
+    cosine,
+    normalise_vectors,
+)
 from edutriage_core.verification.lexical import LexicalVerifier
 from edutriage_core.verification.types import (  # noqa: F401
     AnswerSupport,
@@ -20,6 +30,8 @@ from edutriage_core.verification.types import (  # noqa: F401
 )
 
 logger = logging.getLogger(__name__)
+
+_scope_vector_cache: OrderedDict[tuple[str, str], tuple[tuple[float, ...], ...]] = OrderedDict()
 
 
 class BackendUnavailable(Exception):
@@ -35,9 +47,30 @@ class NeuralVerifier:
     than silently assigning a label order.
     """
 
-    def __init__(self, model_dir: str, device: str = "cpu") -> None:
+    backend_name = "neural"
+
+    def __init__(
+        self,
+        model_dir: str,
+        device: str = "cpu",
+        *,
+        scope_model_path: str | None = None,
+        scope_nlp_model_path: str | None = None,
+        scope_threshold: float = 0.8,
+        strict: bool = False,
+        scope_encoder=None,
+        scope_nlp=None,
+        claim_support_label_index: int | None = None,
+    ) -> None:
         self.model_dir = model_dir
         self.device = device
+        self.strict = strict
+        self.scope_threshold = scope_threshold
+        self.executed_checks: set[str] = set()
+        self.neural_inference_checks: set[str] = set()
+        self.fallback_checks: set[str] = set()
+        self.scope_documents: tuple[str, ...] = ()
+        self.model_artifacts: dict[str, str] = {}
         self.available: dict[str, bool] = {
             "claim_support": False,
             "answer_support": False,
@@ -66,13 +99,22 @@ class NeuralVerifier:
                 # Load NLI model if possible (best effort)
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-                self._nli_tokenizer = AutoTokenizer.from_pretrained(nli_path)
-                self._nli_model = AutoModelForSequenceClassification.from_pretrained(nli_path)
+                self._nli_tokenizer = AutoTokenizer.from_pretrained(nli_path, local_files_only=True)
+                self._nli_model = AutoModelForSequenceClassification.from_pretrained(
+                    nli_path, local_files_only=True, trust_remote_code=False
+                ).to(device)
                 self._nli_model.eval()
                 self._nli_entailment_index = _label_index(self._nli_model.config, "entail")
                 self._nli_contradiction_index = _label_index(self._nli_model.config, "contradict")
-                self.available["answer_support"] = self._nli_entailment_index is not None
-                self.available["premise_check"] = self._nli_contradiction_index is not None
+                indices = {
+                    self._nli_entailment_index,
+                    self._nli_contradiction_index,
+                    _label_index(self._nli_model.config, "neutral"),
+                }
+                is_three_way = None not in indices and len(indices) == 3
+                self.available["answer_support"] = self._nli_entailment_index is not None and is_three_way
+                self.available["premise_check"] = self._nli_contradiction_index is not None and is_three_way
+                self.model_artifacts["nli"] = checkpoint_fingerprint(nli_path)
                 if not self.available["answer_support"]:
                     logger.warning("NLI checkpoint has no entailment label; answer support stays lexical.")
                 if not self.available["premise_check"]:
@@ -89,11 +131,18 @@ class NeuralVerifier:
             try:
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-                self._claim_tokenizer = AutoTokenizer.from_pretrained(claim_path)
-                self._claim_model = AutoModelForSequenceClassification.from_pretrained(claim_path)
+                self._claim_tokenizer = AutoTokenizer.from_pretrained(claim_path, local_files_only=True)
+                self._claim_model = AutoModelForSequenceClassification.from_pretrained(
+                    claim_path, local_files_only=True, trust_remote_code=False
+                ).to(device)
                 self._claim_model.eval()
-                self._claim_support_index = _support_label_index(self._claim_model.config)
+                self._claim_support_index = (
+                    _explicit_label_index(self._claim_model.config, claim_support_label_index)
+                    if claim_support_label_index is not None
+                    else _support_label_index(self._claim_model.config)
+                )
                 self.available["claim_support"] = self._claim_support_index is not None
+                self.model_artifacts["claim_support"] = checkpoint_fingerprint(claim_path)
                 if not self.available["claim_support"]:
                     logger.warning(
                         "Claim-support checkpoint has no supported/entailment label; using lexical checks."
@@ -104,8 +153,55 @@ class NeuralVerifier:
         else:
             self.available["claim_support"] = False
 
-        # Scope check - often lexical is fine, mark based on availability
-        self.available["scope_check"] = False  # fall back to lexical by default
+        self._scope_encoder = scope_encoder
+        self._scope_nlp = scope_nlp
+        try:
+            if self._scope_encoder is None:
+                self._scope_encoder = LocalSentenceEncoder(
+                    scope_model_path or str(Path(model_dir) / "embedding"),
+                    device=device,
+                    query_instruction="",
+                )
+            if self._scope_nlp is None:
+                nlp_path = Path(scope_nlp_model_path or str(Path(model_dir) / "scope_nlp"))
+                if not nlp_path.is_dir():
+                    raise BackendUnavailable(f"Local spaCy scope model is missing: {nlp_path}")
+                import spacy
+
+                self._scope_nlp = spacy.load(nlp_path, exclude=["ner"])
+                self.model_artifacts["scope_nlp"] = checkpoint_fingerprint(nlp_path)
+            self.available["scope_check"] = True
+        except Exception as exc:
+            logger.warning("Semantic scope checking unavailable: %s", exc)
+            self.available["scope_check"] = False
+        if strict and not all(self.available.values()):
+            missing = ", ".join(name for name, present in self.available.items() if not present)
+            raise BackendUnavailable(f"Research verification requires all neural checks; missing: {missing}")
+
+    def for_scope(self, documents: list[str]) -> NeuralVerifier:
+        """Per-run execution state; loaded read-only model weights are shared."""
+        scoped = copy(self)
+        scoped.scope_documents = tuple(documents)
+        scoped.executed_checks = set()
+        scoped.neural_inference_checks = set()
+        scoped.fallback_checks = set()
+        return scoped
+
+    def _record(self, name: str, *, inferred: bool = False) -> None:
+        if not hasattr(self, "executed_checks"):
+            self.executed_checks = set()
+            self.neural_inference_checks = set()
+            self.fallback_checks = set()
+        self.executed_checks.add(name)
+        if inferred:
+            self.neural_inference_checks.add(name)
+
+    def _fallback(self, name: str, *args):
+        self._record(name)
+        self.fallback_checks.add(name)
+        if getattr(self, "strict", False):
+            raise BackendUnavailable(f"Research check {name} could not execute with its neural backend")
+        return getattr(self._lexical, name)(*args)
 
     def claim_support(self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int) -> ClaimScore:
         if self.available.get("claim_support"):
@@ -117,42 +213,44 @@ class NeuralVerifier:
                 positive_index=self._claim_support_index,
             )
             if score is None:
-                return self._lexical.claim_support(sentence, chunk_text, chunk_id, sentence_index)
+                return self._fallback("claim_support", sentence, chunk_text, chunk_id, sentence_index)
+            self._record("claim_support", inferred=True)
             return ClaimScore(
                 sentence_index=sentence_index,
                 chunk_id=chunk_id,
                 supported=score >= 0.5,
                 support_score=score,
             )
-        return self._lexical.claim_support(sentence, chunk_text, chunk_id, sentence_index)
+        return self._fallback("claim_support", sentence, chunk_text, chunk_id, sentence_index)
 
     def answer_support(self, question: str, answer: str, evidence: list[str]) -> AnswerSupport:
         if self.available.get("answer_support"):
             hypothesis = f"The answer to {question} is {answer}"
             if not evidence:
+                self._record("answer_support")
                 return AnswerSupport(score=0.0, hypothesis=hypothesis, supported=False)
-            scores = [
-                score
-                for passage in evidence
-                if (
-                    score := _pair_probability(
-                        self._nli_tokenizer,
-                        self._nli_model,
-                        premise=passage,
-                        hypothesis=hypothesis,
-                        positive_index=self._nli_entailment_index,
-                    )
+            scores = []
+            for passage in evidence:
+                score = _pair_probability(
+                    self._nli_tokenizer,
+                    self._nli_model,
+                    premise=passage,
+                    hypothesis=hypothesis,
+                    positive_index=self._nli_entailment_index,
                 )
-                is not None
-            ]
-            if not scores:
-                return self._lexical.answer_support(question, answer, evidence)
+                if score is None:
+                    return self._fallback("answer_support", question, answer, evidence)
+                scores.append(score)
+            self._record("answer_support", inferred=True)
             score = max(scores)
             return AnswerSupport(score=score, hypothesis=hypothesis, supported=score >= 0.5)
-        return self._lexical.answer_support(question, answer, evidence)
+        return self._fallback("answer_support", question, answer, evidence)
 
     def premise_check(self, statements: list[str], evidence: list[tuple[int, str]]) -> PremiseVerdict:
         if self.available.get("premise_check"):
+            if not statements or not evidence:
+                self._record("premise_check")
+                return PremiseVerdict(False, tuple(statements), None, 0.0)
             best_score = 0.0
             best_chunk_id: int | None = None
             scored_any = False
@@ -166,25 +264,64 @@ class NeuralVerifier:
                         positive_index=self._nli_contradiction_index,
                     )
                     if score is None:
-                        continue
+                        return self._fallback("premise_check", statements, evidence)
                     scored_any = True
                     if score > best_score:
                         best_score = score
                         best_chunk_id = chunk_id
             if not scored_any:
-                return self._lexical.premise_check(statements, evidence)
+                return self._fallback("premise_check", statements, evidence)
+            self._record("premise_check", inferred=True)
             return PremiseVerdict(
                 contradicted=best_score >= 0.5,
                 statements=tuple(statements),
                 contradicting_chunk_id=best_chunk_id if best_score >= 0.5 else None,
                 confidence=best_score,
             )
-        return self._lexical.premise_check(statements, evidence)
+        return self._fallback("premise_check", statements, evidence)
 
     def scope_check(self, answer: str, in_scope_vocabulary: set[str], glossary: set[str]) -> ScopeCheck:
         if self.available.get("scope_check"):
-            pass
-        return self._lexical.scope_check(answer, in_scope_vocabulary, glossary)
+            try:
+                checker = SemanticScopeChecker(
+                    self._scope_encoder,
+                    self._scope_nlp,
+                    threshold=self.scope_threshold,
+                    scope_documents=self.scope_documents,
+                )
+                result = checker.check(answer, in_scope_vocabulary, glossary)
+                self._record("scope_check", inferred=checker.inferred)
+                return result
+            except Exception as exc:
+                if getattr(self, "strict", False):
+                    raise BackendUnavailable(f"Semantic scope check failed: {exc}") from exc
+                logger.warning("Semantic scope check failed: %s", exc)
+        return self._fallback("scope_check", answer, in_scope_vocabulary, glossary)
+
+    def provenance(self) -> dict:
+        encoder = getattr(self, "_scope_encoder", None)
+        encoder_info = encoder.provenance() if callable(getattr(encoder, "provenance", None)) else None
+        return {
+            "backend": self.backend_name,
+            "available_checks": list(self.active_checks),
+            "executed_checks": sorted(getattr(self, "executed_checks", ())),
+            "neural_inference_checks": sorted(getattr(self, "neural_inference_checks", ())),
+            "fallback_checks": sorted(getattr(self, "fallback_checks", ())),
+            "model_artifacts": dict(getattr(self, "model_artifacts", {})),
+            "scope": {
+                "backend": "spacy_noun_phrases_embedding_cosine"
+                if self.available.get("scope_check")
+                else "lexical",
+                "threshold": self.scope_threshold,
+                "encoder": encoder_info,
+                "executed": "scope_check" in getattr(self, "executed_checks", ()),
+                "semantic_similarity": bool(
+                    self.available.get("scope_check")
+                    and "scope_check" in getattr(self, "executed_checks", ())
+                    and "scope_check" not in getattr(self, "fallback_checks", ())
+                ),
+            },
+        }
 
     @property
     def active_checks(self) -> tuple[str, ...]:
@@ -192,20 +329,129 @@ class NeuralVerifier:
         return tuple(name for name, available in self.available.items() if available)
 
 
+class SemanticScopeChecker:
+    """Proposal scope rule: noun-phrase lemmas OR cosine >= threshold.
+
+    The spaCy pipeline and embedding encoder are supplied explicitly and only
+    loaded from local checkpoints by ``NeuralVerifier``. References contain
+    scoped vocabulary, glossary terms, and noun phrases from the scoped text.
+    """
+
+    def __init__(
+        self,
+        encoder,
+        nlp,
+        *,
+        threshold: float = 0.8,
+        scope_documents: tuple[str, ...] = (),
+    ) -> None:
+        if not 0 < threshold <= 1:
+            raise ValueError("Scope cosine threshold must be in (0, 1]")
+        if encoder is None or nlp is None:
+            raise BackendUnavailable("Semantic scope needs a local encoder and spaCy model")
+        self.encoder = encoder
+        self.nlp = nlp
+        self.threshold = threshold
+        self.scope_documents = scope_documents
+        self.inferred = False
+
+    def _phrases(self, text: str) -> list[tuple[str, str]]:
+        doc = self.nlp(text)
+        phrases = []
+        for span in doc.noun_chunks:
+            tokens = [token for token in span if not token.is_stop and not token.is_punct]
+            lemma = " ".join((token.lemma_ or token.text).lower() for token in tokens).strip()
+            phrase = " ".join(token.text for token in tokens).strip()
+            if lemma and phrase:
+                phrases.append((lemma, phrase))
+        return phrases
+
+    def _lemmas(self, texts: list[str]) -> set[str]:
+        docs = self.nlp.pipe(texts, batch_size=64) if hasattr(self.nlp, "pipe") else map(self.nlp, texts)
+        return {
+            " ".join(
+                (token.lemma_ or token.text).lower()
+                for token in doc
+                if not token.is_stop and not token.is_punct
+            ).strip()
+            for doc in docs
+        } - {""}
+
+    def _references(self, references: list[str]) -> tuple[tuple[float, ...], ...]:
+        import hashlib
+        import json
+
+        identity = getattr(self.encoder, "model_sha256", None)
+        digest = hashlib.sha256(json.dumps(references, ensure_ascii=False).encode("utf-8")).hexdigest()
+        key = (str(identity), digest) if identity else None
+        if key is not None and key in _scope_vector_cache:
+            _scope_vector_cache.move_to_end(key)
+            return _scope_vector_cache[key]
+        vectors = normalise_vectors(self.encoder.encode(references), expected_count=len(references))
+        if key is not None:
+            _scope_vector_cache[key] = vectors
+            _scope_vector_cache.move_to_end(key)
+            while len(_scope_vector_cache) > 8:
+                _scope_vector_cache.popitem(last=False)
+        return vectors
+
+    def check(self, answer: str, vocabulary: set[str], glossary: set[str]) -> ScopeCheck:
+        phrases = self._phrases(answer)
+        if not phrases:
+            return ScopeCheck(0.0, (), len(vocabulary))
+        reference_terms = {term.strip() for term in vocabulary | glossary if term.strip()}
+        for document in self.scope_documents:
+            reference_terms.update(phrase for _, phrase in self._phrases(document))
+        references = sorted(reference_terms)
+        if not references:
+            raise BackendUnavailable("No in-scope textbook or glossary reference terms were supplied")
+        reference_lemmas = self._lemmas(references)
+        candidates = [
+            (lemma, phrase)
+            for lemma, phrase in phrases
+            if lemma not in reference_lemmas and not all(term in reference_lemmas for term in lemma.split())
+        ]
+        if not candidates:
+            return ScopeCheck(0.0, (), len(vocabulary))
+        reference_vectors = self._references(references)
+        candidate_vectors = normalise_vectors(
+            self.encoder.encode([phrase for _, phrase in candidates]), expected_count=len(candidates)
+        )
+        self.inferred = True
+        outside = [
+            phrase
+            for (_, phrase), vector in zip(candidates, candidate_vectors, strict=True)
+            if max(cosine(vector, reference) for reference in reference_vectors) < self.threshold
+        ]
+        return ScopeCheck(len(outside) / len(phrases), tuple(sorted(set(outside))), len(vocabulary))
+
+
 def _label_index(config, keyword: str) -> int | None:
     """Return the index whose checkpoint label contains ``keyword``."""
     for index, label in _label_items(config):
         words = re.findall(r"[a-z]+", str(label).lower())
+        if any(word in {"not", "non", "no"} for word in words):
+            continue
         if any(word.startswith(keyword) for word in words):
             return int(index)
     return None
+
+
+def _explicit_label_index(config, index: int) -> int:
+    labels = int(getattr(config, "num_labels", 0) or len(list(_label_items(config))))
+    if labels < 2 or isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < labels:
+        raise ValueError("Configured positive claim-support label index is outside checkpoint labels")
+    return index
 
 
 def _support_label_index(config) -> int | None:
     """Find a positive label for a claim-support classifier."""
     positive_words = ("entail", "support", "factual", "true", "yes")
     negative_words = ("not", "un", "contra", "false", "no")
-    for index, label in _label_items(config):
+    items = list(_label_items(config))
+    if len(items) < 2:
+        return None
+    for index, label in items:
         words = re.findall(r"[a-z]+", str(label).lower())
         if any(word.startswith(prefix) for word in words for prefix in negative_words):
             continue
@@ -235,9 +481,14 @@ def _pair_probability(
 
         with torch.no_grad():
             inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=True, max_length=512)
+            if hasattr(inputs, "to") and getattr(model, "device", None) is not None:
+                inputs = inputs.to(model.device)
             logits = model(**inputs).logits[0]
             probability = torch.softmax(logits, dim=-1)[positive_index].item()
-        return round(float(probability), 6)
+        probability = float(probability)
+        if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
+            raise ValueError("Classifier returned a nonfinite or invalid probability")
+        return round(probability, 6)
     except Exception as exc:  # pragma: no cover - depends on optional local model runtime
         logger.warning("Neural verifier inference failed; falling back to lexical verification: %s", exc)
         return None

@@ -22,6 +22,9 @@ def persist_output(run, output, elapsed_ms: int):
     run.tokens_out = cost.tokens_out
     run.peak_vram_mb = cost.peak_vram_mb
     run.latency_ms = elapsed_ms
+    run.runtime_provenance = output.provenance
+    reported_models = output.provenance.get("generator", {}).get("models_reported_by_server", [])
+    run.model_name = ", ".join(reported_models)[:200]
 
     if output.error:
         run.status = run.Status.FAILED
@@ -37,6 +40,8 @@ def persist_output(run, output, elapsed_ms: int):
                 "peak_vram_mb",
                 "error_code",
                 "error_message",
+                "runtime_provenance",
+                "model_name",
             ]
         )
         return None
@@ -50,6 +55,8 @@ def persist_output(run, output, elapsed_ms: int):
             "tokens_in",
             "tokens_out",
             "peak_vram_mb",
+            "runtime_provenance",
+            "model_name",
         ]
     )
 

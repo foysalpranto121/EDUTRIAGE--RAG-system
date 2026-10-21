@@ -24,6 +24,12 @@ def build_verifier(
     model_dir: str | None = None,
     in_scope_vocabulary: set[str] | None = None,
     glossary: set[str] | None = None,
+    *,
+    strict: bool = False,
+    scope_model_path: str | None = None,
+    scope_nlp_model_path: str | None = None,
+    scope_threshold: float = 0.8,
+    claim_support_label_index: int | None = None,
 ) -> tuple[LexicalVerifier | NeuralVerifier, str]:
     """Return (verifier, backend_name_actually_used).
 
@@ -32,11 +38,20 @@ def build_verifier(
     """
     if backend == "neural":
         if model_dir is None:
+            if strict:
+                raise BackendUnavailable("Research verification requires local model paths")
             logger.info("No model_dir provided for neural backend, falling back to lexical")
             verifier = LexicalVerifier(in_scope_vocabulary=in_scope_vocabulary, glossary=glossary)
             return verifier, "lexical"
         try:
-            verifier = NeuralVerifier(model_dir=model_dir)
+            verifier = NeuralVerifier(
+                model_dir=model_dir,
+                strict=strict,
+                scope_model_path=scope_model_path,
+                scope_nlp_model_path=scope_nlp_model_path,
+                scope_threshold=scope_threshold,
+                claim_support_label_index=claim_support_label_index,
+            )
             # Use the passed vocab/glossary if needed
             if hasattr(verifier, "_lexical"):
                 verifier._lexical = LexicalVerifier(
@@ -45,11 +60,15 @@ def build_verifier(
             if not verifier.active_checks:
                 raise BackendUnavailable("no usable neural verifier checks were loaded")
             return verifier, "neural"
-        except (BackendUnavailable, Exception) as e:
+        except Exception as e:
+            if strict:
+                raise BackendUnavailable(f"Research verifier could not load: {e}") from e
             logger.info("Neural backend unavailable (%s), falling back to lexical", e)
             verifier = LexicalVerifier(in_scope_vocabulary=in_scope_vocabulary, glossary=glossary)
             return verifier, "lexical"
     else:
+        if strict:
+            raise BackendUnavailable("Research verification requires VERIFIER_BACKEND=neural")
         verifier = LexicalVerifier(in_scope_vocabulary=in_scope_vocabulary, glossary=glossary)
         return verifier, "lexical"
 
@@ -64,6 +83,14 @@ class VerifierFacade:
     @property
     def backend_name(self) -> str:
         return self._name
+
+    def provenance(self) -> dict:
+        method = getattr(self._verifier, "provenance", None)
+        return method() if callable(method) else {"backend": self._name, "fallback_checks": []}
+
+    def for_scope(self, documents: list[str]) -> VerifierFacade:
+        method = getattr(self._verifier, "for_scope", None)
+        return VerifierFacade(method(documents) if callable(method) else self._verifier, self._name)
 
     def claim_support(self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int) -> ClaimScore:
         return self._verifier.claim_support(sentence, chunk_text, chunk_id, sentence_index)

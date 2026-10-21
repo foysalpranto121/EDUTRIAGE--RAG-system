@@ -17,6 +17,7 @@ calling the core.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 
 from django.conf import settings
@@ -94,13 +95,51 @@ def _make_entry(key: str, fn) -> PipelineCallable:
 
     def entry(pipeline_input: PipelineInput, trace_sink: TraceSink, fast: bool = False) -> PipelineOutput:
         from pipeline_adapter.runtime import build_runtime
+        from edutriage_core.generation.measurement import DeviceMemorySampler
 
         runtime = build_runtime(
             system_key=key,
-            params=_params_for(key),
+            params={**_params_for(key), **pipeline_input.system.params},
             textbook_id=getattr(pipeline_input.scope, "textbook_id", None),
+            documents=pipeline_input.documents,
+            seed=pipeline_input.seed,
+            corpus_version_id=pipeline_input.corpus_version_id,
         )
-        return fn(pipeline_input, trace_sink, fast, runtime)
+        sampler = DeviceMemorySampler(enabled=settings.RESEARCH_MEASURE_GPU).start()
+        started = time.perf_counter()
+        try:
+            output = fn(pipeline_input, trace_sink, fast, runtime)
+        finally:
+            memory = sampler.finish()
+        output.cost.llm_calls = runtime.client.calls
+        output.cost.tokens_in = runtime.client.tokens_in
+        output.cost.tokens_out = runtime.client.tokens_out
+        output.cost.latency_ms = int((time.perf_counter() - started) * 1000)
+        output.cost.peak_vram_mb = memory["peak_vram_mb"] or 0
+        verifier_info = (
+            runtime.verifier.provenance() if hasattr(runtime.verifier, "provenance")
+            else {"backend": runtime.verifier_backend, "executed_checks": [], "fallback_checks": ["lexical"]}
+        )
+        retrieval_info = (
+            runtime.retriever.provenance() if runtime.retriever is not None
+            else {"backend": "none", "reason": "closed_book_baseline"}
+        )
+        output.provenance = {
+            **runtime.provenance,
+            "generator": runtime.client.provenance(),
+            "verifier": verifier_info,
+            "retrieval": retrieval_info,
+            "gpu_measurement": memory,
+            "latency_ms": output.cost.latency_ms,
+        }
+        if runtime.strict_research:
+            from edutriage_core.artifacts import ResearchConfigurationError
+            reported_models = output.provenance["generator"]["models_reported_by_server"]
+            if reported_models != [settings.LLM_MODEL]:
+                raise ResearchConfigurationError("The generator did not attest the configured server model")
+            if verifier_info.get("fallback_checks") or retrieval_info.get("fallbacks"):
+                raise ResearchConfigurationError("A required research component fell back during inference")
+        return output
 
     entry.__name__ = f"run_{key.lower()}"
     return entry

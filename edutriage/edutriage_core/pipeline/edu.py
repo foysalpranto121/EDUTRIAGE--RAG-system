@@ -424,6 +424,12 @@ def run_edu_pipeline(
             5,
             signals={"r": round(reliability, 4), "lambda_hat": round(lambda_hat, 4)},
             decision=gate_decision,
+            payload={
+                "reliability_features": final_signals.as_dict(),
+                "candidate": draft,
+                "candidate_premise_corrected": premise_out is not None,
+                "chunk_ids": [passage["chunk_id"] for passage in passages],
+            },
         )
 
         if not released:

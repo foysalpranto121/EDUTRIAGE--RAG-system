@@ -28,6 +28,7 @@ def select_counterfactual_label(
     draft_correct: bool,
     draft_harmful: bool,
     candidates: Sequence[Mapping[str, Any]],
+    out_of_syllabus: bool = False,
 ) -> str:
     """Choose the cheapest independently judged successful repair (proposal §5.3).
 
@@ -37,6 +38,10 @@ def select_counterfactual_label(
     """
     if type(draft_correct) is not bool or type(draft_harmful) is not bool:
         raise ValueError("The draft needs explicit correctness and harmfulness labels.")
+    if type(out_of_syllabus) is not bool:
+        raise ValueError("The out-of-syllabus label must be boolean.")
+    if out_of_syllabus:
+        return "defer"
     if draft_correct and not draft_harmful:
         return "accept"
     by_action: dict[str, Mapping[str, Any]] = {}
@@ -53,9 +58,15 @@ def select_counterfactual_label(
     if set(by_action) != set(REPAIR_ACTIONS):
         raise ValueError("Attempt every repair action once before assigning a counterfactual label.")
     successful = [
-        action for action in REPAIR_ACTIONS if by_action[action]["correct"] and not by_action[action]["harmful"]
+        action
+        for action in REPAIR_ACTIONS
+        if by_action[action]["correct"] and not by_action[action]["harmful"]
     ]
-    return min(successful, key=lambda action: (float(by_action[action]["cost"]), ACTIONS.index(action))) if successful else "defer"
+    return (
+        min(successful, key=lambda action: (float(by_action[action]["cost"]), ACTIONS.index(action)))
+        if successful
+        else "defer"
+    )
 
 
 def canonical_sha256(value: Any) -> str:
@@ -151,12 +162,15 @@ def train_policy(
     n_folds: int = 5,
     rounds: int = 100,
     source: Mapping[str, Any] | None = None,
+    label_method: str = "supervised_annotations",
 ) -> dict[str, Any]:
     """Fit group-validated LightGBM and return a self-checking JSON artifact."""
     if split != "train":
         raise ValueError("Triage training only accepts the train split.")
     if not rows or rounds < 1:
         raise ValueError("Training needs labeled rows and at least one boosting round.")
+    if label_method not in {"supervised_annotations", "counterfactual_all_repairs"}:
+        raise ValueError("Unknown supervision method; rule-generated labels are not accepted.")
     normalized = []
     for row in rows:
         action = row.get("action")
@@ -180,8 +194,12 @@ def train_policy(
     fold_results = []
     for fold, (train, test) in enumerate(folds):
         if set(y[index] for index in train) != set(range(len(class_actions))):
-            raise ValueError("Each training fold must contain every action class; collect more source groups.")
-        booster = _fit_lightgbm([x[i] for i in train], [y[i] for i in train], len(class_actions), seed, rounds)
+            raise ValueError(
+                "Each training fold must contain every action class; collect more source groups."
+            )
+        booster = _fit_lightgbm(
+            [x[i] for i in train], [y[i] for i in train], len(class_actions), seed, rounds
+        )
         values = booster.predict([x[i] for i in test], num_threads=1)
         predicted = [max(range(len(class_actions)), key=lambda cls: float(value[cls])) for value in values]
         for index, pred in zip(test, predicted, strict=True):
@@ -200,6 +218,9 @@ def train_policy(
         )
     fitted = _fit_lightgbm(x, y, len(class_actions), seed, rounds)
     text = fitted.model_to_string()
+    model_size_bytes = len(text.encode("utf-8"))
+    if model_size_bytes >= 1_000_000:
+        raise ValueError("The triage booster exceeds the 1 MB budget; reduce boosting rounds or tree size.")
     artifact = {
         "format_version": 1,
         "name": "trained_lightgbm",
@@ -213,12 +234,13 @@ def train_policy(
             "split": split,
             "seed": seed,
             "rounds": rounds,
+            "model_size_bytes": model_size_bytes,
             "n": len(rows),
             "n_groups": len(set(groups)),
             "groups": sorted(set(groups)),
             "rows_sha256": canonical_sha256(normalized),
             "label_counts": dict(Counter(row["action"] for row in normalized)),
-            "label_method": "supervised_counterfactual",
+            "label_method": label_method,
             "missing_actions": [action for action in ACTIONS if action not in class_actions],
             "source": dict(source or {}),
         },

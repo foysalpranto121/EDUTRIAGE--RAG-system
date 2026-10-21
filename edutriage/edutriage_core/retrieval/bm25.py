@@ -28,7 +28,7 @@ class Bm25Index:
     avgdl: float = 0.0
 
     @classmethod
-    def build(cls, documents: list[Document]) -> "Bm25Index":
+    def build(cls, documents: list[Document]) -> Bm25Index:
         index = cls()
         for doc in documents:
             tokens = tokenize(doc.text)
