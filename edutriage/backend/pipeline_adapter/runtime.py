@@ -15,7 +15,12 @@ import logging
 from typing import Any
 
 from django.conf import settings
-from edutriage_core.artifacts import ResearchConfigurationError, artifact_identity, attest_local_server
+from edutriage_core.artifacts import (
+    ResearchConfigurationError,
+    artifact_identity,
+    attest_local_server,
+    directory_identity,
+)
 from edutriage_core.generation.client import LlamaClient
 from edutriage_core.generation.measurement import MeasuredClient
 from edutriage_core.pipeline.common import Runtime
@@ -29,6 +34,7 @@ _verifier: Any = None
 _policy: TriagePolicy | None = None
 _policy_signature: tuple | None = None
 _verifier_signature: tuple | None = None
+_policies: dict = {}
 
 
 def get_client() -> LlamaClient:
@@ -53,6 +59,10 @@ def get_verifier(strict: bool = False) -> tuple[Any, str]:
         strict,
         str(settings.EMBEDDING_MODEL_PATH),
         str(settings.SCOPE_NLP_MODEL_PATH),
+        settings.CLAIM_SUPPORT_INPUT_FORMAT,
+        settings.CLAIM_SUPPORT_LABEL_INDEX,
+        str(settings.CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH),
+        settings.SCOPE_SIMILARITY_THRESHOLD,
     )
     if _verifier is None or signature != _verifier_signature:
         _verifier, backend = build_verifier(
@@ -63,6 +73,8 @@ def get_verifier(strict: bool = False) -> tuple[Any, str]:
             scope_nlp_model_path=str(settings.SCOPE_NLP_MODEL_PATH),
             scope_threshold=settings.SCOPE_SIMILARITY_THRESHOLD,
             claim_support_label_index=settings.CLAIM_SUPPORT_LABEL_INDEX,
+            claim_support_input_format=settings.CLAIM_SUPPORT_INPUT_FORMAT,
+            claim_support_sentence_tokenizer_path=str(settings.CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH),
         )
         _verifier_signature = signature
         if settings.VERIFIER_BACKEND != backend:
@@ -76,14 +88,14 @@ def get_verifier(strict: bool = False) -> tuple[Any, str]:
     return _verifier, getattr(_verifier, "backend_name", settings.VERIFIER_BACKEND)
 
 
-def get_policy() -> TriagePolicy:
+def get_policy(system_key: str = "edutriage") -> TriagePolicy:
     """The active triage policy.
 
     The trained policy wins when one is registered and its file is readable;
     otherwise the rule-based policy runs, which is also the ablation.
     """
-    global _policy, _policy_signature
-    path = _registered_policy_path()
+    variant = "generic" if system_key == "B9" else "full"
+    path = _registered_policy_path(system_key)
     if path:
         from pathlib import Path
 
@@ -92,26 +104,38 @@ def get_policy() -> TriagePolicy:
         signature = (path, stat.st_size, stat.st_mtime_ns) if stat else (path, None)
     else:
         signature = None
-    if _policy is not None and _policy_signature == signature:
-        return _policy
-    _policy_signature = signature
+    cached = _policies.get(variant)
+    if cached and cached[0] == signature:
+        return cached[1]
     if path:
         try:
-            _policy = TriagePolicy.load(path)
-            return _policy
+            policy = TriagePolicy.load(path)
+            if policy.provenance().get("variant", "full") != variant:
+                raise ValueError("Registered policy variant does not match this system")
+            _policies[variant] = (signature, policy)
+            return policy
         except (OSError, ValueError) as exc:
             logger.warning("The triage policy at %s could not be loaded (%s); using the rules.", path, exc)
 
-    _policy = TriagePolicy.rule_based()
-    return _policy
+    policy = TriagePolicy.rule_based(variant=variant)
+    _policies[variant] = (signature, policy)
+    return policy
 
 
-def _registered_policy_path() -> str | None:
+def _registered_policy_path(system_key: str = "edutriage") -> str | None:
     """The file of the active TriageModel, when there is one."""
     try:
         from apps.research.models import TriageModel
 
-        model = TriageModel.objects.filter(is_active=True).order_by("-created_at").first()
+        variant = "generic" if system_key == "B9" else "full"
+        model = next(
+            (
+                row
+                for row in TriageModel.objects.filter(is_active=True).order_by("-created_at")
+                if (row.cv_metrics or {}).get("variant", "full") == variant
+            ),
+            None,
+        )
     except Exception:  # pragma: no cover - the table may not exist yet
         return None
     if model is None or not model.file_path:
@@ -163,6 +187,24 @@ def get_glossary(textbook_id: int | None) -> dict[str, str]:
         return {}
 
 
+def _router_identity(identity: dict) -> dict:
+    """Ignore only settings B7 never consumes and the TRAIN replay switch."""
+    unused = {
+        "policy_sha256",
+        "calibrator_sha256",
+        "verifier_artifacts",
+        "scope_threshold",
+        "adaptive_router_sha256",
+    }
+    comparable = {key: value for key, value in identity.items() if key not in unused}
+    comparable["algorithm_params"] = {
+        key: value
+        for key, value in comparable.get("algorithm_params", {}).items()
+        if key != "router_collection"
+    }
+    return comparable
+
+
 def build_runtime(
     *,
     system_key: str = "edutriage",
@@ -186,18 +228,30 @@ def build_runtime(
         raise ResearchConfigurationError(
             "Research thresholds must come from the certified calibration, not params"
         )
-    verifier, backend = get_verifier(strict=strict and system_key in {"edutriage", "B9"})
+    if system_key in {"edutriage", "B9"}:
+        verifier, backend = get_verifier(strict=strict)
+    else:
+        # B1-B8 use their own generator-based feedback, not our neural verifier.
+        # Do not load several unused large checkpoints into laptop RAM.
+        verifier, backend = build_verifier("lexical")
     documents = documents or []
     if hasattr(verifier, "for_scope"):
         verifier = verifier.for_scope([doc.text for doc in documents])
-    policy = get_policy()
+    policy = get_policy(system_key)
     policy_info = policy.provenance() if hasattr(policy, "provenance") else {"model_type": "rules"}
     calibrator = None
-    calibrator_artifact = artifact_identity(settings.RELIABILITY_CALIBRATOR_PATH)
-    if calibrator_artifact["available"]:
+    calibrator_path = (
+        settings.GENERIC_RELIABILITY_CALIBRATOR_PATH
+        if system_key == "B9"
+        else settings.RELIABILITY_CALIBRATOR_PATH
+    )
+    calibrator_artifact = artifact_identity(calibrator_path)
+    if calibrator_artifact["available"] and system_key in {"edutriage", "B9"}:
         from edutriage_core.gate.reliability import load_calibrator
 
-        calibrator = load_calibrator(settings.RELIABILITY_CALIBRATOR_PATH)
+        calibrator = load_calibrator(calibrator_path)
+        if strict and calibrator.get("variant", "full") != ("generic" if system_key == "B9" else "full"):
+            raise ResearchConfigurationError("Use a separate matching-variant reliability calibrator")
     generator_artifact = artifact_identity(settings.GENERATOR_MODEL_PATH)
     if strict and not generator_artifact["available"]:
         raise ResearchConfigurationError("GENERATOR_MODEL_PATH must identify the local GGUF artifact")
@@ -206,14 +260,15 @@ def build_runtime(
         if purpose != "train" and policy_info.get("model_type") != "lightgbm_multiclass":
             raise ResearchConfigurationError("A registered trained LightGBM triage policy is required")
         training = policy_info.get("training", {})
+        required_method = "counterfactual_all_repairs"
         if purpose != "train" and (
             training.get("split") != "train"
-            or training.get("label_method") != "counterfactual_all_repairs"
+            or training.get("label_method") != required_method
             or training.get("missing_actions", ["unattested"])
             or policy_info.get("cv_metrics", {}).get("n_folds") != 5
         ):
             raise ResearchConfigurationError(
-                "The policy needs all eight counterfactual labels and grouped five-fold CV"
+                "The policy needs every variant-specific counterfactual label and grouped five-fold CV"
             )
         if purpose in {"gate_calibration", "test"} and calibrator is None:
             raise ResearchConfigurationError("A fitted reliability calibrator is required")
@@ -253,7 +308,46 @@ def build_runtime(
             for k, v in params.items()
             if k not in {"research_strict", "research_purpose", "lambda_hat", "alpha"}
         },
+        "evaluation": (
+            {
+                "protocol": "normalized_exact_independent_nli_llm_disagreement_alignscore_v2",
+                "nli": directory_identity(settings.EVALUATION_NLI_MODEL_DIR).get("sha256"),
+                "faithfulness_checkpoint": artifact_identity(settings.EVALUATION_ALIGN_CHECKPOINT).get(
+                    "sha256"
+                ),
+                "faithfulness_base": directory_identity(settings.EVALUATION_ALIGN_BASE_MODEL).get("sha256"),
+                "faithfulness_validation": artifact_identity(settings.EVALUATION_ALIGN_VALIDATION_PATH).get(
+                    "sha256"
+                ),
+                "sentence_tokenizer": directory_identity(settings.EVALUATION_SENTENCE_TOKENIZER_PATH).get(
+                    "sha256"
+                ),
+                "offline_judge": artifact_identity(settings.EVALUATION_JUDGE_MODEL_PATH).get("sha256"),
+                "offline_judge_alias": settings.EVALUATION_JUDGE_MODEL,
+            }
+            if strict
+            else None
+        ),
     }
+    router = None
+    if system_key == "B7":
+        from edutriage_core.baselines.routing import LearnedRouter
+
+        collecting_router = purpose == "train" and params.get("router_collection") is True
+        if settings.ADAPTIVE_ROUTER_PATH.is_file() and not collecting_router:
+            router = LearnedRouter.load(settings.ADAPTIVE_ROUTER_PATH)
+        elif strict and not collecting_router:
+            raise ResearchConfigurationError("B7 requires a trained question-only Adaptive-RAG router")
+        if router is not None:
+            source = router.provenance().get("training", {}).get("source", {})
+            trained_identity = source.get("configuration_identity", {})
+            if strict and (
+                not trained_identity or _router_identity(trained_identity) != _router_identity(identity)
+            ):
+                raise ResearchConfigurationError(
+                    "B7 router was trained with different or unattested models/corpus"
+                )
+            identity["adaptive_router_sha256"] = router.provenance().get("artifact_sha256")
     calibration = active_gate(system_key) if system_key in {"edutriage", "B9"} else None
     alpha = float(params.get("alpha", settings.GATE_ALPHA))
     if strict and system_key in {"edutriage", "B9"} and purpose in {"gate_calibration", "test"}:
@@ -300,6 +394,7 @@ def build_runtime(
                 **calibrator_artifact,
                 "fit": (calibrator or {}).get("fit"),
                 "kind": (calibrator or {}).get("model_type"),
+                "variant": (calibrator or {}).get("variant", "full"),
             },
             "gate_calibration": (
                 {
@@ -313,6 +408,7 @@ def build_runtime(
             ),
             "params": dict(params),
         },
+        router=router,
     )
 
 
@@ -337,3 +433,4 @@ def reset_cache() -> None:
     _verifier = None
     _policy = None
     _policy_signature = _verifier_signature = None
+    _policies.clear()

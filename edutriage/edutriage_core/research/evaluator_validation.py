@@ -48,8 +48,10 @@ def alignscore_segments(context: str, claim: str, sentence_split: Callable[[str]
     hypotheses = sentence_split(claim)
     rough_chunks = len(context.strip().split()) // 350 + 1
     sentences_per_chunk = max(len(context_sentences) // rough_chunks, 1)
-    chunks = [" ".join(context_sentences[start:start + sentences_per_chunk])
-              for start in range(0, len(context_sentences), sentences_per_chunk)]
+    chunks = [
+        " ".join(context_sentences[start : start + sentences_per_chunk])
+        for start in range(0, len(context_sentences), sentences_per_chunk)
+    ]
     return chunks, hypotheses
 
 
@@ -72,8 +74,10 @@ def alignscore_nli_sp(
     scores = [_probability(value) for value in pair_scores(pairs)]
     if len(scores) != len(pairs):
         raise ValueError("AlignScore pair scorer returned an incompatible number of scores")
-    maxima = [max(scores[index * len(hypotheses) + column] for index in range(len(contexts)))
-              for column in range(len(hypotheses))]
+    maxima = [
+        max(scores[index * len(hypotheses) + column] for index in range(len(contexts)))
+        for column in range(len(hypotheses))
+    ]
     return sum(maxima) / len(maxima)
 
 
@@ -87,10 +91,12 @@ def validate_reference(reference: Mapping, evaluator_identity: Mapping) -> list[
     if not isinstance(reference, Mapping) or reference.get("schema_version") != 1:
         raise ValueError("Use evaluator-reference schema_version=1")
     execution = reference.get("reference_execution") or {}
-    if (execution.get("kind") != "upstream_model_inference"
-            or execution.get("implementation") != "yuh-zha/AlignScore"
-            or execution.get("entrypoint") != "AlignScore.score"
-            or execution.get("evaluation_mode") != "nli_sp"):
+    if (
+        execution.get("kind") != "upstream_model_inference"
+        or execution.get("implementation") != "yuh-zha/AlignScore"
+        or execution.get("entrypoint") != "AlignScore.score"
+        or execution.get("evaluation_mode") != "nli_sp"
+    ):
         raise ValueError("Reference scores must come from actual upstream AlignScore.score nli_sp inference")
     if execution.get("source_url") != UPSTREAM_REPOSITORY:
         raise ValueError("Record the official AlignScore repository URL")
@@ -114,7 +120,12 @@ def validate_reference(reference: Mapping, evaluator_identity: Mapping) -> list[
         identifier, context, claim = row.get("id"), row.get("context"), row.get("claim")
         if not isinstance(identifier, str) or not identifier or identifier in identifiers:
             raise ValueError("Reference case IDs must be nonempty and unique")
-        if not isinstance(context, str) or not context.strip() or not isinstance(claim, str) or not claim.strip():
+        if (
+            not isinstance(context, str)
+            or not context.strip()
+            or not isinstance(claim, str)
+            or not claim.strip()
+        ):
             raise ValueError("Official parity cases need nonempty context and hypothesis")
         if (context, claim) in pairs:
             raise ValueError("Duplicated reference pairs do not provide additional fidelity coverage")
@@ -128,17 +139,27 @@ def validate_reference(reference: Mapping, evaluator_identity: Mapping) -> list[
         identifiers.add(identifier)
         pairs.add((context, claim))
         kinds.update(declared)
-        normalized.append({**row, "reference_score": _probability(row.get("reference_score"), "reference_score")})
+        normalized.append(
+            {**row, "reference_score": _probability(row.get("reference_score"), "reference_score")}
+        )
     if not REQUIRED_CASE_KINDS <= kinds:
         raise ValueError("Reference coverage missing: " + ", ".join(sorted(REQUIRED_CASE_KINDS - kinds)))
     values = [row["reference_score"] for row in normalized]
     if max(values) - min(values) < 0.2:
-        raise ValueError("Reference scores must exercise both low and high support, not a constant-output fixture")
+        raise ValueError(
+            "Reference scores must exercise both low and high support, not a constant-output fixture"
+        )
     return normalized
 
 
-def build_validation_artifact(reference: Mapping, scores: Sequence[float], evaluator_identity: Mapping,
-                              *, absolute_tolerance: float = 1e-5, reference_file_sha256: str) -> dict:
+def build_validation_artifact(
+    reference: Mapping,
+    scores: Sequence[float],
+    evaluator_identity: Mapping,
+    *,
+    absolute_tolerance: float = 1e-5,
+    reference_file_sha256: str,
+) -> dict:
     rows = validate_reference(reference, evaluator_identity)
     if not math.isfinite(absolute_tolerance) or not 0 < absolute_tolerance <= MAX_ABSOLUTE_TOLERANCE:
         raise ValueError(f"Absolute tolerance must be in (0,{MAX_ABSOLUTE_TOLERANCE}]")
@@ -149,29 +170,47 @@ def build_validation_artifact(reference: Mapping, scores: Sequence[float], evalu
     paired = []
     for row, score in zip(rows, scores, strict=True):
         local = _probability(score, "local_score")
-        paired.append({"id": row["id"], "case_kinds": row["case_kinds"],
-            "input_sha256": canonical_sha256({"context": row["context"], "claim": row["claim"]}),
-            "reference_score": row["reference_score"], "local_score": local,
-            "absolute_error": abs(local - row["reference_score"])})
+        paired.append(
+            {
+                "id": row["id"],
+                "case_kinds": row["case_kinds"],
+                "input_sha256": canonical_sha256({"context": row["context"], "claim": row["claim"]}),
+                "reference_score": row["reference_score"],
+                "local_score": local,
+                "absolute_error": abs(local - row["reference_score"]),
+            }
+        )
     errors = [row["absolute_error"] for row in paired]
-    result = {"schema_version": 1, "kind": "official_evaluator_fidelity_validation",
-        "evaluator_identity": dict(evaluator_identity), "reference_execution": dict(reference["reference_execution"]),
+    result = {
+        "schema_version": 1,
+        "kind": "official_evaluator_fidelity_validation",
+        "evaluator_identity": dict(evaluator_identity),
+        "reference_execution": dict(reference["reference_execution"]),
         "reference_file_sha256": reference_file_sha256,
-        "reference_cases_sha256": canonical_sha256(rows), "n_cases": len(rows),
-        "absolute_tolerance": absolute_tolerance, "mean_absolute_error": sum(errors) / len(errors),
-        "max_absolute_error": max(errors), "passed": max(errors) <= absolute_tolerance,
+        "reference_cases_sha256": canonical_sha256(rows),
+        "n_cases": len(rows),
+        "absolute_tolerance": absolute_tolerance,
+        "mean_absolute_error": sum(errors) / len(errors),
+        "max_absolute_error": max(errors),
+        "passed": max(errors) <= absolute_tolerance,
         "paired_scores": paired,
-        "scope": "numerical_parity_on_fixed_reference_cases_not_human_validity_or_universal_equivalence"}
+        "scope": "numerical_parity_on_fixed_reference_cases_not_human_validity_or_universal_equivalence",
+        "test_only": reference.get("test_only") is True,
+    }
     result["artifact_sha256"] = canonical_sha256(result)
     return result
 
 
-def verify_validation_artifact(artifact: Mapping, evaluator_identity: Mapping) -> dict:
+def verify_validation_artifact(
+    artifact: Mapping, evaluator_identity: Mapping, *, allow_test_fixture: bool = False
+) -> dict:
     """Fail closed on failed/stale/tampered certificates, including code changes."""
     if not isinstance(artifact, Mapping) or artifact.get("schema_version") != 1:
         raise ValueError("Invalid evaluator fidelity artifact")
     if artifact.get("kind") != "official_evaluator_fidelity_validation":
         raise ValueError("An official-reference fidelity artifact is required")
+    if artifact.get("test_only") is True and not allow_test_fixture:
+        raise ValueError("Test fixtures cannot certify production evaluator fidelity")
     body = {key: value for key, value in artifact.items() if key != "artifact_sha256"}
     if artifact.get("artifact_sha256") != canonical_sha256(body):
         raise ValueError("Evaluator fidelity artifact checksum does not match")
@@ -193,10 +232,17 @@ def verify_validation_artifact(artifact: Mapping, evaluator_identity: Mapping) -
         if not math.isclose(error, row.get("absolute_error", math.inf), abs_tol=1e-15):
             raise ValueError("Evaluator validation error calculations are inconsistent")
         errors.append(error)
-    if max(errors) > tolerance or not math.isclose(max(errors), artifact.get("max_absolute_error", math.inf), abs_tol=1e-15):
+    if max(errors) > tolerance or not math.isclose(
+        max(errors), artifact.get("max_absolute_error", math.inf), abs_tol=1e-15
+    ):
         raise ValueError("Evaluator validation exceeds its numerical tolerance")
-    return {"passed": True, "artifact_sha256": artifact["artifact_sha256"],
-            "reference_file_sha256": artifact["reference_file_sha256"], "n_cases": artifact["n_cases"],
-            "absolute_tolerance": tolerance, "max_absolute_error": max(errors),
-            "source_revision": artifact["reference_execution"]["source_revision"],
-            "scope": artifact["scope"]}
+    return {
+        "passed": True,
+        "artifact_sha256": artifact["artifact_sha256"],
+        "reference_file_sha256": artifact["reference_file_sha256"],
+        "n_cases": artifact["n_cases"],
+        "absolute_tolerance": tolerance,
+        "max_absolute_error": max(errors),
+        "source_revision": artifact["reference_execution"]["source_revision"],
+        "scope": artifact["scope"],
+    }

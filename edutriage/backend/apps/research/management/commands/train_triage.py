@@ -5,18 +5,18 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from apps.research.models import Dataset, TriageModel
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
-
 from edutriage_core.triage.training import (
     canonical_sha256,
     select_counterfactual_label,
     train_policy,
     write_artifact,
 )
+
+from apps.research.models import Dataset, TriageModel
 
 INDEPENDENT_SOURCES = {"human", "independent_nli", "independent_llm", "independent_protocol_and_alignscore"}
 

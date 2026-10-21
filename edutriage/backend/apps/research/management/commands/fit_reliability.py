@@ -20,6 +20,7 @@ class Command(BaseCommand):
         source.add_argument("--dataset", type=int)
         source.add_argument("--experiment")
         parser.add_argument("--output", type=Path, required=True)
+        parser.add_argument("--variant", choices=["full", "generic"], default=None)
 
     def handle(self, *args, **options):
         experiment = None
@@ -55,6 +56,9 @@ class Command(BaseCommand):
         ]
         configuration = (
             identities[0] if identities and len({canonical_sha256(row) for row in identities}) == 1 else {}
+        )
+        variant = options.get("variant") or (
+            "generic" if experiment and experiment.system_config.key == "B9" else "full"
         )
         for item in items:
             metadata = item.metadata or {}
@@ -120,7 +124,7 @@ class Command(BaseCommand):
                     f"Item {item.id} has no recorded uncensored candidate reliability_features."
                 )
             try:
-                feature_vector(values)
+                feature_vector(values, variant=variant)
             except (ValueError, TypeError) as exc:
                 raise CommandError(f"Item {item.id}: {exc}") from exc
             features.append(values)
@@ -149,6 +153,7 @@ class Command(BaseCommand):
                     "label_source": "independent_candidate_judgments",
                     "configuration_identity": configuration,
                 },
+                variant=variant,
             )
             output = write_artifact(options["output"], artifact).resolve()
         except (ValueError, OSError) as exc:

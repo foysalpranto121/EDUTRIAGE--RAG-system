@@ -14,8 +14,8 @@ from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, Trace
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import SELF_CRITIQUE_SCHEMA
 
-from ..pipeline.common import Runtime, emit, generate
-from .common import CallCounter, single_pass
+from ..pipeline.common import Runtime, emit, generate, runtime_for_input
+from .common import single_pass
 
 ROUNDS = 3
 
@@ -27,7 +27,7 @@ def run_b4_self_refine(
     runtime: Runtime | None = None,
 ) -> PipelineOutput:
     """Answer, then let the model critique and revise its own answer three times."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     output, passages, counter = single_pass(
         pipeline_input,
         trace_sink,

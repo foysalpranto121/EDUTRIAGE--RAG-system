@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,12 +22,72 @@ def artifact_identity(path: str | Path) -> dict:
     target = Path(path).resolve()
     if not target.is_file():
         return {"path": str(target), "available": False, "sha256": None}
+    split = re.fullmatch(r"(.+)-(\d{5})-of-(\d{5})\.gguf", target.name)
+    if split and int(split[3]) > 1:
+        count = int(split[3])
+        if int(split[2]) != 1 or count > 1024:
+            return {
+                "path": str(target),
+                "available": False,
+                "sha256": None,
+                "reason": "split_gguf_requires_first_shard_and_at_most_1024_parts",
+            }
+        digest, shards = hashlib.sha256(b"edutriage-split-gguf-v1\0"), []
+        for index in range(1, count + 1):
+            part = target.with_name(f"{split[1]}-{index:05d}-of-{count:05d}.gguf")
+            if not part.is_file() or part.stat().st_size == 0:
+                return {
+                    "path": str(target),
+                    "available": False,
+                    "sha256": None,
+                    "reason": "split_gguf_shard_missing_or_empty",
+                    "missing": str(part),
+                }
+            stat = part.stat()
+            part_hash = _digest(str(part), stat.st_size, stat.st_mtime_ns)
+            digest.update(index.to_bytes(4, "big") + bytes.fromhex(part_hash))
+            shards.append({"file": part.name, "sha256": part_hash, "size_bytes": stat.st_size})
+        return {
+            "path": str(target),
+            "available": True,
+            "sha256": digest.hexdigest(),
+            "identity_method": "ordered_all_gguf_shards_v1",
+            "shards": shards,
+            "size_bytes": sum(part["size_bytes"] for part in shards),
+        }
     stat = target.stat()
     return {
         "path": str(target),
         "available": True,
         "size_bytes": stat.st_size,
         "sha256": _digest(str(target), stat.st_size, stat.st_mtime_ns),
+    }
+
+
+@lru_cache(maxsize=32)
+def _directory_digest(root: str, signature: tuple) -> str:
+    digest = hashlib.sha256()
+    for relative, size, modified in signature:
+        digest.update(relative.encode("utf-8") + b"\0")
+        digest.update(_digest(str(Path(root) / relative), size, modified).encode("ascii"))
+    return digest.hexdigest()
+
+
+def directory_identity(path: str | Path) -> dict:
+    root = Path(path).resolve()
+    signature = (
+        tuple(
+            (file.relative_to(root).as_posix(), file.stat().st_size, file.stat().st_mtime_ns)
+            for file in sorted(root.rglob("*"))
+            if file.is_file() and not file.name.endswith(".partial")
+        )
+        if root.is_dir()
+        else ()
+    )
+    return {
+        "available": bool(signature),
+        "path": str(root),
+        "sha256": _directory_digest(str(root), signature) if signature else None,
     }
 
 

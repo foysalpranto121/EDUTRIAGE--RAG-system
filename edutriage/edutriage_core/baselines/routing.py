@@ -46,13 +46,16 @@ def silver_label(outcomes: Sequence[Mapping[str, Any]]) -> str | None:
             raise ValueError("Router outcomes need finite nonnegative measured cost")
         source, label = outcome.get("judge_source"), outcome.get("judge_label")
         if source not in {"nli", "llm", "human", "independent_nli", "independent_llm"} and label not in {
-            "normalized-exact", "structural-unanswerable"
+            "normalized-exact",
+            "structural-unanswerable",
         }:
             raise ValueError("Heuristic/overlap router supervision is not accepted")
         by_route[route] = outcome
     if set(by_route) != set(ROUTES):
         raise ValueError("Collect every routing strategy before assigning a silver label")
-    return next((route for route in ROUTES if by_route[route]["correct"] and not by_route[route]["harmful"]), None)
+    return next(
+        (route for route in ROUTES if by_route[route]["correct"] and not by_route[route]["harmful"]), None
+    )
 
 
 def _metrics(gold, predicted):
@@ -65,8 +68,11 @@ def _metrics(gold, predicted):
         fp = sum(row[index] for row in matrix) - tp
         fn = sum(matrix[index]) - tp
         f1.append(2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0.0)
-    return {"accuracy": sum(a == b for a, b in zip(gold, predicted, strict=True)) / len(gold),
-            "macro_f1": sum(f1) / len(f1), "confusion_matrix": matrix}
+    return {
+        "accuracy": sum(a == b for a, b in zip(gold, predicted, strict=True)) / len(gold),
+        "macro_f1": sum(f1) / len(f1),
+        "confusion_matrix": matrix,
+    }
 
 
 def _fit(questions, labels, *, seed, max_features):
@@ -75,8 +81,13 @@ def _fit(questions, labels, *, seed, max_features):
         from sklearn.linear_model import LogisticRegression
     except ImportError as exc:
         raise ValueError("Install the optional research scikit-learn dependency") from exc
-    vectorizer = TfidfVectorizer(token_pattern=TOKEN_PATTERN, ngram_range=(1, 2),
-                                max_features=max_features, sublinear_tf=True, norm="l2")
+    vectorizer = TfidfVectorizer(
+        token_pattern=TOKEN_PATTERN,
+        ngram_range=(1, 2),
+        max_features=max_features,
+        sublinear_tf=True,
+        norm="l2",
+    )
     vectors = vectorizer.fit_transform(questions)
     classifier = LogisticRegression(random_state=seed, max_iter=1000, C=2.0)
     classifier.fit(vectors, labels)
@@ -85,9 +96,15 @@ def _fit(questions, labels, *, seed, max_features):
     return vectorizer, classifier
 
 
-def train_router(rows: Sequence[Mapping[str, Any]], *, split: str, seed: int = 42,
-                 n_folds: int = 5, max_features: int = 4096,
-                 source: Mapping[str, Any] | None = None) -> dict:
+def train_router(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    split: str,
+    seed: int = 42,
+    n_folds: int = 5,
+    max_features: int = 4096,
+    source: Mapping[str, Any] | None = None,
+) -> dict:
     """Train only on three-route silver TRAIN outcomes, with group-isolated CV."""
     if split != "train":
         raise ValueError("Adaptive router training only accepts the train split")
@@ -96,15 +113,19 @@ def train_router(rows: Sequence[Mapping[str, Any]], *, split: str, seed: int = 4
     selected, excluded, seen = [], [], set()
     for row in rows:
         question, group = row.get("question"), row.get("group")
-        if not isinstance(question, str) or not question.strip() or not isinstance(group, str) or not group.strip():
+        if (
+            not isinstance(question, str)
+            or not question.strip()
+            or not isinstance(group, str)
+            or not group.strip()
+        ):
             raise ValueError("Every routing row requires its original question and source group")
         key = " ".join(question.lower().split())
         if key in seen:
             raise ValueError("Duplicate normalized questions cannot enter router cross-validation")
         seen.add(key)
         route = silver_label(row.get("outcomes", []))
-        normalized = {"question": question, "group": group, "route": route,
-                      "outcomes": list(row["outcomes"])}
+        normalized = {"question": question, "group": group, "route": route, "outcomes": list(row["outcomes"])}
         if route is None:
             excluded.append(normalized)
         else:
@@ -118,32 +139,70 @@ def train_router(rows: Sequence[Mapping[str, Any]], *, split: str, seed: int = 4
     folds = []
     for number, (train, validation) in enumerate(grouped_folds(groups, n_folds=n_folds, seed=seed)):
         if {labels[index] for index in train} != set(ROUTES):
-            raise ValueError("Every training fold must contain all three routing classes; collect more groups")
-        vectorizer, classifier = _fit([questions[index] for index in train], [labels[index] for index in train],
-                                      seed=seed, max_features=max_features)
-        guessed = [str(value) for value in classifier.predict(
-            vectorizer.transform([questions[index] for index in validation]))]
+            raise ValueError(
+                "Every training fold must contain all three routing classes; collect more groups"
+            )
+        vectorizer, classifier = _fit(
+            [questions[index] for index in train],
+            [labels[index] for index in train],
+            seed=seed,
+            max_features=max_features,
+        )
+        guessed = [
+            str(value)
+            for value in classifier.predict(vectorizer.transform([questions[index] for index in validation]))
+        ]
         for index, guess in zip(validation, guessed, strict=True):
             predictions[index] = str(guess)
-        folds.append({"fold": number, "n_train": len(train), "n_validation": len(validation),
-            "train_groups_sha256": canonical_sha256(sorted({groups[index] for index in train})),
-            "validation_groups_sha256": canonical_sha256(sorted({groups[index] for index in validation})),
-            **_metrics([labels[index] for index in validation], guessed)})
+        folds.append(
+            {
+                "fold": number,
+                "n_train": len(train),
+                "n_validation": len(validation),
+                "train_groups_sha256": canonical_sha256(sorted({groups[index] for index in train})),
+                "validation_groups_sha256": canonical_sha256(sorted({groups[index] for index in validation})),
+                **_metrics([labels[index] for index in validation], guessed),
+            }
+        )
     vectorizer, classifier = _fit(questions, labels, seed=seed, max_features=max_features)
-    artifact = {"format_version": 1, "model_type": "question_tfidf_logistic_router",
-        "variant": "adaptive_rag_compact_reproduction", "exact_upstream_reproduction": False,
-        "question_only": True, "routes": list(ROUTES), "class_routes": classifier.classes_.tolist(),
-        "vectorizer": {"token_pattern": TOKEN_PATTERN, "ngram_range": [1, 2],
-            "sublinear_tf": True, "norm": "l2", "vocabulary": vectorizer.vocabulary_,
-            "idf": vectorizer.idf_.tolist()},
-        "coefficients": classifier.coef_.tolist(), "intercepts": classifier.intercept_.tolist(),
-        "training": {"split": split, "label_method": "independent_three_route_silver",
-            "seed": seed, "n": len(selected), "n_unresolved_excluded": len(excluded),
-            "groups": sorted(set(groups)), "label_counts": dict(Counter(labels)),
-            "rows_sha256": canonical_sha256(selected), "excluded_sha256": canonical_sha256(excluded),
-            "source": dict(source or {})},
-        "cv_metrics": {"scheme": "group_kfold_shuffled", "n_folds": n_folds,
-            "n_oof": len(predictions), "folds": folds, **_metrics(labels, predictions)}}
+    artifact = {
+        "format_version": 1,
+        "model_type": "question_tfidf_logistic_router",
+        "variant": "adaptive_rag_compact_reproduction",
+        "exact_upstream_reproduction": False,
+        "question_only": True,
+        "routes": list(ROUTES),
+        "class_routes": classifier.classes_.tolist(),
+        "vectorizer": {
+            "token_pattern": TOKEN_PATTERN,
+            "ngram_range": [1, 2],
+            "sublinear_tf": True,
+            "norm": "l2",
+            "vocabulary": {str(term): int(index) for term, index in vectorizer.vocabulary_.items()},
+            "idf": vectorizer.idf_.tolist(),
+        },
+        "coefficients": classifier.coef_.tolist(),
+        "intercepts": classifier.intercept_.tolist(),
+        "training": {
+            "split": split,
+            "label_method": "independent_three_route_silver",
+            "seed": seed,
+            "n": len(selected),
+            "n_unresolved_excluded": len(excluded),
+            "groups": sorted(set(groups)),
+            "label_counts": dict(Counter(labels)),
+            "rows_sha256": canonical_sha256(selected),
+            "excluded_sha256": canonical_sha256(excluded),
+            "source": dict(source or {}),
+        },
+        "cv_metrics": {
+            "scheme": "group_kfold_shuffled",
+            "n_folds": n_folds,
+            "n_oof": len(predictions),
+            "folds": folds,
+            **_metrics(labels, predictions),
+        },
+    }
     artifact["artifact_sha256"] = canonical_sha256(artifact)
     return artifact
 
@@ -158,29 +217,56 @@ class LearnedRouter:
         body = {key: value for key, value in artifact.items() if key != "artifact_sha256"}
         if artifact.get("artifact_sha256") != canonical_sha256(body):
             raise ValueError("Router artifact checksum does not match")
-        if (artifact.get("format_version") != 1 or artifact.get("model_type") != "question_tfidf_logistic_router"
-                or artifact.get("question_only") is not True or set(artifact.get("class_routes", [])) != set(ROUTES)
-                or len(artifact["class_routes"]) != len(ROUTES)):
+        if (
+            artifact.get("format_version") != 1
+            or artifact.get("model_type") != "question_tfidf_logistic_router"
+            or artifact.get("question_only") is not True
+            or artifact.get("variant") != "adaptive_rag_compact_reproduction"
+            or artifact.get("exact_upstream_reproduction") is not False
+            or set(artifact.get("class_routes", [])) != set(ROUTES)
+            or len(artifact["class_routes"]) != len(ROUTES)
+        ):
             raise ValueError("Unsupported or non-question-only router artifact")
         training = artifact.get("training", {})
-        if training.get("split") != "train" or training.get("label_method") != "independent_three_route_silver":
+        if (
+            training.get("split") != "train"
+            or training.get("label_method") != "independent_three_route_silver"
+        ):
             raise ValueError("Router artifact must attest train-only independent silver labels")
         vectorizer = artifact.get("vectorizer", {})
-        if (vectorizer.get("token_pattern") != TOKEN_PATTERN or vectorizer.get("ngram_range") != [1, 2]
-                or vectorizer.get("sublinear_tf") is not True or vectorizer.get("norm") != "l2"):
+        if (
+            vectorizer.get("token_pattern") != TOKEN_PATTERN
+            or vectorizer.get("ngram_range") != [1, 2]
+            or vectorizer.get("sublinear_tf") is not True
+            or vectorizer.get("norm") != "l2"
+        ):
             raise ValueError("Unsupported router feature encoding")
         vocabulary, idf = vectorizer.get("vocabulary", {}), vectorizer.get("idf", [])
-        if (not isinstance(vocabulary, dict) or not vocabulary or len(vocabulary) > 32768
-                or set(vocabulary.values()) != set(range(len(vocabulary)))
-                or any(type(index) is not int or not isinstance(term, str) for term, index in vocabulary.items())
-                or len(idf) != len(vocabulary)):
+        if (
+            not isinstance(vocabulary, dict)
+            or not vocabulary
+            or len(vocabulary) > 32768
+            or set(vocabulary.values()) != set(range(len(vocabulary)))
+            or any(type(index) is not int or not isinstance(term, str) for term, index in vocabulary.items())
+            or len(idf) != len(vocabulary)
+        ):
             raise ValueError("Invalid router vocabulary")
         coefficients, intercepts = artifact.get("coefficients", []), artifact.get("intercepts", [])
-        if len(coefficients) != 3 or len(intercepts) != 3 or any(len(row) != len(vocabulary) for row in coefficients):
+        if (
+            len(coefficients) != 3
+            or len(intercepts) != 3
+            or any(len(row) != len(vocabulary) for row in coefficients)
+        ):
             raise ValueError("Invalid router coefficient shape")
-        if (any(not math.isfinite(float(value)) or float(value) <= 0 for value in idf)
-                or any(not math.isfinite(float(value)) for row in coefficients for value in row)
-                or any(not math.isfinite(float(value)) for value in intercepts)):
+        if (
+            any(type(value) not in {int, float} or not math.isfinite(value) or value <= 0 for value in idf)
+            or any(
+                type(value) not in {int, float} or not math.isfinite(value)
+                for row in coefficients
+                for value in row
+            )
+            or any(type(value) not in {int, float} or not math.isfinite(value) for value in intercepts)
+        ):
             raise ValueError("Router coefficients must be finite and IDF must be positive")
         self.artifact = dict(artifact)
         self.executed = 0
@@ -191,17 +277,26 @@ class LearnedRouter:
         with Path(path).open(encoding="utf-8") as stream:
             return cls(json.load(stream))
 
+    def for_run(self):
+        """Keep mutable execution evidence isolated between simultaneous questions."""
+        return type(self)(self.artifact)
+
     def probabilities(self, question: str) -> dict[str, float]:
         if not isinstance(question, str) or not question.strip():
             raise ValueError("Routing requires a nonempty question")
         tokens = re.findall(TOKEN_PATTERN, question.lower())
-        counts = Counter(tokens + [" ".join(pair) for pair in zip(tokens, tokens[1:])])
+        counts = Counter(tokens + [" ".join(pair) for pair in zip(tokens, tokens[1:], strict=False)])
         vectorizer = self.artifact["vectorizer"]
-        values = {index: (1 + math.log(counts[term])) * vectorizer["idf"][index]
-                  for term, index in vectorizer["vocabulary"].items() if counts[term]}
+        values = {
+            index: (1 + math.log(counts[term])) * vectorizer["idf"][index]
+            for term, index in vectorizer["vocabulary"].items()
+            if counts[term]
+        }
         norm = math.sqrt(sum(value * value for value in values.values()))
-        scores = [float(bias) + sum(weights[index] * value / norm for index, value in values.items())
-                  for weights, bias in zip(self.artifact["coefficients"], self.artifact["intercepts"], strict=True)]
+        scores = [
+            float(bias) + sum(weights[index] * value / norm for index, value in values.items())
+            for weights, bias in zip(self.artifact["coefficients"], self.artifact["intercepts"], strict=True)
+        ]
         maximum = max(scores)
         exps = [math.exp(value - maximum) for value in scores]
         total = sum(exps)
@@ -213,15 +308,24 @@ class LearnedRouter:
         return max(ROUTES, key=lambda route: self.last_probabilities[route])
 
     def signals(self, question: str) -> dict[str, Any]:
-        return {"route_probabilities": self.last_probabilities or self.probabilities(question),
-                "question_only": True}
+        return {
+            "route_probabilities": self.last_probabilities or self.probabilities(question),
+            "question_only": True,
+        }
 
     def provenance(self) -> dict:
-        return {"backend": "tfidf_multinomial_logistic_regression", "learned": True,
-            "question_only": True, "variant": self.artifact["variant"],
-            "exact_upstream_reproduction": False, "artifact_sha256": self.artifact["artifact_sha256"],
-            "training": self.artifact["training"], "cv_metrics": self.artifact["cv_metrics"],
-            "executed": bool(self.executed), "route_probabilities": dict(self.last_probabilities)}
+        return {
+            "backend": "tfidf_multinomial_logistic_regression",
+            "learned": True,
+            "question_only": True,
+            "variant": self.artifact["variant"],
+            "exact_upstream_reproduction": False,
+            "artifact_sha256": self.artifact["artifact_sha256"],
+            "training": self.artifact["training"],
+            "cv_metrics": self.artifact["cv_metrics"],
+            "executed": bool(self.executed),
+            "route_probabilities": dict(self.last_probabilities),
+        }
 
 
 class FixedRouter:
@@ -242,8 +346,13 @@ class FixedRouter:
         return {"fixed_collection_route": self.selected}
 
     def provenance(self):
-        return {"backend": "fixed_training_replay", "learned": False, "collection_only": True,
-                "route": self.selected, "exact_upstream_reproduction": False}
+        return {
+            "backend": "fixed_training_replay",
+            "learned": False,
+            "collection_only": True,
+            "route": self.selected,
+            "exact_upstream_reproduction": False,
+        }
 
 
 def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[dict]:
@@ -253,7 +362,9 @@ def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[d
     Model/token measurements are kept separately from offline judge latency.
     """
     import time
+
     from .b7_adaptive_rag import run_b7_adaptive_rag
+
     outcomes = []
     for route in ROUTES:
         runtime = runtime_factory()
@@ -265,13 +376,19 @@ def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[d
         if output.error or not output.released:
             raise ValueError("A failed routing execution must not become an unsuccessful silver label")
         verdict = evaluate(output)
-        candidate = {"route": route, "cost": elapsed_ms, "cost_unit": "pipeline_latency_ms",
-            "short_answer": output.short_answer, "explanation": [
+        candidate = {
+            "route": route,
+            "cost": elapsed_ms,
+            "cost_unit": "pipeline_latency_ms",
+            "short_answer": output.short_answer,
+            "explanation": [
                 {"text": sentence.text, "citations": [citation.chunk_id for citation in sentence.citations]}
-                for sentence in output.explanation],
+                for sentence in output.explanation
+            ],
             "runtime": dict(runtime.provenance),
             "generator": runtime.client.provenance(),
-            **verdict}
+            **verdict,
+        }
         outcomes.append(candidate)
     # Validate even when no route succeeds, before any data is saved.
     silver_label(outcomes)

@@ -18,8 +18,8 @@ from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, Trace
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DRAFT_SCHEMA, REFLECTION_SCHEMA
 
-from ..pipeline.common import Runtime, emit, generate, output_from_draft
-from .common import CallCounter, single_pass
+from ..pipeline.common import Runtime, emit, generate, output_from_draft, runtime_for_input
+from .common import single_pass
 
 REFLECTED_CHUNKS = 3
 
@@ -31,7 +31,7 @@ def run_b5_self_rag(
     runtime: Runtime | None = None,
 ) -> PipelineOutput:
     """Draft, reflect on the passages, and re-draft when the reflection is negative."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     output, passages, counter = single_pass(
         pipeline_input,
         trace_sink,

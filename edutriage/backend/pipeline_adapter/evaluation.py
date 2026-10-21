@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from contextvars import ContextVar
 from functools import lru_cache
 from importlib.metadata import version
@@ -18,6 +19,7 @@ from pathlib import Path
 
 from django.conf import settings
 from edutriage_core.artifacts import ResearchConfigurationError, artifact_identity, attest_local_server
+from edutriage_core.generation.prompts import resolve_answer_selection
 from edutriage_core.metrics import judge
 from edutriage_core.metrics.faithfulness import flesch_kincaid_grade, score_faithfulness
 from edutriage_core.research.evaluator_validation import (
@@ -90,9 +92,14 @@ def _adjudicate_disagreement(predicted, reference):
 
 
 class LocalAlignScore:
-    def __init__(self, checkpoint: str | Path, base_model: str | Path, *,
-                 sentence_tokenizer_path: str | Path | None = None,
-                 validation_path: str | Path | None = None):
+    def __init__(
+        self,
+        checkpoint: str | Path,
+        base_model: str | Path,
+        *,
+        sentence_tokenizer_path: str | Path | None = None,
+        validation_path: str | Path | None = None,
+    ):
         if not Path(checkpoint).is_file() or not Path(base_model).is_dir():
             raise ResearchConfigurationError(
                 "Independent AlignScore checkpoint and local RoBERTa files are required"
@@ -100,20 +107,41 @@ class LocalAlignScore:
         import torch
         from nltk.data import FileSystemPathPointer
         from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
-        from transformers import AutoModel, AutoTokenizer
+        from transformers import AutoConfig, AutoModel, AutoTokenizer
 
         self.torch = torch
-        self.tokenizer = AutoTokenizer.from_pretrained(str(base_model), local_files_only=True)
-        self.encoder = AutoModel.from_pretrained(str(base_model), local_files_only=True)
-        checkpoint_data = torch.load(str(checkpoint), map_location="cpu", weights_only=True)
+        self.batch_size = int(getattr(settings, "EVALUATION_ALIGN_BATCH_SIZE", 1))
+        if not 1 <= self.batch_size <= 32:
+            raise ResearchConfigurationError("AlignScore batch size must be between 1 and 32")
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            str(base_model), local_files_only=True, trust_remote_code=False
+        )
+        config = AutoConfig.from_pretrained(str(base_model), local_files_only=True, trust_remote_code=False)
+        if config.model_type != "roberta":
+            raise ResearchConfigurationError(
+                "The released AlignScore-large adapter requires a RoBERTa config"
+            )
+        # The released checkpoint already contains encoder weights. Avoid a
+        # second RoBERTa download/allocation on the laptop: construct on meta,
+        # then bind the exact checkpoint tensors rather than copying them.
+        with torch.device("meta"):
+            self.encoder = AutoModel.from_config(config, trust_remote_code=False)
+            self.head = torch.nn.Linear(config.hidden_size, 3)
+        try:
+            checkpoint_data = torch.load(str(checkpoint), map_location="cpu", weights_only=True, mmap=True)
+        except RuntimeError as exc:
+            if "mmap can only be used" not in str(exc):
+                raise
+            # Some official historical files predate PyTorch's zip format.
+            # This remains weights_only; never fall back to executable pickle.
+            checkpoint_data = torch.load(str(checkpoint), map_location="cpu", weights_only=True)
         state = checkpoint_data.get("state_dict", checkpoint_data)
         encoder_state = {
             key.removeprefix("base_model."): value
             for key, value in state.items()
             if key.startswith("base_model.")
         }
-        self.encoder.load_state_dict(encoder_state, strict=True)
-        self.head = torch.nn.Linear(self.encoder.config.hidden_size, 3)
+        self.encoder.load_state_dict(encoder_state, strict=True, assign=True)
         self.head.load_state_dict(
             {
                 key.removeprefix("tri_layer."): value
@@ -121,27 +149,63 @@ class LocalAlignScore:
                 if key.startswith("tri_layer.")
             },
             strict=True,
+            assign=True,
         )
+        # Meta construction also creates deterministic nonpersistent buffers;
+        # assign=True only restores persistent state. Materialize those two
+        # RoBERTa buffers explicitly without reallocating any learned weights.
+        for name, buffer in list(self.encoder.named_buffers()):
+            if not buffer.is_meta:
+                continue
+            owner, _, field = name.rpartition(".")
+            module = self.encoder.get_submodule(owner)
+            if field == "position_ids":
+                value = torch.arange(config.max_position_embeddings, dtype=torch.long, device="cpu").expand(
+                    (1, -1)
+                )
+            elif field == "token_type_ids":
+                value = torch.zeros((1, config.max_position_embeddings), dtype=torch.long, device="cpu")
+            else:
+                raise ResearchConfigurationError(f"Unsupported meta buffer in evaluator: {name}")
+            setattr(module, field, value)
+        del encoder_state, state, checkpoint_data
         self.encoder.eval()
         self.head.eval()
         self.artifact = artifact_identity(checkpoint)
         self.base_model_sha256 = checkpoint_fingerprint(base_model)
-        tokenizer_root = Path(sentence_tokenizer_path or getattr(
-            settings, "EVALUATION_SENTENCE_TOKENIZER_PATH", Path(settings.DATA_DIR) / "evaluation" / "nltk_data"))
-        params_path = tokenizer_root if (tokenizer_root / "abbrev_types.txt").is_file() else tokenizer_root / "tokenizers" / "punkt_tab" / "english"
+        tokenizer_root = Path(
+            sentence_tokenizer_path
+            or getattr(
+                settings,
+                "EVALUATION_SENTENCE_TOKENIZER_PATH",
+                Path(settings.DATA_DIR) / "evaluation" / "nltk_data",
+            )
+        )
+        params_path = (
+            tokenizer_root
+            if (tokenizer_root / "abbrev_types.txt").is_file()
+            else tokenizer_root / "tokenizers" / "punkt_tab" / "english"
+        )
         if not params_path.is_dir():
-            raise ResearchConfigurationError("Install pinned local NLTK English punkt_tab parameters for AlignScore")
+            raise ResearchConfigurationError(
+                "Install pinned local NLTK English punkt_tab parameters for AlignScore"
+            )
         self.sentence_tokenizer_sha256 = checkpoint_fingerprint(params_path)
         try:
-            self.sentence_split = PunktSentenceTokenizer(load_punkt_params(FileSystemPathPointer(str(params_path)))).tokenize
+            self.sentence_split = PunktSentenceTokenizer(
+                load_punkt_params(FileSystemPathPointer(str(params_path)))
+            ).tokenize
         except (LookupError, OSError, ValueError) as exc:
             raise ResearchConfigurationError("The local English sentence tokenizer is incomplete") from exc
         self.packages = {name: version(name) for name in ("torch", "transformers", "nltk")}
         from edutriage_core.research import evaluator_validation
-        self.implementation_sha256 = canonical_sha256({
-            "adapter": artifact_identity(__file__)["sha256"],
-            "aggregation": artifact_identity(evaluator_validation.__file__)["sha256"],
-        })
+
+        self.implementation_sha256 = canonical_sha256(
+            {
+                "adapter": artifact_identity(__file__)["sha256"],
+                "aggregation": artifact_identity(evaluator_validation.__file__)["sha256"],
+            }
+        )
         self.validation = {"passed": False, "reason": "official_reference_validation_missing"}
         if validation_path is not None and Path(validation_path).is_file():
             try:
@@ -158,28 +222,49 @@ class LocalAlignScore:
         if not isinstance(maximum, int) or not 1 <= maximum <= 16384:
             raise ResearchConfigurationError("The evaluator tokenizer has no admissible model_max_length")
         scores = []
-        for offset in range(0, len(pairs), 16):
-            batch = pairs[offset:offset + 16]
+        for offset in range(0, len(pairs), self.batch_size):
+            batch = pairs[offset : offset + self.batch_size]
             contexts, claims = [pair[0] for pair in batch], [pair[1] for pair in batch]
             try:
-                inputs = self.tokenizer(contexts, claims, return_tensors="pt", truncation="only_first",
-                    padding="max_length", max_length=maximum)
-            except ValueError:
+                inputs = self.tokenizer(
+                    contexts,
+                    claims,
+                    return_tensors="pt",
+                    truncation="only_first",
+                    padding="max_length",
+                    max_length=maximum,
+                )
+            except Exception as exc:
+                if not isinstance(exc, ValueError) and "truncat" not in str(exc).lower():
+                    raise
                 # Same fallback as official inference for a hypothesis too
                 # long to preserve while truncating only the context.
-                inputs = self.tokenizer(contexts, claims, return_tensors="pt", truncation=True,
-                    padding="max_length", max_length=maximum)
+                inputs = self.tokenizer(
+                    contexts,
+                    claims,
+                    return_tensors="pt",
+                    truncation=True,
+                    padding="max_length",
+                    max_length=maximum,
+                )
             with self.torch.inference_mode():
                 encoded = self.encoder(**inputs)
-                scores.extend(float(value) for value in self.torch.softmax(
-                    self.head(encoded.pooler_output), dim=-1)[:, 0].tolist())
+                scores.extend(
+                    float(value)
+                    for value in self.torch.softmax(self.head(encoded.pooler_output), dim=-1)[:, 0].tolist()
+                )
         return scores
 
     def identity(self):
-        return {"algorithm": ALIGN_ALGORITHM, "checkpoint_sha256": self.artifact["sha256"],
+        return {
+            "algorithm": ALIGN_ALGORITHM,
+            "checkpoint_sha256": self.artifact["sha256"],
             "base_model_sha256": self.base_model_sha256,
             "sentence_tokenizer_sha256": self.sentence_tokenizer_sha256,
-            "implementation_sha256": self.implementation_sha256, "package_versions": self.packages}
+            "implementation_sha256": self.implementation_sha256,
+            "package_versions": self.packages,
+            "batch_size": self.batch_size,
+        }
 
     def provenance(self) -> dict:
         return {
@@ -198,13 +283,16 @@ class LocalAlignScore:
 def _stat_signature(path):
     root = Path(path)
     files = sorted(root.rglob("*")) if root.is_dir() else [root]
-    return tuple((str(file), file.stat().st_size, file.stat().st_mtime_ns) for file in files if file.is_file())
+    return tuple(
+        (str(file), file.stat().st_size, file.stat().st_mtime_ns) for file in files if file.is_file()
+    )
 
 
 @lru_cache(maxsize=2)
 def _cached_alignscore(checkpoint, base_model, sentence_tokenizer, validation, signature):
-    return LocalAlignScore(checkpoint, base_model, sentence_tokenizer_path=sentence_tokenizer,
-                           validation_path=validation)
+    return LocalAlignScore(
+        checkpoint, base_model, sentence_tokenizer_path=sentence_tokenizer, validation_path=validation
+    )
 
 
 def get_faithfulness_scorer():
@@ -212,20 +300,57 @@ def get_faithfulness_scorer():
         return None
     if settings.EVALUATION_FAITHFULNESS_BACKEND != "alignscore":
         raise ResearchConfigurationError("Unknown independent faithfulness backend")
-    checkpoint, base_model = str(settings.EVALUATION_ALIGN_CHECKPOINT), str(settings.EVALUATION_ALIGN_BASE_MODEL)
-    sentence_tokenizer = str(getattr(settings, "EVALUATION_SENTENCE_TOKENIZER_PATH", Path(settings.DATA_DIR) / "evaluation" / "nltk_data"))
-    validation = str(getattr(settings, "EVALUATION_ALIGN_VALIDATION_PATH", Path(settings.DATA_DIR) / "evaluation" / "alignscore-validation.json"))
-    signature = tuple(_stat_signature(path) for path in (checkpoint, base_model, sentence_tokenizer, validation))
+    checkpoint, base_model = (
+        str(settings.EVALUATION_ALIGN_CHECKPOINT),
+        str(settings.EVALUATION_ALIGN_BASE_MODEL),
+    )
+    sentence_tokenizer = str(
+        getattr(
+            settings,
+            "EVALUATION_SENTENCE_TOKENIZER_PATH",
+            Path(settings.DATA_DIR) / "evaluation" / "nltk_data",
+        )
+    )
+    validation = str(
+        getattr(
+            settings,
+            "EVALUATION_ALIGN_VALIDATION_PATH",
+            Path(settings.DATA_DIR) / "evaluation" / "alignscore-validation.json",
+        )
+    )
+    signature = tuple(
+        _stat_signature(path) for path in (checkpoint, base_model, sentence_tokenizer, validation)
+    ) + (int(getattr(settings, "EVALUATION_ALIGN_BATCH_SIZE", 1)),)
     return _cached_alignscore(checkpoint, base_model, sentence_tokenizer, validation, signature)
 
 
 get_faithfulness_scorer.cache_clear = _cached_alignscore.cache_clear
 
 
+def _option_texts(options) -> list[str]:
+    """Public display-order text, including legacy imported choice objects."""
+    if not isinstance(options, (list, tuple)):
+        return []
+    texts = [option.get("text") if isinstance(option, dict) else option for option in options]
+    if not texts or any(not isinstance(text, str) or not text.strip() for text in texts):
+        return []
+    return texts
+
+
+def _mcq_prediction_text(predicted: str, options) -> str:
+    """Map only an explicit, entire public A–Z selection; never first letters."""
+    return resolve_answer_selection(predicted, _option_texts(options))
+
+
 def evaluate_correctness(predicted: str, item, *, strict: bool = False) -> tuple[bool, str, str]:
     from pipeline_adapter.nli import get_nli_scorer
 
-    reference = judge.gold_text(item.gold_answer, item.gold_option or None, item.options or None)
+    options = _option_texts(item.options)
+    gold_letter = (item.gold_option or "").strip().upper()
+    reference = item.gold_answer or ""
+    if re.fullmatch(r"[A-Z]", gold_letter) and 0 <= ord(gold_letter) - ord("A") < len(options):
+        reference = options[ord(gold_letter) - ord("A")]
+    predicted = _mcq_prediction_text(predicted, options)
     _correctness_evidence.set({})
     if strict and not reference.strip() and not item.is_answerable:
         _correctness_evidence.set({"backend": "gold_unanswerable", "independent": True})
@@ -247,9 +372,7 @@ def evaluate_correctness(predicted: str, item, *, strict: bool = False) -> tuple
 
         _correctness_evidence.set(nli_provenance())
         return correct, "nli", "independent-nli-entailment"
-    correct, source = judge.judge_correctness(
-        predicted, item.gold_answer, item.gold_option or None, item.options or None, nli_scorer=scorer
-    )
+    correct, source = judge.judge_correctness(predicted, reference, nli_scorer=scorer)
     return correct, source, "nli-entailment" if source == "nli" else "rule-overlap-0.6"
 
 
@@ -258,7 +381,9 @@ def evaluate_response(response, documents, *, strict: bool = False) -> dict:
     if strict and scorer is None:
         raise ResearchConfigurationError("An independent faithfulness evaluator is required")
     if strict and scorer is not None and not scorer.provenance().get("validated_against_official"):
-        raise ResearchConfigurationError("The independent AlignScore adapter needs a passing official-reference fidelity validation")
+        raise ResearchConfigurationError(
+            "The independent AlignScore adapter needs a passing official-reference fidelity validation"
+        )
     text = " ".join([response.short_answer] + [s.get("text", "") for s in response.explanation])
     grade = flesch_kincaid_grade(text)
     result = {

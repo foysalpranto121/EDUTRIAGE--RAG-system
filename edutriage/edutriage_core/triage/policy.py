@@ -99,10 +99,17 @@ class TriagePolicy:
     @classmethod
     def _load_booster(cls, data: dict[str, Any]) -> TriagePolicy:
         """Load only LightGBM's text format; never deserialize executable pickle objects."""
+        training = data.get("training")
+        if not isinstance(training, dict) or training.get("split") != "train":
+            raise ValueError("A trained policy must identify a train-only training split.")
+        source = training.get("source", {})
+        cv_metrics = data.get("cv_metrics", {})
+        if not isinstance(source, dict) or not isinstance(cv_metrics, dict):
+            raise ValueError("The trained policy provenance must contain JSON objects.")
         variant = data.get("variant", "full")
         expected_actions, feature_names = schema_for_variant(variant)
-        source_variant = data.get("training", {}).get("source", {}).get("variant", variant)
-        if source_variant != variant:
+        source_variant = source.get("variant", variant)
+        if source_variant != variant or cv_metrics.get("variant", variant) != variant:
             raise ValueError("The policy variant disagrees with its training provenance.")
         if tuple(data.get("feature_names", ())) != feature_names:
             raise ValueError("The trained policy feature schema does not match this pipeline.")
@@ -128,8 +135,6 @@ class TriagePolicy:
         ).hexdigest()
         if data.get("artifact_sha256") != digest:
             raise ValueError("The trained policy artifact checksum does not match.")
-        if not isinstance(data.get("training"), dict) or data["training"].get("split") != "train":
-            raise ValueError("A trained policy must identify a train-only training split.")
         try:
             from lightgbm import Booster
         except (ImportError, OSError) as exc:

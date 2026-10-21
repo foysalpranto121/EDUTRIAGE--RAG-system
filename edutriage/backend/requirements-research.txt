@@ -6,3 +6,6 @@ torch>=2.6,<3
 transformers>=4.48,<5
 sentence-transformers>=3.4,<6
 spacy>=3.8,<4
+nltk>=3.9,<4
+sentencepiece>=0.2,<1
+huggingface-hub>=0.28,<1

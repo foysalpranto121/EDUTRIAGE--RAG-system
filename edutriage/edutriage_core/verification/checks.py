@@ -30,6 +30,8 @@ def build_verifier(
     scope_nlp_model_path: str | None = None,
     scope_threshold: float = 0.8,
     claim_support_label_index: int | None = None,
+    claim_support_input_format: str = "pair",
+    claim_support_sentence_tokenizer_path: str | None = None,
 ) -> tuple[LexicalVerifier | NeuralVerifier, str]:
     """Return (verifier, backend_name_actually_used).
 
@@ -51,6 +53,8 @@ def build_verifier(
                 scope_nlp_model_path=scope_nlp_model_path,
                 scope_threshold=scope_threshold,
                 claim_support_label_index=claim_support_label_index,
+                claim_support_input_format=claim_support_input_format,
+                claim_support_sentence_tokenizer_path=claim_support_sentence_tokenizer_path,
             )
             # Use the passed vocab/glossary if needed
             if hasattr(verifier, "_lexical"):

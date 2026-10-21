@@ -16,13 +16,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, TraceSink, null_sink
 from edutriage_core.artifacts import ResearchConfigurationError
+from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, TraceSink, null_sink
 from edutriage_core.generation import prompts
-from edutriage_core.generation.schemas import DRAFT_SCHEMA, DECOMPOSITION_SCHEMA
+from edutriage_core.generation.schemas import DECOMPOSITION_SCHEMA, DRAFT_SCHEMA
 from edutriage_core.retrieval.tokenize import tokenize
 
-from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve
+from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve, runtime_for_input
 from .common import CallCounter
 
 NO_RETRIEVAL = "no_retrieval"
@@ -81,8 +81,12 @@ class HeuristicRouter(Router):
         }
 
     def provenance(self) -> dict[str, Any]:
-        return {"backend": "heuristic", "learned": False, "question_only": True,
-                "exact_upstream_reproduction": False}
+        return {
+            "backend": "heuristic",
+            "learned": False,
+            "question_only": True,
+            "exact_upstream_reproduction": False,
+        }
 
 
 def run_b7_adaptive_rag(
@@ -93,12 +97,17 @@ def run_b7_adaptive_rag(
     router: Router | None = None,
 ) -> PipelineOutput:
     """Route the question, then answer it with the effort the router asked for."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     router = router or getattr(runtime, "router", None) or HeuristicRouter()
-    collection = (getattr(router, "collection_only", False)
-                  and runtime.provenance.get("research_purpose") == "train")
+    if callable(getattr(router, "for_run", None)):
+        router = router.for_run()
+    collection = (
+        getattr(router, "collection_only", False) and runtime.provenance.get("research_purpose") == "train"
+    )
     if runtime.strict_research and not getattr(router, "learned", False) and not collection:
-        raise ResearchConfigurationError("B7 research requires a trained question-only router, not the heuristic")
+        raise ResearchConfigurationError(
+            "B7 research requires a trained question-only router, not the heuristic"
+        )
     counter = CallCounter()
     question = pipeline_input.question
 
@@ -106,7 +115,7 @@ def run_b7_adaptive_rag(
     route = router.route(question)
     if route not in {NO_RETRIEVAL, SINGLE_STEP, MULTI_STEP}:
         raise ResearchConfigurationError("The router returned an unknown retrieval strategy")
-    runtime.provenance["adaptive_router"] = router.provenance()
+    runtime.provenance["adaptive_router"] = {**router.provenance(), "selected_route": route}
     emit(
         trace_sink,
         pipeline_input.run_id,
@@ -123,7 +132,9 @@ def run_b7_adaptive_rag(
         passages = []
     elif route == MULTI_STEP:
         started = time.perf_counter()
-        data, completion = generate(runtime, prompts.build_decomposition_messages(question), DECOMPOSITION_SCHEMA)
+        data, completion = generate(
+            runtime, prompts.build_decomposition_messages(question), DECOMPOSITION_SCHEMA
+        )
         counter.record(completion)
         sub_questions = [str(item) for item in (data.get("sub_questions") or [])][:2]
         seen = set()

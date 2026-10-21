@@ -4,16 +4,16 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from apps.research.models import Dataset, SystemConfig
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from edutriage_core.metrics.judge import is_harmful
+from edutriage_core.triage.collection import collect_counterfactual
+
+from apps.research.models import Dataset, SystemConfig
 from pipeline_adapter.evaluation import evaluate_correctness, evaluate_response
 from pipeline_adapter.experiment_runner import _pipeline_input
 from pipeline_adapter.runtime import build_runtime
-
-from edutriage_core.metrics.judge import is_harmful
-from edutriage_core.triage.collection import collect_counterfactual
 
 
 class Command(BaseCommand):
@@ -55,6 +55,11 @@ class Command(BaseCommand):
         rows = []
         try:
             for item in dataset.items.select_related("scope_max_chapter").order_by("id"):
+                if item.metadata.get("requires_slice_review"):
+                    raise ValueError(
+                        "Review public curriculum scope and slice labels "
+                        "before collecting research supervision"
+                    )
                 if not item.scope_max_chapter_id or not item.metadata.get("group_key"):
                     raise ValueError("Every training item needs an explicit learner scope and source group")
                 pipeline_input = _pipeline_input(experiment, item, dataset.corpus_version, documents)

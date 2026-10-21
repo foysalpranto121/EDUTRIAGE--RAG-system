@@ -19,7 +19,15 @@ from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, Trace
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DRAFT_SCHEMA, SELF_CRITIQUE_SCHEMA
 
-from ..pipeline.common import Runtime, deferral_output, emit, generate, output_from_draft, retrieve
+from ..pipeline.common import (
+    Runtime,
+    deferral_output,
+    emit,
+    generate,
+    output_from_draft,
+    retrieve,
+    runtime_for_input,
+)
 from .common import CallCounter, retrieve_stage
 
 MAX_EVALUATIONS = 2
@@ -32,7 +40,7 @@ def run_b6_crag(
     runtime: Runtime | None = None,
 ) -> PipelineOutput:
     """Evaluate the retrieval, refine it when it is ambiguous, then answer."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     counter = CallCounter()
     question = pipeline_input.question
 

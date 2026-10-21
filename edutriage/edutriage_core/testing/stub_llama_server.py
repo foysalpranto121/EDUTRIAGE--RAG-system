@@ -27,7 +27,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-_CHUNK_RE = re.compile(r"\[chunk (\d+)\]\s*\n(.*?)(?=\n\s*\[chunk \d+\]|\n\s*Student question:|\Z)", re.DOTALL)
+_CHUNK_RE = re.compile(
+    r"\[chunk (\d+)\]\s*\n(.*?)(?=\n\s*\[chunk \d+\]|\n\s*Student question:|\Z)", re.DOTALL
+)
 
 
 def _sentences(text: str) -> list[str]:
@@ -180,7 +182,12 @@ class _Handler(BaseHTTPRequestHandler):
                     "finish_reason": "stop",
                     "logprobs": {
                         "content": [
-                            {"token": token, "logprob": -0.25, "bytes": list(token.encode()), "top_logprobs": []}
+                            {
+                                "token": token,
+                                "logprob": -0.25,
+                                "bytes": list(token.encode()),
+                                "top_logprobs": [],
+                            }
                             for token in content.split()
                         ]
                     },
@@ -220,7 +227,7 @@ class StubLlamaServer:
 
     # ------------------------------------------------------------------
 
-    def start(self) -> "StubLlamaServer":
+    def start(self) -> StubLlamaServer:
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         httpd.state = {  # type: ignore[attr-defined]
             "model": self.model,
@@ -241,7 +248,7 @@ class StubLlamaServer:
             self._thread.join(timeout=5)
             self._thread = None
 
-    def __enter__(self) -> "StubLlamaServer":
+    def __enter__(self) -> StubLlamaServer:
         return self.start()
 
     def __exit__(self, *exc: object) -> None:

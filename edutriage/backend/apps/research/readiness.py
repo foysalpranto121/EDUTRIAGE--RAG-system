@@ -49,6 +49,8 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
             reasons.add("dataset_content_hash_missing")
         if not dataset.get("metadata", {}).get("release_manifest_sha256"):
             reasons.add("frozen_dataset_release_not_attested")
+        if dataset.get("metadata", {}).get("requires_slice_review"):
+            reasons.add("curriculum_scope_and_slice_review_required")
         if dataset.get("split") != "test":
             reasons.add("not_a_test_split_run")
         if row.get("research_purpose", "test") != "test":
@@ -63,7 +65,10 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         verifier = row.get("verifier", {})
         actual_checks.update(verifier.get("neural_inference_checks", []))
         retrieval = row.get("retrieval", {})
-        if key != "B1":
+        no_retrieval_route = (
+            key == "B7" and row.get("adaptive_router", {}).get("selected_route") == "no_retrieval"
+        )
+        if key != "B1" and not no_retrieval_route:
             if not retrieval.get("semantic_executed") or not (retrieval.get("embedding") or {}).get(
                 "model_sha256"
             ):
@@ -99,6 +104,8 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
                 reasons.add("trained_counterfactual_triage_not_attested")
             if not row.get("reliability_calibrator", {}).get("fit"):
                 reasons.add("fitted_reliability_not_attested")
+            if key == "B9" and row.get("reliability_calibrator", {}).get("variant") != "generic":
+                reasons.add("separate_generic_reliability_not_attested")
             gate = row.get("gate_calibration") or {}
             if not gate.get("certified") or gate.get("method") != "joint_harm_crc_v1":
                 reasons.add("certified_gate_not_attested")
@@ -118,14 +125,35 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
                 reasons.add("rule_based_judge_used")
             if not row.get("evaluation", {}).get("faithfulness_evaluator", {}).get("independent"):
                 reasons.add("independent_faithfulness_not_attested")
+            faithful = row.get("evaluation", {}).get("faithfulness_evaluator", {})
+            if not faithful.get("validated_against_official") or not faithful.get("validation", {}).get(
+                "passed"
+            ):
+                reasons.add("faithfulness_fidelity_validation_missing")
         if not row.get("gpu_measurement", {}).get("available"):
             reasons.add("peak_vram_not_measured")
         if result.pipeline_run_id and result.pipeline_run.status != "succeeded":
             reasons.add("failed_pipeline_run")
     if not experiment.corpus_version_id:
         reasons.add("corpus_version_not_recorded")
-    if key == "B7":
-        reasons.add("adaptive_rag_router_is_heuristic_not_trained")
+    if key == "B7" and any(
+        not row.get("adaptive_router", {}).get("learned")
+        or not row.get("adaptive_router", {}).get("executed")
+        or row.get("adaptive_router", {}).get("training", {}).get("split") != "train"
+        or not row.get("adaptive_router", {}).get("artifact_sha256")
+        or not row.get("adaptive_router", {}).get("question_only")
+        or row.get("adaptive_router", {}).get("training", {}).get("label_method")
+        != "independent_three_route_silver"
+        or row.get("adaptive_router", {}).get("cv_metrics", {}).get("n_folds") != 5
+        for row in snapshots
+    ):
+        reasons.add("trained_adaptive_router_not_attested")
+    if key == "B7" and any(
+        str(row.get("dataset_snapshot", {}).get("metadata", {}).get("group_key", ""))
+        in row.get("adaptive_router", {}).get("training", {}).get("groups", [])
+        for row in snapshots
+    ):
+        reasons.add("test_source_group_leakage")
     required_inference = (
         {"claim_support", "answer_support", "premise_check"}
         if key == "edutriage"

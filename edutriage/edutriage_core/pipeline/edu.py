@@ -39,7 +39,8 @@ from edutriage_core.gate.reliability import platt_scale
 from edutriage_core.generation import prompts
 from edutriage_core.generation.errors import LLMError, LLMUnavailable
 from edutriage_core.generation.schemas import DRAFT_SCHEMA, PRESUPPOSITION_SCHEMA, REPAIR_SCHEMA
-from edutriage_core.triage.signals import extract_signals
+from edutriage_core.triage.policy import GENERIC_SIGNAL_NAMES
+from edutriage_core.triage.signals import TriageSignals, extract_signals
 from edutriage_core.verification.types import PremiseVerdict, ScopeCheck
 
 from .actions import (
@@ -60,6 +61,7 @@ from .common import (
     nearest_lesson,
     output_from_draft,
     retrieve,
+    runtime_for_input,
 )
 
 
@@ -81,7 +83,7 @@ def run_edu_pipeline(
     :data:`GENERIC_VARIANT`, which drops the premise check, the scope check
     and the two education-specific actions.
     """
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     variant = variant or Variant()
     run_id = pipeline_input.run_id
     question = pipeline_input.question
@@ -279,6 +281,10 @@ def run_edu_pipeline(
                 confidence=_mean(confidences),
                 in_scope_chunk_ids={doc.chunk_id for doc in pipeline_input.documents},
             )
+            if not variant.education_specific:
+                signals = TriageSignals(
+                    {key: value for key, value in signals.as_dict().items() if key in GENERIC_SIGNAL_NAMES}
+                )
             decision = runtime.policy.decide(signals, question)
             if decision.chosen not in variant.allowed_actions:
                 # The variant does not allow this action; accept what we have.
@@ -411,7 +417,12 @@ def run_edu_pipeline(
             confidence=_mean(confidences),
             in_scope_chunk_ids={doc.chunk_id for doc in pipeline_input.documents},
         )
-        reliability = platt_scale(final_signals.as_dict(), runtime.calibrator)
+        final_features = final_signals.as_dict()
+        if not variant.education_specific:
+            final_features = {
+                key: value for key, value in final_features.items() if key in GENERIC_SIGNAL_NAMES
+            }
+        reliability = platt_scale(final_features, runtime.calibrator)
         released, reason = release_decision(reliability, lambda_hat)
         order += 1
         gate_decision = GateDecision(
@@ -437,7 +448,7 @@ def run_edu_pipeline(
             signals={"r": round(reliability, 4), "lambda_hat": round(lambda_hat, 4)},
             decision=gate_decision,
             payload={
-                "reliability_features": final_signals.as_dict(),
+                "reliability_features": final_features,
                 "reliability": reliability,
                 "candidate": draft,
                 "candidate_premise_corrected": premise_out is not None,

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, TraceSink, null_sink
 
-from ..pipeline.common import Runtime
+from ..pipeline.common import Runtime, runtime_for_input
 from .common import single_pass
 
 
@@ -21,7 +21,7 @@ def run_b3_advanced_rag(
     runtime: Runtime | None = None,
 ) -> PipelineOutput:
     """Retrieve with the full stack, then answer once."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     output, _, _ = single_pass(
         pipeline_input,
         trace_sink,

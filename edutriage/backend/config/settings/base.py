@@ -183,6 +183,7 @@ VERIFIER_MODEL_DIR = env_path("VERIFIER_MODEL_DIR", default=DATA_DIR / "models")
 RESEARCH_STRICT = env.bool("RESEARCH_STRICT", default=False)
 RESEARCH_BOOTSTRAP_SAMPLES = env.int("RESEARCH_BOOTSTRAP_SAMPLES", default=10000)
 RESEARCH_MEASURE_GPU = env.bool("RESEARCH_MEASURE_GPU", default=False)
+ADAPTIVE_ROUTER_PATH = env_path("ADAPTIVE_ROUTER_PATH", default=DATA_DIR / "models" / "adaptive_router.json")
 RETRIEVAL_BACKEND = env("RETRIEVAL_BACKEND", default="lexical")
 RETRIEVAL_DEVICE = env("RETRIEVAL_DEVICE", default="cpu")
 EMBEDDING_MODEL_PATH = env_path("EMBEDDING_MODEL_PATH", default=VERIFIER_MODEL_DIR / "embedding")
@@ -192,22 +193,39 @@ RETRIEVAL_RRF_K = env.int("RETRIEVAL_RRF_K", default=60)
 SCOPE_NLP_MODEL_PATH = env_path("SCOPE_NLP_MODEL_PATH", default=VERIFIER_MODEL_DIR / "scope_nlp")
 SCOPE_SIMILARITY_THRESHOLD = env.float("SCOPE_SIMILARITY_THRESHOLD", default=0.8)
 CLAIM_SUPPORT_LABEL_INDEX = env.int("CLAIM_SUPPORT_LABEL_INDEX", default=None)
-GENERATOR_MODEL_PATH = env_path("GENERATOR_MODEL_PATH", default=VERIFIER_MODEL_DIR / "generator.gguf")
+CLAIM_SUPPORT_INPUT_FORMAT = env("CLAIM_SUPPORT_INPUT_FORMAT", default="minicheck")
+CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH = env_path(
+    "CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH", default=DATA_DIR / "evaluation" / "nltk_data"
+)
+GENERATOR_MODEL_PATH = env_path(
+    "GENERATOR_MODEL_PATH",
+    default=VERIFIER_MODEL_DIR / "qwen-generator" / "qwen2.5-3b-instruct-q4_k_m.gguf",
+)
 RELIABILITY_CALIBRATOR_PATH = env_path(
     "RELIABILITY_CALIBRATOR_PATH", default=VERIFIER_MODEL_DIR / "reliability.json"
 )
+GENERIC_RELIABILITY_CALIBRATOR_PATH = env_path(
+    "GENERIC_RELIABILITY_CALIBRATOR_PATH", default=VERIFIER_MODEL_DIR / "generic-reliability.json"
+)
 EVALUATION_NLI_MODEL_DIR = env_path("EVALUATION_NLI_MODEL_DIR", default=DATA_DIR / "evaluation" / "nli")
 EVALUATION_ALIGN_CHECKPOINT = env_path(
-    "EVALUATION_ALIGN_CHECKPOINT", default=DATA_DIR / "evaluation" / "AlignScore-large.ckpt"
+    "EVALUATION_ALIGN_CHECKPOINT", default=DATA_DIR / "evaluation" / "alignscore" / "AlignScore-large.ckpt"
 )
 EVALUATION_ALIGN_BASE_MODEL = env_path(
     "EVALUATION_ALIGN_BASE_MODEL", default=DATA_DIR / "evaluation" / "roberta-large"
 )
 EVALUATION_FAITHFULNESS_BACKEND = env("EVALUATION_FAITHFULNESS_BACKEND", default="disabled")
+EVALUATION_ALIGN_VALIDATION_PATH = env_path(
+    "EVALUATION_ALIGN_VALIDATION_PATH", default=DATA_DIR / "evaluation" / "alignscore-validation.json"
+)
+EVALUATION_SENTENCE_TOKENIZER_PATH = env_path(
+    "EVALUATION_SENTENCE_TOKENIZER_PATH", default=DATA_DIR / "evaluation" / "nltk_data"
+)
 EVALUATION_JUDGE_URL = env("EVALUATION_JUDGE_URL", default="")
 EVALUATION_JUDGE_MODEL = env("EVALUATION_JUDGE_MODEL", default="")
 EVALUATION_JUDGE_MODEL_PATH = env_path(
-    "EVALUATION_JUDGE_MODEL_PATH", default=DATA_DIR / "evaluation" / "judge.gguf"
+    "EVALUATION_JUDGE_MODEL_PATH",
+    default=DATA_DIR / "evaluation" / "judge" / "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
 )
 
 # Triage policy and the release gate.

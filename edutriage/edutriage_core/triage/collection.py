@@ -9,7 +9,7 @@ import time
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DRAFT_SCHEMA
 from edutriage_core.pipeline.actions import apply_action
-from edutriage_core.pipeline.common import evidence_pairs, generate, retrieve
+from edutriage_core.pipeline.common import evidence_pairs, generate, retrieve, runtime_for_input
 from edutriage_core.pipeline.edu import _presuppositions, _verify, _vocabulary_from
 from edutriage_core.triage.policy import schema_for_variant
 from edutriage_core.triage.signals import extract_signals
@@ -23,6 +23,7 @@ def collect_counterfactual(pipeline_input, runtime, evaluate, *, variant="full")
     assessed boolean ``correct``/``harmful`` plus its judge provenance. This
     callback is deliberately not the runtime's internal verifier.
     """
+    runtime = runtime_for_input(pipeline_input, runtime)
     allowed_actions, feature_names = schema_for_variant(variant)
     repairs = tuple(action for action in allowed_actions if action not in {"accept", "defer"})
     passages = retrieve(pipeline_input, runtime)

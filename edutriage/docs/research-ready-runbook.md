@@ -1,6 +1,6 @@
 # Research execution: implemented workflow and remaining evidence
 
-The research workflow is implemented, but the current local installation is **not yet paper evidence**. Demo records and stub tests are deliberately excluded. The real generator/verifier/evaluator checkpoints, licensed benchmark release, trained research artifacts, laptop measurements and human study must still be supplied and executed.
+The research workflow is implemented, but the current local installation is **not yet paper evidence**. Demo records and stub tests are deliberately excluded. Public source acquisition and provisional normalization have now run; trained research artifacts, complete real-model runs, evaluator fidelity validation, laptop measurements and human ratings remain necessary.
 
 ## What is implemented
 
@@ -8,15 +8,16 @@ The research workflow is implemented, but the current local installation is **no
 | --- | --- | --- |
 | Retrieval | Local BGE-style embeddings, BM25, RRF, cross-encoder reranking; B2 dense-only | Install pinned checkpoints and benchmark retrieval |
 | Scope | Learner-book/chapter and held-out-lesson filtering before ranking; spaCy noun phrases, lemma/cosine rule at 0.8 | Install local spaCy/embedding models; validate scope labels |
-| Verification | Three-way NLI premise/answer checks and binary claim support, explicit label mapping, fail-closed strict mode | Install meaningful-label NLI and MiniCheck checkpoints |
-| Triage | All-six-repair counterfactual collection from the same draft; measured repair cost; eight-action LightGBM, grouped five-fold CV, <1 MB booster | Collect real TRAIN supervision and activate the trained artifact |
+| Verification | Three-way NLI premise/answer checks and native MiniCheck single-EOS serialization, sentence-preserving chunks, class-one support; fail-closed strict mode | Install checkpoints and validate actual inference |
+| Triage | Six-repair/eight-action full policy; separate four-repair/six-action, 13-feature B9 policy; measured repair cost and grouped five-fold LightGBM CV | Collect independent real TRAIN supervision for each variant and activate both artifacts |
+| Adaptive routing | B7 question-only TF-IDF/logistic router; three-route independent silver collection and grouped five-fold CV | Collect real TRAIN outcomes and train the compact reproduction; not exact upstream T5/IRCoT |
 | Reliability/gate | Fitted scalar Platt calibration; separate group-disjoint CRC subset; joint harmful-release loss with `(harmful + 1)/(n + 1)` correction | Run both calibration phases with independent candidate labels |
-| Independent evaluation | Normalized exact match, separate NLI, offline LLM adjudication on disagreements, local AlignScore-head adapter; claim/citation scores and approximate FK grade | Install evaluator weights, validate against human judgements |
+| Independent evaluation | Normalized exact match, separate NLI, offline LLM adjudication on disagreements, sentence-based AlignScore `nli_sp`; real-reference validation gate | Install evaluator weights, validate numerical fidelity, then compare against human judgements |
 | Measurements | Actual calls/tokens/seed/server model, pipeline latency and optional device-wide VRAM polling | Measure the real laptop workload; no mock cost can satisfy readiness |
 | Analysis | Frozen attributed releases; exact paired McNemar, 10,000 paired bootstrap resamples, Holm correction; human agreement/count checks | Run matching item IDs/seeds and complete the blinded ratings |
 | Provenance | Saved per-run model/corpus/config identities and evaluation snapshots; no retrospective upgrade from current settings | Retain immutable input/model artifacts alongside reports |
 
-The remaining baseline-specific gaps are explicit: B7 still uses a heuristic rather than a separately trained Adaptive-RAG router, and B9 is not paper-ready without separately attested generic-triage supervision. Readiness refuses to hide these differences. The custom AlignScore adapter uses the released encoder/three-way head and max-over-200-word chunks; it must be validated against the official implementation before claiming exact numerical reproduction. FK syllables use a documented vowel-group approximation. VRAM is GPU-0 **total device usage**, including display/other processes, not isolated process allocation.
+B7 and B9 now have separate training paths, but implementing those paths does not supply trained artifacts or benchmark results. B7 is explicitly a compact Adaptive-RAG-inspired reproduction: TF-IDF/logistic routing and decomposition, not the upstream T5-large/IRCoT implementation. The custom AlignScore adapter now uses sentence-preserving context groups and mean-of-max NLI class-zero support over hypothesis sentences. Strict research requires an actual pinned official-reference validation artifact; implementing the aggregation is not proof of numerical parity. FK syllables use a documented vowel-group approximation. VRAM is GPU-0 **total device usage**, including display/other processes, not isolated process allocation.
 
 ## 1. Check this installation
 
@@ -26,7 +27,9 @@ Run commands from `edutriage/backend`:
 .\.venv\Scripts\python.exe manage.py research_preflight
 ```
 
-The check inventories installed packages and local file hashes without downloading or loading large models. It always says `research_ready: false` because inventory is not proof of execution. Add `--strict` for a failing exit status when prerequisites are missing. CPU training dependencies have been installed locally; the heavyweight neural packages/checkpoints have not been installed by this implementation.
+The check inventories installed packages, required model files, hashes, trained full/generic registrations, router, calibrators and evaluator validation without downloading or loading large models. A directory containing only a download plan, README or partial weights does not pass. It always says `research_ready: false` because inventory is not proof of execution. Add `--strict` for a failing exit status when prerequisites are missing. CPU PyTorch, research Python dependencies and the official spaCy English package have been installed locally; embedding and reranker weights have been verified. Local Punkt parameters and the exported spaCy pipeline are prepared with a hashed language-resource manifest. This is setup evidence, not a benchmark execution claim. Other downloads must be checked with the current inventory.
+
+The observed laptop has approximately 7.4 GiB RAM and a 4 GiB GPU; available RAM during setup was below 1 GiB. Do not keep generator, verifier, independent NLI, AlignScore-large and offline judge resident together. Use staged processes and measure actual feasibility before a full experiment. No other user applications are closed automatically.
 
 Optional dependencies are in `requirements-research.txt`. Install an appropriate CPU/CUDA PyTorch build for the machine, then the remaining requirements. Record the resolved versions and each model's upstream revision/license; the ranges in the requirements file are not a reproducibility lock. Never enable `trust_remote_code` for unreviewed weights. Runtime model adapters load local files only.
 
@@ -52,17 +55,60 @@ data/models/reranker/                  local cross-encoder/ms-marco-MiniLM-L-6-v
 data/models/nli/                       internal meaningful-label three-way DeBERTa checkpoint
 data/models/claim_support/             MiniCheck classifier/tokenizer
 data/models/scope_nlp/                 local spaCy English pipeline with noun chunks
-data/models/generator.gguf
+data/models/qwen-generator/qwen2.5-3b-instruct-q4_k_m.gguf
 data/models/reliability.json
+data/models/generic-reliability.json
+data/models/adaptive_router.json
 data/evaluation/nli/                   different evaluator weights, not copied internal NLI
-data/evaluation/AlignScore-large.ckpt
-data/evaluation/roberta-large/          local tokenizer/base encoder files
-data/evaluation/judge.gguf              separate offline judge artifact
+data/evaluation/alignscore/AlignScore-large.ckpt
+data/evaluation/roberta-large/          local config/tokenizer; encoder restored from AlignScore checkpoint
+data/evaluation/nltk_data/              pinned local English punkt_tab parameters
+data/evaluation/alignscore-validation.json
+data/evaluation/judge/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
 ```
 
-For MiniCheck checkpoints with generic `LABEL_0/LABEL_1` names, set `CLAIM_SUPPORT_LABEL_INDEX` from the checkpoint's documented supported class; do not guess. `EVALUATION_JUDGE_MODEL_PATH` must identify the separate judge artifact. Offline judging costs are recorded separately from learner-pipeline costs. Large evaluators can exceed laptop RAM; validate capacity first and do not infer hardware feasibility from unit tests.
+For the prepared MiniCheck-RoBERTa checkpoint, use `CLAIM_SUPPORT_INPUT_FORMAT=minicheck`; its documented supported class is index 1 (`CLAIM_SUPPORT_LABEL_INDEX=1`, or the native adapter default). Generic pair-format checkpoints need a deliberate adapter configuration, not guessed label indices. `EVALUATION_JUDGE_MODEL_PATH` identifies the first shard of the separate judge GGUF; retain the second shard under its original matching name. Offline judging costs are recorded separately from learner-pipeline costs. Large evaluators can exceed laptop RAM; do not infer hardware feasibility from unit tests.
+
+Explicit setup commands (the model command plans by default; `--download` authorizes acquisition):
+
+```powershell
+.\.venv\Scripts\python.exe manage.py prepare_research_models --role embedding --role reranker --role generator --download
+.\.venv\Scripts\python.exe manage.py prepare_research_models --role nli --role claim_support --role evaluation_nli --role alignscore_base --role alignscore --role offline_judge --download
+.\.venv\Scripts\python.exe manage.py prepare_language_resources --download
+```
+
+Model plans pin immutable upstream revisions and retain license metadata. Acquisition verifies LFS SHA-256 or Git-blob identity and supports partial resume; changed existing artifacts are preserved and rejected. Install the official `en_core_web_sm` 3.8.0 wheel first if the spaCy package is absent. Setup is explicit; inference adapters do not download resources.
+
+Before using the local AlignScore adapter for strict labels, execute official upstream `AlignScore.score(..., evaluation_mode="nli_sp")` on fixed attributed cases, retain its exact code revision/checkpoint/tokenizer identities and scores, then run:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py validate_evaluator --reference ..\data\evaluation\official-reference.json --output ..\data\evaluation\alignscore-validation.json
+```
+
+The reference export must contain at least eight distinct real cases covering short/long contexts, multi-sentence claims, contradictions and abbreviations, with nonconstant support scores. Test-only fixtures cannot certify production. The predeclared absolute-error tolerance is at most 0.001 (an engineering policy, not a proposal theorem). Changing checkpoint, tokenizer, adapter, aggregation code, package versions or batch size invalidates the recorded identity. Fixed-case fidelity is not universal equivalence or human validity.
 
 ## 2. Freeze the corpus and data
+
+### Public-source preparation already performed
+
+Official public TQA text annotations, OpenBookQA and SciQ were downloaded with source manifests and license attribution. The TQA archive was read with byte ranges to avoid downloading the large image payload. The real normalization output is `data/datasets/normalized-public-v1`: **25,616 retained questions, 16,798 evidence passages and 20,280 quarantined questions**. Counts are preparation counts, not achieved proposal quotas or evaluation results.
+
+Unsupported diagram questions, missing/unresolved records, duplicate questions and source/evidence groups crossing official splits are quarantined. Official DEV/TEST membership is preserved; only original TRAIN groups supply reserved Platt/CRC calibration groups. The resulting rows are provisional S5 with `requires_slice_review=true`: upstream answer keys do not establish curriculum answerability, premise correctness or EduRel taxonomy. Strict execution rejects unreviewed rows.
+
+For a fresh preparation directory, the repeatable workflow is:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py prepare_public_sources
+.\.venv\Scripts\python.exe manage.py normalize_public_sources --source-root ..\data\datasets\public --output-dir ..\data\datasets\normalized-public-NEW
+.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v1 --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW" --dry-run
+.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v1 --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW"
+```
+
+The curriculum importer creates only a new namespaced Subject/Textbooks/Chapters/Lessons/Chunks and draft corpus, plus linked question files. Evidence contains no question, choices or gold-answer fields. It creates no research Dataset rows, refuses prefix/output reuse, and retains review-required flags. Chapter order is mechanical, not a validated teaching sequence. Review scope, grade, premise/answerability/slice labels and intended release sampling before separately freezing and importing the research release. SciQ is noncommercial; preserve the distinct upstream licenses rather than assigning one blanket license to the combined bundle.
+
+The actual initial import is retained under `data/datasets/public-curriculum-v1`: draft corpus ID **5**, 25,616 linked questions and 20,057 evidence chunks. It remains unreviewed and is not a frozen research release. Do not rerun into the same namespace or output directory.
+
+### Reviewed research release
 
 Create the corpus version with its exact textbooks and held-out lessons, then:
 
@@ -83,9 +129,14 @@ Use `import_edurel --dry-run` to inspect the manifest, then import into a new re
 ```powershell
 .\.venv\Scripts\python.exe manage.py collect_counterfactuals --dataset TRAIN_ID --output ..\data\datasets\counterfactuals-v1.jsonl --seed 42 --apply-metadata
 .\.venv\Scripts\python.exe manage.py train_triage --dataset TRAIN_ID --seed 42 --folds 5 --model-version research-v1 --activate
+.\.venv\Scripts\python.exe manage.py collect_counterfactuals --system B9 --dataset TRAIN_ID --output ..\data\datasets\generic-counterfactuals-v1.jsonl --seed 42 --apply-metadata
+.\.venv\Scripts\python.exe manage.py train_triage --variant generic --dataset TRAIN_ID --seed 42 --folds 5 --model-version generic-v1 --activate
+.\.venv\Scripts\python.exe manage.py train_router --dataset TRAIN_ID --collect --collection-output ..\data\datasets\routing-outcomes-v1.jsonl --apply-metadata --output ..\data\models\adaptive_router.json --seed 42 --folds 5
 ```
 
-Collection generates a draft and tries every repair independently from that original draft. Independent gold correctness and AlignScore faithfulness supply labels; internal verifier scores are only features. Repair latency in milliseconds is the declared cheapest-success cost. The command refuses missing models/independent evaluators and will not manufacture mock supervision. It writes a new evidence file and only attaches metadata when `--apply-metadata` is supplied. Retain that file with the release. Full-method readiness requires all eight label classes and grouped five-fold validation; small/partial fixtures remain development artifacts.
+Collection generates a draft and tries every variant-specific repair independently from that original draft. Independent gold correctness and validated AlignScore faithfulness supply labels; internal verifier scores are only features. Repair latency in milliseconds is the declared cheapest-success cost. The command refuses missing models/independent evaluators and will not manufacture mock supervision. It writes a new evidence file and only attaches metadata when `--apply-metadata` is supplied. Retain that file with the release. Full-method readiness requires all eight label classes; B9 requires its separate six classes and 13-feature schema excluding education-specific scope/premise signals. Both use grouped five-fold validation. Generic supervision is stored separately from the full-method metadata and activation preserves the other variant's policy. Small/partial fixtures remain development artifacts.
+
+Router collection actually executes no-retrieval, single-step and multi-step routes on TRAIN under one frozen generator/corpus configuration. Independent outcomes select the least-complex successful route; all-failed questions are excluded rather than assigned a fabricated class. All three classes and grouped five-fold CV are required. Router features contain the question only, never options, gold labels or evaluation outcomes. Test source groups must not overlap router training groups.
 
 ## 4. Fit Platt, then certify CRC
 
@@ -102,6 +153,8 @@ Calibration uses the **uncensored final candidate**, including answers an old ga
 
 Changing generator, verifier, embedding/reranker, policy, calibrator, full corpus or algorithm parameters invalidates the active certificate. `lambda_hat` cannot be overridden in strict run parameters.
 
+Repeat these phases for B9 with `--system B9` and `fit_reliability --variant generic --output ..\data\models\generic-reliability.json`. Never reuse the full-method Platt artifact or gate certificate for B9. Independent evaluator/checkpoint/validation identities are also bound to the strict runtime configuration.
+
 ## 5. Run untouched tests and report
 
 ```powershell
@@ -112,6 +165,19 @@ Changing generator, verifier, embedding/reranker, policy, calibrator, full corpu
 Use matching test item IDs/seeds for every compared system. Multiple seeds quantify seed variation; the report labels single-seed intervals as item-only. `accuracy` in paired comparisons means unconditional correct release, including deferrals as false; selective accuracy is separate. Each experiment also records `correct_release_rate` explicitly alongside the legacy scored-answer accuracy. Research risk curves use uncensored candidate harmfulness, exclude intrinsic no-candidate deferrals, and retain the all-question coverage denominator.
 
 Use repeated `--metric` for additional citation, claim-support, token, readability or VRAM bootstrap comparisons. Undefined metrics remain null. Full-study export with `--paper-ready` requires recorded eligible runtime evidence, 10,000 resamples, real blinded 150-response ratings for each of B3/B9/EduTriage and 200 resolved automatic-versus-human judge-validation pairs; attach actual annotation tasks with `--annotation-task`. Targets/assignments do not count as completed human work. No paper-quality numbers or human labels were fabricated in this implementation.
+
+### Prepare the real blinded human study
+
+After completing eligible aligned TEST experiments for B3, B9 and EduTriage:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py prepare_human_study --experiment B3_UUID --experiment B9_UUID --experiment EDUTRIAGE_UUID --seed 42
+.\.venv\Scripts\python.exe manage.py prepare_human_study --experiment B3_UUID --experiment B9_UUID --experiment EDUTRIAGE_UUID --seed 42 --create
+```
+
+The default is a read-only deterministic plan. `--create` explicitly creates two draft, blinded, unassigned tasks: 150 paired questions/system (450 responses, including deferrals) and 200 randomly selected scored released answers for judge validation. Automatic verdicts and system identities are not placed in annotator payloads. Frozen source text, corpus evidence, generation seeds, model attestations and current persisted readiness are checked; a stale metric snapshot cannot make an ineligible run pass. Duplicate creation is refused. No human ratings are generated.
+
+To assign work, repeat `--annotator EMAIL` for two or three actual active annotator accounts; each receives the full overlapping task so agreement can be assessed. `--activate` additionally requires `--create` and explicit annotators. Keep the sampling seed predeclared, complete independent ratings and adjudication, then export with the two returned task IDs. Ratings for correctness, helpfulness, premise handling and grade appropriateness use 1–5 scales; judge validation is an independent binary correctness decision against the supplied reference and learner scope.
 
 ## References for implementation choices
 

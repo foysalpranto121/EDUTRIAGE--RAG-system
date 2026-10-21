@@ -83,7 +83,7 @@ class PipelineInput:
     scope: PipelineScope
     system: PipelineSystem
     corpus_version_id: int | None = None
-    options: list[str] | None = None  # answer options for dataset items; never shown as hints
+    options: list[str] | None = None  # public MCQ choices, never gold labels or correctness hints
     # Contract v1.3: the retrievable text travels with the input, so the pipeline
     # never imports Django.  The caller fills the learner's scope and the
     # held-out lessons are already excluded.

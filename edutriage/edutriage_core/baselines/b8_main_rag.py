@@ -17,7 +17,7 @@ from edutriage_core.contract.schemas import PipelineInput, PipelineOutput, Trace
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DRAFT_SCHEMA
 
-from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve
+from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve, runtime_for_input
 from .common import CallCounter, retrieve_stage
 
 FILTERED_CHUNKS = 3
@@ -30,7 +30,7 @@ def run_b8_main_rag(
     runtime: Runtime | None = None,
 ) -> PipelineOutput:
     """Let one sub-agent read each document, then synthesise."""
-    runtime = runtime or Runtime()
+    runtime = runtime_for_input(pipeline_input, runtime)
     counter = CallCounter()
     question = pipeline_input.question
 

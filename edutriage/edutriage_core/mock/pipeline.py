@@ -134,7 +134,9 @@ def _step(
 
 
 def _citation(chunk_id: int, score: float) -> CitationOut:
-    return CitationOut(chunk_id=chunk_id, support_score=round(max(0.0, min(1.0, score)), 3), label=f"Chunk {chunk_id}")
+    return CitationOut(
+        chunk_id=chunk_id, support_score=round(max(0.0, min(1.0, score)), 3), label=f"Chunk {chunk_id}"
+    )
 
 
 def _split_sentences(text: str) -> list[str]:
@@ -240,7 +242,8 @@ def _scenario_answered(
         run_id,
         1,
         "retrieve",
-        f"Retrieved {len(retrieved)} chunks from Chapter {top['chapter_number']} (top score {top['score']:.2f})",
+        f"Retrieved {len(retrieved)} chunks from Chapter {top['chapter_number']} "
+        f"(top score {top['score']:.2f})",
         duration_ms=int(rng.uniform(400, 900)),
         signals={
             "top_rerank_score": round(top["score"], 3),
@@ -450,7 +453,9 @@ def _scenario_premise_corrected(
         run_id,
         1,
         "retrieve",
-        f"Retrieved {len(retrieved)} chunks (top score {top['score']:.2f})." if top else "Retrieved 0 chunks.",
+        f"Retrieved {len(retrieved)} chunks (top score {top['score']:.2f})."
+        if top
+        else "Retrieved 0 chunks.",
         duration_ms=560,
         signals={
             "top_rerank_score": round(top["score"], 3) if top else 0.0,

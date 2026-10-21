@@ -11,8 +11,8 @@ from typing import Any
 from edutriage_core.triage.training import canonical_sha256, feature_vector
 
 
-def default_calibrator() -> dict[str, object]:
-    return {
+def default_calibrator(variant: str = "full") -> dict[str, object]:
+    result = {
         "name": "default",
         "bias": -0.6,
         "weights": {
@@ -24,6 +24,15 @@ def default_calibrator() -> dict[str, object]:
             "false_premise_prob": -1.5,
         },
     }
+    if variant == "generic":
+        from edutriage_core.triage.policy import GENERIC_SIGNAL_NAMES
+
+        result["weights"] = {
+            key: value for key, value in result["weights"].items() if key in GENERIC_SIGNAL_NAMES
+        }
+    elif variant != "full":
+        raise ValueError("Unknown reliability variant")
+    return result
 
 
 def platt_scale(features: dict[str, float], calibrator: dict[str, object] | None = None) -> float:
@@ -188,11 +197,12 @@ def fit_reliability(
     groups: Sequence[str] | None = None,
     source: Mapping[str, Any] | None = None,
     base_calibrator: Mapping[str, Any] | None = None,
+    variant: str = "full",
 ) -> dict[str, Any]:
     """Fit a true scalar Platt mapping and compose it with the frozen base score."""
-    base = dict(base_calibrator) if base_calibrator is not None else default_calibrator()
+    base = dict(base_calibrator) if base_calibrator is not None else default_calibrator(variant)
     for row in features:
-        feature_vector(row)
+        feature_vector(row, variant=variant)
     scores = [raw_reliability_score(row, base) for row in features]
     fitted = fit_platt_calibrator(scores, labels, split=split, groups=groups, source=source)
     slope = fitted["slope"]
@@ -200,6 +210,7 @@ def fit_reliability(
         "format_version": 1,
         "name": "fitted_platt",
         "model_type": "platt_logistic",
+        "variant": variant,
         "bias": slope * float(base.get("bias", 0.0)) + fitted["intercept"],
         "weights": {name: slope * float(value) for name, value in base.get("weights", {}).items()},
         "base_score": base,
@@ -219,6 +230,11 @@ def load_calibrator(path: str | Path) -> dict[str, Any]:
         raise ValueError("The reliability artifact must be a JSON object.")
     if artifact.get("model_type") != "platt_logistic":
         raise ValueError("Research reliability calibration requires a fitted Platt artifact.")
+    from edutriage_core.triage.policy import schema_for_variant
+
+    _, allowed_features = schema_for_variant(artifact.get("variant", "full"))
+    if set(artifact.get("weights", {})) - set(allowed_features):
+        raise ValueError("Reliability weights contain signals excluded from this variant")
     fit = artifact.get("fit", {})
     if fit.get("split") != "calibration" or fit.get("purpose") != "platt_fit" or not fit.get("converged"):
         raise ValueError("The reliability artifact does not attest a valid held-out Platt fit.")

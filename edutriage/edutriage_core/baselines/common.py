@@ -19,7 +19,7 @@ from edutriage_core.contract.schemas import (
 from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DRAFT_SCHEMA
 
-from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve
+from ..pipeline.common import Runtime, emit, generate, output_from_draft, retrieve, runtime_for_input
 
 
 class CallCounter:
@@ -69,7 +69,10 @@ def retrieve_stage(
         run_id,
         order,
         "retrieve",
-        note or (f"Retrieved {len(passages)} chunks (top score {top:.2f})." if passages else "Retrieved 0 chunks."),
+        note
+        or (
+            f"Retrieved {len(passages)} chunks (top score {top:.2f})." if passages else "Retrieved 0 chunks."
+        ),
         10,
         signals={
             "top_rerank_score": round(top, 3),
@@ -98,6 +101,7 @@ def single_pass(
     This is the shape of B1, B2 and B3, and it is the first draft that the
     more elaborate baselines start from.
     """
+    runtime = runtime_for_input(pipeline_input, runtime)
     counter = CallCounter()
     question = pipeline_input.question
     run_id = pipeline_input.run_id

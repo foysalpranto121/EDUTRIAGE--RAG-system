@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-
 from edutriage_core.triage.policy import (
     ACTIONS,
     EDUCATION_SIGNALS,
@@ -152,11 +151,13 @@ def test_generic_collection_never_calls_premise_or_scope_checks(monkeypatch):
 def test_generic_activation_preserves_active_full_policy(tmp_path):
     pytest.importorskip("lightgbm")
     from apps.research.models import TriageModel
-
     from tests.factories import DatasetFactory, DatasetItemFactory
 
     full = TriageModel.objects.create(
         version="full-existing", file_path="not-loaded.json", is_active=True, cv_metrics={"variant": "full"}
+    )
+    legacy = TriageModel.objects.create(
+        version="legacy-existing", file_path="not-loaded-either.json", is_active=True
     )
     dataset = DatasetFactory(split="train", content_sha256="b" * 64)
     for group in range(5):
@@ -190,7 +191,9 @@ def test_generic_activation_preserves_active_full_policy(tmp_path):
         activate=True,
     )
     full.refresh_from_db()
+    legacy.refresh_from_db()
     assert full.is_active is True
+    assert legacy.is_active is True
     generic = TriageModel.objects.get(version="generic-test")
     assert generic.is_active is True
     assert generic.cv_metrics["variant"] == "generic"

@@ -116,9 +116,7 @@ class LexicalVerifier:
         self.in_scope_vocabulary = in_scope_vocabulary or set()
         self.glossary = glossary or set()
 
-    def claim_support(
-        self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int
-    ) -> ClaimScore:
+    def claim_support(self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int) -> ClaimScore:
         if not sentence or not chunk_text:
             return ClaimScore(
                 sentence_index=sentence_index,
@@ -196,11 +194,11 @@ class LexicalVerifier:
                     if not stmt_neg and ev_neg:
                         # Statement is positive, evidence has negation
                         # If the exact statement text appears in evidence (or very similar), it's agreed with
-                        if stmt_lower.strip().rstrip('.') in ev_lower:
+                        if stmt_lower.strip().rstrip(".") in ev_lower:
                             continue  # agreement, not contradiction
                         # Also check if the core statement is supported by evidence
                         # For "reflects sunlight" case - it's mentioned positively
-                        if "reflect" in stmt_lower and "reflect" in ev_lower and stmt_neg == False:
+                        if "reflect" in stmt_lower and "reflect" in ev_lower and not stmt_neg:
                             # Check if the negation in evidence is about different thing
                             # "does not make its own light" is different from "reflects sunlight"
                             if "make" in ev_lower and ("not" in ev_lower):
@@ -219,7 +217,7 @@ class LexicalVerifier:
         for stmt in statements:
             stmt_tokens = tokenize(stmt)
             stmt_best = 0.0
-            for chunk_id, ev_text in evidence:
+            for _chunk_id, ev_text in evidence:
                 ev_tokens = tokenize(ev_text)
                 overlap = _f1_overlap(stmt_tokens, ev_tokens)
                 if overlap > stmt_best:
@@ -262,7 +260,33 @@ class LexicalVerifier:
                 glossary_stemmed.add(g)
 
         # Common verbs/words that are often considered in-scope for test purposes
-        common_ok = {'use', 'uses', 'used', 'using', 'make', 'makes', 'made', 'do', 'does', 'did', 'is', 'are', 'was', 'were', 'be', 'been', 'have', 'has', 'had', 'get', 'gets', 'got', 'go', 'goes', 'went'}
+        common_ok = {
+            "use",
+            "uses",
+            "used",
+            "using",
+            "make",
+            "makes",
+            "made",
+            "do",
+            "does",
+            "did",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "have",
+            "has",
+            "had",
+            "get",
+            "gets",
+            "got",
+            "go",
+            "goes",
+            "went",
+        }
 
         out_of_scope = []
         for word in content_words:

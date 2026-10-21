@@ -153,7 +153,13 @@ class Command(BaseCommand):
                             str(annotation.annotator_id): annotation.labels
                             for annotation in item.annotations.all()
                         },
-                        "automatic_label": (item.payload or {}).get("automatic_judge_label"),
+                        "automatic_label": (
+                            (item.payload or {}).get("automatic_judge_label")
+                            if "automatic_judge_label" in (item.payload or {})
+                            else str(result.is_correct).lower()
+                            if result is not None and result.is_correct is not None
+                            else None
+                        ),
                         "adjudicated_label": (item.payload or {}).get("adjudicated_label"),
                     }
                 )

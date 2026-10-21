@@ -15,7 +15,7 @@ from edutriage_core.generation import prompts
 from edutriage_core.generation.schemas import DECOMPOSITION_SCHEMA, REPAIR_SCHEMA
 from edutriage_core.retrieval.tokenize import tokenize
 
-from .common import Runtime, generate, retrieve
+from .common import Runtime, generate, retrieve, runtime_for_input
 
 ACTION_RE_RETRIEVE = "re_retrieve"
 ACTION_REGROUND = "reground"
@@ -65,6 +65,8 @@ def apply_action(
     ``draft`` may be None (there was nothing to repair); the action then
     reports ``changed=False`` so the control loop can accept the current state.
     """
+    if pipeline_input is not None:
+        runtime = runtime_for_input(pipeline_input, runtime)
     if action == ACTION_RE_RETRIEVE:
         return _re_retrieve(
             question=question,

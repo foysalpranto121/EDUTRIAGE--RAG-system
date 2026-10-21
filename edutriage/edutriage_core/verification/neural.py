@@ -61,11 +61,17 @@ class NeuralVerifier:
         scope_encoder=None,
         scope_nlp=None,
         claim_support_label_index: int | None = None,
+        claim_support_input_format: str = "pair",
+        claim_support_sentence_tokenizer_path: str | None = None,
     ) -> None:
+        if claim_support_input_format not in {"pair", "minicheck"}:
+            raise ValueError("claim_support_input_format must be pair or minicheck")
         self.model_dir = model_dir
         self.device = device
         self.strict = strict
         self.scope_threshold = scope_threshold
+        self.claim_support_input_format = claim_support_input_format
+        self._claim_support_adapter = None
         self.executed_checks: set[str] = set()
         self.neural_inference_checks: set[str] = set()
         self.fallback_checks: set[str] = set()
@@ -131,7 +137,12 @@ class NeuralVerifier:
             try:
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-                self._claim_tokenizer = AutoTokenizer.from_pretrained(claim_path, local_files_only=True)
+                self._claim_tokenizer = AutoTokenizer.from_pretrained(
+                    claim_path,
+                    local_files_only=True,
+                    trust_remote_code=False,
+                    **({"use_fast": True} if claim_support_input_format == "minicheck" else {}),
+                )
                 self._claim_model = AutoModelForSequenceClassification.from_pretrained(
                     claim_path, local_files_only=True, trust_remote_code=False
                 ).to(device)
@@ -141,6 +152,20 @@ class NeuralVerifier:
                     if claim_support_label_index is not None
                     else _support_label_index(self._claim_model.config)
                 )
+                if claim_support_input_format == "minicheck":
+                    if claim_support_label_index is not None and claim_support_label_index != 1:
+                        raise ValueError("MiniCheck-RoBERTa's documented supported class is index 1")
+                    splitter, tokenizer_hash = _local_claim_sentence_tokenizer(
+                        claim_support_sentence_tokenizer_path
+                    )
+                    self._claim_support_index = _explicit_label_index(self._claim_model.config, 1)
+                    self._claim_support_adapter = MiniCheckSupportScorer(
+                        self._claim_tokenizer,
+                        self._claim_model,
+                        splitter,
+                        sentence_tokenizer_sha256=tokenizer_hash,
+                    )
+                    self.model_artifacts["claim_sentence_tokenizer"] = tokenizer_hash
                 self.available["claim_support"] = self._claim_support_index is not None
                 self.model_artifacts["claim_support"] = checkpoint_fingerprint(claim_path)
                 if not self.available["claim_support"]:
@@ -208,20 +233,28 @@ class NeuralVerifier:
             if not sentence.strip() or not chunk_text.strip():
                 self._record("claim_support")
                 return ClaimScore(sentence_index, chunk_id, False, 0.0)
-            score = _pair_probability(
-                self._claim_tokenizer,
-                self._claim_model,
-                premise=chunk_text,
-                hypothesis=sentence,
-                positive_index=self._claim_support_index,
-            )
+            native_format = getattr(self, "claim_support_input_format", "pair") == "minicheck"
+            if native_format:
+                try:
+                    score = self._claim_support_adapter(chunk_text, sentence)
+                except Exception as exc:
+                    logger.warning("Native MiniCheck inference failed: %s", exc)
+                    score = None
+            else:
+                score = _pair_probability(
+                    self._claim_tokenizer,
+                    self._claim_model,
+                    premise=chunk_text,
+                    hypothesis=sentence,
+                    positive_index=self._claim_support_index,
+                )
             if score is None:
                 return self._fallback("claim_support", sentence, chunk_text, chunk_id, sentence_index)
             self._record("claim_support", inferred=True)
             return ClaimScore(
                 sentence_index=sentence_index,
                 chunk_id=chunk_id,
-                supported=score >= 0.5,
+                supported=score > 0.5 if native_format else score >= 0.5,
                 support_score=score,
             )
         return self._fallback("claim_support", sentence, chunk_text, chunk_id, sentence_index)
@@ -311,6 +344,15 @@ class NeuralVerifier:
             "neural_inference_checks": sorted(getattr(self, "neural_inference_checks", ())),
             "fallback_checks": sorted(getattr(self, "fallback_checks", ())),
             "model_artifacts": dict(getattr(self, "model_artifacts", {})),
+            "claim_support": (
+                self._claim_support_adapter.provenance()
+                if getattr(self, "_claim_support_adapter", None) is not None
+                else {
+                    "input_format": getattr(self, "claim_support_input_format", "pair"),
+                    "serialization": "tokenizer_premise_hypothesis_pair",
+                    "positive_index": getattr(self, "_claim_support_index", None),
+                }
+            ),
             "scope": {
                 "backend": "spacy_noun_phrases_embedding_cosine"
                 if self.available.get("scope_check")
@@ -330,6 +372,133 @@ class NeuralVerifier:
     def active_checks(self) -> tuple[str, ...]:
         """Names of checks that are genuinely using a local neural model."""
         return tuple(name for name, available in self.available.items() if available)
+
+
+def _local_claim_sentence_tokenizer(path: str | None):
+    """Load only pinned, non-pickle English Punkt parameters; never download."""
+    if not path:
+        raise BackendUnavailable("MiniCheck needs a configured local English punkt_tab directory")
+    root = Path(path)
+    directory = (
+        root if (root / "abbrev_types.txt").is_file() else root / "tokenizers" / "punkt_tab" / "english"
+    )
+    if not directory.is_dir():
+        raise BackendUnavailable("MiniCheck's local English punkt_tab parameters are missing")
+    from nltk.data import FileSystemPathPointer
+    from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
+
+    digest = checkpoint_fingerprint(directory)
+    splitter = PunktSentenceTokenizer(load_punkt_params(FileSystemPathPointer(str(directory)))).tokenize
+    return splitter, digest
+
+
+class MiniCheckSupportScorer:
+    """Native released MiniCheck-RoBERTa serialization and document chunking.
+
+    The official non-generative model receives one string containing document,
+    one EOS, then the unsplit claim. A RoBERTa pair encoding inserts a different
+    separator pattern. Context is grouped by complete sentence/token counts,
+    preserving newline markers, before taking maximum class-one support.
+    Source: https://github.com/Liyan06/MiniCheck/blob/main/minicheck/inference.py
+    This implements its input protocol, not a claim of measured model parity.
+    """
+
+    def __init__(self, tokenizer, model, sentence_split, *, sentence_tokenizer_sha256=None):
+        if not isinstance(getattr(tokenizer, "eos_token", None), str) or not tokenizer.eos_token:
+            raise ValueError("MiniCheck requires the checkpoint tokenizer's nonempty eos_token")
+        labels = int(getattr(model.config, "num_labels", 0) or len(list(_label_items(model.config))))
+        if labels != 2:
+            raise ValueError("MiniCheck-RoBERTa requires a binary classifier with supported class index 1")
+        if not callable(sentence_split):
+            raise ValueError("MiniCheck requires a pinned local sentence tokenizer")
+        self.tokenizer = tokenizer
+        self.model = model
+        self.sentence_split = sentence_split
+        self.sentence_tokenizer_sha256 = sentence_tokenizer_sha256
+        self.chunk_tokens = 400
+        self.max_length = 512
+
+    def document_chunks(self, document: str) -> list[str]:
+        sentences = []
+        for index, block in enumerate(document.split("\n")):
+            if index:
+                sentences.append("\n")
+            sentences.extend(self.sentence_split(block))
+        sentences = sentences or [""]
+        chunks, current, tokens = [], [], 0
+        for sentence in sentences:
+            count = len(
+                self.tokenizer(
+                    sentence,
+                    padding=False,
+                    add_special_tokens=False,
+                    max_length=self.max_length,
+                    truncation=True,
+                )["input_ids"]
+            )
+            if tokens + count > self.chunk_tokens:
+                chunks.append(" ".join(current))
+                current, tokens = [sentence], count
+            else:
+                current.append(sentence)
+                tokens += count
+        if current:
+            chunks.append(" ".join(current))
+        return [chunk for value in chunks if (chunk := value.replace(" \n ", "\n").strip())]
+
+    def serialized_chunks(self, document: str, claim: str) -> list[str]:
+        return [chunk + self.tokenizer.eos_token + claim for chunk in self.document_chunks(document)]
+
+    def __call__(self, document: str, claim: str) -> float | None:
+        if not document.strip() or not claim.strip():
+            return 0.0
+        scores = []
+        for text in self.serialized_chunks(document, claim):
+            score = _single_sequence_probability(
+                self.tokenizer, self.model, text=text, positive_index=1, max_length=self.max_length
+            )
+            if score is None:
+                return None
+            scores.append(score)
+        return max(scores, default=0.0)
+
+    def provenance(self):
+        return {
+            "input_format": "minicheck",
+            "implementation": "minicheck_roberta_native_input_v1",
+            "serialization": "document_eos_claim_single_sequence",
+            "positive_index": 1,
+            "chunk_tokens": self.chunk_tokens,
+            "max_length": self.max_length,
+            "aggregation": "max_document_chunk_support",
+            "claim_sentence_split": False,
+            "sentence_tokenizer_sha256": self.sentence_tokenizer_sha256,
+            "overlong_sentence_policy": "retain_then_tokenizer_truncate_like_official",
+            "numerical_parity_validated": False,
+        }
+
+
+def _single_sequence_probability(tokenizer, model, *, text, positive_index: int, max_length: int):
+    """One serialized sequence; do not accidentally invoke tokenizer pair mode."""
+    try:
+        import torch
+
+        with torch.no_grad():
+            inputs = tokenizer(
+                [text], max_length=max_length, truncation=True, padding=True, return_tensors="pt"
+            )
+            if getattr(model, "device", None) is not None:
+                if hasattr(inputs, "to"):
+                    inputs = inputs.to(model.device)
+                else:
+                    inputs = {name: value.to(model.device) for name, value in inputs.items()}
+            probability = float(torch.softmax(model(**inputs).logits[0], dim=-1)[positive_index].item())
+        if not math.isfinite(probability) or not 0 <= probability <= 1:
+            raise ValueError("MiniCheck returned an invalid probability")
+        return probability
+    except Exception as exc:
+        logger.warning("Native MiniCheck inference failed: %s", exc)
+        return None
 
 
 class SemanticScopeChecker:

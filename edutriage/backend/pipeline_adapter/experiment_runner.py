@@ -216,6 +216,10 @@ def _validate_research_inputs(experiment, items):
     if not experiment.corpus_version_id:
         raise ResearchConfigurationError("Research requires a frozen corpus version")
     for item in items:
+        if item.metadata.get("requires_slice_review"):
+            raise ResearchConfigurationError(
+                "Public source rows require actual curriculum/slice review before research evaluation"
+            )
         if not item.scope_max_chapter_id or not item.dataset.content_sha256:
             raise ResearchConfigurationError("Research items need explicit scope and source hashes")
         if not item.metadata.get("group_key") or not item.metadata.get("release_manifest_sha256"):

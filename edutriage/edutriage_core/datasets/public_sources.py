@@ -11,22 +11,34 @@ import zipfile
 from pathlib import Path
 
 PUBLIC_SOURCES = {
-    "OpenBookQA": {"url": "https://ai2-public-datasets.s3.amazonaws.com/open-book-qa/OpenBookQA-V1-Sep2018.zip",
+    "OpenBookQA": {
+        "url": "https://ai2-public-datasets.s3.amazonaws.com/open-book-qa/OpenBookQA-V1-Sep2018.zip",
         "license": "Apache-2.0 (upstream repository; retain dataset attribution)",
         "attribution": "Mihaylov, Clark, Khot and Sabharwal (2018), OpenBookQA",
-        "documentation": "https://github.com/allenai/OpenBookQA"},
-    "SciQ": {"url": "https://ai2-public-datasets.s3.amazonaws.com/sciq/SciQ.zip",
-        "license": "CC-BY-NC-3.0", "attribution": "Welbl, Liu and Gardner (2017), SciQ",
-        "documentation": "https://huggingface.co/datasets/allenai/sciq"},
-    "TQA": {"url": "https://ai2-public-datasets.s3.amazonaws.com/tqa/tqa_train_val_test.zip",
-        "license": "CC-BY-SA-4.0", "attribution": "Kembhavi et al. (2017), Textbook Question Answering",
-        "documentation": "https://registry.opendata.aws/allenai-tqa/"},
+        "documentation": "https://github.com/allenai/OpenBookQA",
+    },
+    "SciQ": {
+        "url": "https://ai2-public-datasets.s3.amazonaws.com/sciq/SciQ.zip",
+        "license": "CC-BY-NC-3.0",
+        "attribution": "Welbl, Liu and Gardner (2017), SciQ",
+        "documentation": "https://huggingface.co/datasets/allenai/sciq",
+    },
+    "TQA": {
+        "url": "https://ai2-public-datasets.s3.amazonaws.com/tqa/tqa_train_val_test.zip",
+        "license": "CC-BY-SA-4.0",
+        "attribution": "Kembhavi et al. (2017), Textbook Question Answering",
+        "documentation": "https://registry.opendata.aws/allenai-tqa/",
+    },
 }
 
 
 def _request(url, *, method="GET", headers=None):
-    return urllib.request.urlopen(urllib.request.Request(url, method=method,
-        headers={"User-Agent": "EduTriage-research-assets/1", **(headers or {})}), timeout=90)
+    return urllib.request.urlopen(
+        urllib.request.Request(
+            url, method=method, headers={"User-Agent": "EduTriage-research-assets/1", **(headers or {})}
+        ),
+        timeout=90,
+    )
 
 
 class RemoteZipReader(io.RawIOBase):
@@ -35,6 +47,7 @@ class RemoteZipReader(io.RawIOBase):
     If-Match binds every range to the same upstream ETag. Unexpected full-body
     responses are rejected rather than silently downloading the entire archive.
     """
+
     def __init__(self, url):
         self.url, self.position, self.bytes_fetched = url, 0, 0
         with _request(url, method="HEAD") as response:
@@ -67,7 +80,9 @@ class RemoteZipReader(io.RawIOBase):
         if size > 128 * 1024 * 1024:
             raise ValueError("Refusing a single remote ZIP range larger than 128 MiB")
         start, stop = self.position, self.position + size - 1
-        with _request(self.url, headers={"Range": f"bytes={start}-{stop}", "If-Match": self.etag}) as response:
+        with _request(
+            self.url, headers={"Range": f"bytes={start}-{stop}", "If-Match": self.etag}
+        ) as response:
             if response.status != 206 or response.headers.get("ETag") != self.etag:
                 raise ValueError("The upstream archive changed or does not support safe range reads")
             raw = response.read(size + 1)
@@ -86,7 +101,9 @@ def prepare_public_source(name: str, directory: Path) -> dict:
     if directory.exists():
         manifest = directory / "source-manifest.json"
         if not manifest.is_file():
-            raise ValueError(f"Partial source directory exists: {directory}; retain it and choose a new output")
+            raise ValueError(
+                f"Partial source directory exists: {directory}; retain it and choose a new output"
+            )
         recorded = json.loads(manifest.read_text(encoding="utf-8"))
         for member in recorded["members"]:
             if hashlib.sha256((directory / member["file"]).read_bytes()).hexdigest() != member["sha256"]:
@@ -97,8 +114,12 @@ def prepare_public_source(name: str, directory: Path) -> dict:
     if name == "TQA":
         remote = RemoteZipReader(source["url"])
         archive = zipfile.ZipFile(remote)
-        identity = {"archive_etag": remote.etag, "archive_size_bytes": remote.length,
-                    "selection": "text_json_members_only", "archive_sha256": None}
+        identity = {
+            "archive_etag": remote.etag,
+            "archive_size_bytes": remote.length,
+            "selection": "text_json_members_only",
+            "archive_sha256": None,
+        }
     else:
         with _request(source["url"]) as response:
             raw, etag = response.read(32 * 1024 * 1024), response.headers.get("ETag")
@@ -107,8 +128,12 @@ def prepare_public_source(name: str, directory: Path) -> dict:
         archive = zipfile.ZipFile(io.BytesIO(raw))
         with (directory / "original.zip").open("xb") as handle:
             handle.write(raw)
-        identity = {"archive_sha256": hashlib.sha256(raw).hexdigest(), "archive_etag": etag,
-                    "archive_size_bytes": len(raw), "selection": "all_text_data_members"}
+        identity = {
+            "archive_sha256": hashlib.sha256(raw).hexdigest(),
+            "archive_etag": etag,
+            "archive_size_bytes": len(raw),
+            "selection": "all_text_data_members",
+        }
     members = []
     try:
         for info in archive.infolist():
@@ -116,7 +141,9 @@ def prepare_public_source(name: str, directory: Path) -> dict:
             if name == "TQA":
                 selected = bool(re.fullmatch(r"tqa_v\d+_(?:train|val|test)\.json", base))
             else:
-                selected = not info.is_dir() and info.filename.lower().endswith((".json", ".jsonl", ".txt", "license", "readme"))
+                selected = not info.is_dir() and info.filename.lower().endswith(
+                    (".json", ".jsonl", ".txt", "license", "readme")
+                )
             if not selected:
                 continue
             # Never extract paths supplied by a remote ZIP archive.
@@ -129,14 +156,27 @@ def prepare_public_source(name: str, directory: Path) -> dict:
                         raise ValueError("A public text member exceeds the 128 MiB safety limit")
                     digest.update(chunk)
                     handle.write(chunk)
-            members.append({"file": filename, "upstream_member": info.filename, "sha256": digest.hexdigest(),
-                            "bytes": count, "zip_crc32": f"{info.CRC:08x}"})
+            members.append(
+                {
+                    "file": filename,
+                    "upstream_member": info.filename,
+                    "sha256": digest.hexdigest(),
+                    "bytes": count,
+                    "zip_crc32": f"{info.CRC:08x}",
+                }
+            )
     finally:
         archive.close()
     if not members:
         raise ValueError("The upstream source had no expected text data members")
-    manifest = {"schema_version": 1, "source": name, **source, **identity, "members": members,
-                "gold_label_status": "upstream_only_not_human_validated_for_EduRel_slices"}
+    manifest = {
+        "schema_version": 1,
+        "source": name,
+        **source,
+        **identity,
+        "members": members,
+        "gold_label_status": "upstream_only_not_human_validated_for_EduRel_slices",
+    }
     if name == "TQA":
         manifest["network_bytes_fetched"] = remote.bytes_fetched
     with (directory / "source-manifest.json").open("x", encoding="utf-8") as handle:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,11 +27,10 @@ from edutriage_core.contract.schemas import (
     PremiseOut,
     TraceSink,
     TraceStep,
-    null_sink,
 )
 from edutriage_core.generation import prompts
 from edutriage_core.generation.client import Completion, LlamaClient
-from edutriage_core.generation.errors import LLMError, LLMUnavailable
+from edutriage_core.generation.errors import LLMError
 from edutriage_core.retrieval.search import rank_documents
 
 # The gate lives in edutriage_core.gate; it is imported lazily inside the
@@ -116,6 +116,8 @@ class Runtime:
     seed: int = 42
     strict_research: bool = False
     provenance: dict[str, Any] = field(default_factory=dict)
+    router: Any = None
+    generation_options: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.client is None:
@@ -134,6 +136,17 @@ class Runtime:
     def call_budget(self) -> int:
         """The maximum number of generator calls for one run: ``2 + B``."""
         return 2 + max(0, self.budget)
+
+
+def runtime_for_input(pipeline_input: PipelineInput, runtime: Runtime | None = None) -> Runtime:
+    """Bind public choices to this run, never leak them into a reused runtime.
+
+    Only generation consumes this field: retrieval, router and verifier inputs
+    retain the original question. Shared model/client objects are not copied.
+    """
+    bound = copy(runtime or Runtime())
+    bound.generation_options = prompts.answer_options(getattr(pipeline_input, "options", None))
+    return bound
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +243,7 @@ def generate(
     the tokens and read the mean log-probability.
     """
     completion = runtime.client.chat(
-        messages,
+        prompts.with_answer_options(messages, getattr(runtime, "generation_options", ())),
         json_schema=schema,
         temperature=0.0,
         max_tokens=max_tokens,
@@ -242,6 +255,18 @@ def generate(
             "The generator did not return a JSON object.",
             detail=(completion.text or "")[:200],
         )
+    short_answer = data.get("short_answer")
+    if isinstance(short_answer, str):
+        resolved = prompts.resolve_answer_selection(short_answer, getattr(runtime, "generation_options", ()))
+        if resolved != short_answer:
+            # All downstream support/faithfulness checks must judge the chosen
+            # answer text, not an uninterpretable letter. Keep the completion's
+            # original data unchanged and retain the public transformation.
+            data = {**data, "short_answer": resolved}
+            if hasattr(runtime, "provenance"):
+                runtime.provenance.setdefault("answer_option_selections", []).append(
+                    {"raw_selection": short_answer, "option_text": resolved}
+                )
     return data, completion
 
 
@@ -383,4 +408,5 @@ __all__ = [
     "output_from_draft",
     "passages_by_id",
     "retrieve",
+    "runtime_for_input",
 ]

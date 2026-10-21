@@ -261,7 +261,13 @@ def test_readiness_uses_execution_snapshots_not_current_settings(settings):
         },
         "reliability_calibrator": {"fit": {"purpose": "platt_fit"}},
         "gate_calibration": {"certified": True, "method": "joint_harm_crc_v1"},
-        "evaluation": {"faithfulness_evaluator": {"independent": True}},
+        "evaluation": {
+            "faithfulness_evaluator": {
+                "independent": True,
+                "validated_against_official": True,
+                "validation": {"passed": True},
+            }
+        },
         "gpu_measurement": {"available": True},
     }
     run = PipelineRun.objects.create(
@@ -280,6 +286,46 @@ def test_readiness_uses_execution_snapshots_not_current_settings(settings):
     assessment = assess_experiment(experiment, judge_sources=["rule"])
     assert assessment.research_ready, assessment.reasons
     assert assessment.provenance["assessment_basis"] == "persisted_per_run_execution_only"
+    provenance["evaluation"]["faithfulness_evaluator"]["validated_against_official"] = False
+    run.runtime_provenance = provenance
+    run.save(update_fields=["runtime_provenance"])
+    assert "faithfulness_fidelity_validation_missing" in assess_experiment(experiment).reasons
+    provenance["evaluation"]["faithfulness_evaluator"]["validated_against_official"] = True
+    provenance["dataset_snapshot"]["metadata"]["requires_slice_review"] = True
+    run.runtime_provenance = provenance
+    run.save(update_fields=["runtime_provenance"])
+    assert "curriculum_scope_and_slice_review_required" in assess_experiment(experiment).reasons
+
+
+@pytest.mark.django_db
+def test_runtime_resolves_separate_active_generic_policy(monkeypatch):
+    from apps.research.models import TriageModel
+    from pipeline_adapter import runtime
+
+    full = TriageModel.objects.create(
+        version="full-runtime", file_path="full.json", is_active=True, cv_metrics={"variant": "full"}
+    )
+    generic = TriageModel.objects.create(
+        version="generic-runtime", file_path="generic.json", is_active=True, cv_metrics={"variant": "generic"}
+    )
+    assert runtime._registered_policy_path("edutriage") == full.file_path
+    assert runtime._registered_policy_path("B9") == generic.file_path
+    monkeypatch.setattr(runtime, "_registered_policy_path", lambda key: None)
+    runtime.reset_cache()
+    try:
+        assert runtime.get_policy("B9").provenance()["variant"] == "generic"
+        assert runtime.get_policy("edutriage").provenance()["variant"] == "full"
+    finally:
+        runtime.reset_cache()
+
+
+def test_generic_reliability_excludes_education_features():
+    from edutriage_core.gate.reliability import default_calibrator, fit_reliability
+    from edutriage_core.triage.policy import EDUCATION_SIGNALS
+
+    assert not set(default_calibrator("generic")["weights"]) & EDUCATION_SIGNALS
+    with pytest.raises(ValueError, match="Unknown feature"):
+        fit_reliability([{"osr": 1.0}], [True], split="calibration", variant="generic")
 
 
 def test_strict_exact_match_does_not_need_a_model():

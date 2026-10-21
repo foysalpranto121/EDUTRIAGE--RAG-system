@@ -294,7 +294,10 @@ class LlamaClient:
 
 def _response_format(json_schema: dict[str, Any] | None, grammar: str | None) -> dict[str, Any] | None:
     if json_schema is not None:
-        return {"type": "json_schema", "json_schema": {"name": "response", "strict": True, "schema": json_schema}}
+        return {
+            "type": "json_schema",
+            "json_schema": {"name": "response", "strict": True, "schema": json_schema},
+        }
     if grammar:
         return {"type": "grammar", "grammar": grammar}
     return None
