@@ -83,6 +83,10 @@ export const router = createBrowserRouter([
                   { path: "/research/systems", element: page(() => import("@/features/research/SystemsPage")) },
                   { path: "/research/annotation", element: page(() => import("@/features/annotation/TasksAdminPage")) },
                   { path: "/research/annotation/:taskId", element: page(() => import("@/features/annotation/TaskDetailPage")) },
+                  {
+                    path: "/research/annotation/:taskId/progress",
+                    element: page(() => import("@/features/annotation/ReviewProgressPage")),
+                  },
                   { path: "/admin/system", element: page(() => import("@/features/admin/SystemHealthPage")) },
                 ],
               },

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { Download, PenLine, Users } from "lucide-react";
+import { Activity, Download, PenLine, Users } from "lucide-react";
 import { downloadFile, errorMessage } from "@/api/client";
 import { useAgreement, useAnnotationTask } from "@/api/queries";
 import { usePageMeta } from "@/app/page-meta";
@@ -50,6 +50,14 @@ export default function TaskDetailPage() {
         description={task.description}
         actions={
           <>
+            {hasRole(user, ["researcher"]) && (
+              <Button asChild>
+                <Link to={`/research/annotation/${task.id}/progress`}>
+                  <Activity />
+                  Live progress
+                </Link>
+              </Button>
+            )}
             <Button variant="secondary" asChild>
               <Link to={`/annotate/${task.id}`}>
                 <PenLine />

@@ -686,3 +686,48 @@ export interface SystemHealth {
   gpu: { name: string; vram_total_mb: number; vram_used_mb: number } | null;
   queue: { running: QueueJob | null; waiting: QueueJob[] };
 }
+
+/** Live progress of a review campaign (GET annotation-tasks/{id}/live-progress/). */
+export type CampaignStage =
+  | "not_started"
+  | "partly_reviewed"
+  | "awaiting_adjudication"
+  | "approved"
+  | "rejected"
+  | "confirmed"
+  | "not_unanimous";
+
+export type AuditState = "not_started" | "too_early" | "on_track" | "at_risk" | "passed" | "failed";
+
+export interface CampaignProgress {
+  task: { id: number; title: string; type: AnnotationTaskType; status: string };
+  generated_at: string;
+  required_reviewers: number;
+  totals: { items: number; reviews_done: number; reviews_needed: number; items_with_reviews: number };
+  stages: Partial<Record<CampaignStage, number>>;
+  throughput: {
+    last_hour: number;
+    last_24h: number;
+    per_hour_24h: number;
+    remaining_reviews: number;
+    eta_hours: number | null;
+  };
+  reviewers: { id: number; name: string; done: number; target: number; last_active: string | null; last_hour: number }[];
+  strata: { stratum: string; items: number; reviewed: number; approved: number; rejected: number }[] | null;
+  audit:
+    | {
+        slice: string;
+        sample: number;
+        adjudicated: number;
+        rejected: number;
+        corrected: number;
+        error_rate: number | null;
+        error_rate_upper_95: number | null;
+        threshold: number;
+        state: AuditState;
+      }[]
+    | null;
+  labels: { label: string; count: number }[] | null;
+  export_ready: boolean;
+  blockers: string[];
+}

@@ -5,6 +5,7 @@ import type {
   AnnotationInput,
   AnnotationTask,
   AnnotationTaskType,
+  CampaignProgress,
   CompareData,
   Conversation,
   ConversationDetail,
@@ -375,6 +376,15 @@ export function useSubmitAnnotation(taskId: number) {
     },
   });
 }
+
+/** A review campaign's live progress; refreshes every 10 s while the page is visible. */
+export const useCampaignProgress = (taskId: number, live: boolean) =>
+  useQuery({
+    queryKey: ["annotation-tasks", taskId, "live-progress"],
+    queryFn: () => api.get<CampaignProgress>(`annotation-tasks/${taskId}/live-progress/`),
+    refetchInterval: live ? 10_000 : false,
+    refetchIntervalInBackground: false,
+  });
 
 export const useAgreement = (taskId: number) =>
   useQuery({ queryKey: qk.agreement(taskId), queryFn: () => api.get<Agreement>(`annotation-tasks/${taskId}/agreement/`) });

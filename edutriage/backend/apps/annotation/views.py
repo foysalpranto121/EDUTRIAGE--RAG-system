@@ -7,6 +7,7 @@ import random
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db.models import Count
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -86,7 +87,7 @@ class AnnotationTaskViewSet(
     pagination_class = None  # the frontend reads tasks as a plain list
 
     def get_permissions(self):
-        if self.action in {"create", "partial_update", "update", "review_status"}:
+        if self.action in {"create", "partial_update", "update", "review_status", "live_progress"}:
             return [IsAuthenticated(), CanResearch()]
         return super().get_permissions()
 
@@ -281,6 +282,16 @@ class AnnotationTaskViewSet(
             },
         }
         return DRFResponse(DatasetReviewStatusSerializer(body).data)
+
+    # --- Live campaign progress (researchers) ---
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, url_path="live-progress")
+    def live_progress(self, request, pk=None):
+        """Reviews done and needed, adjudication backlog, strata, the S1/S2 audit and reviewer activity."""
+        from .progress import campaign_progress
+
+        return DRFResponse(campaign_progress(self.get_object()))
 
     # --- Progress ---
 

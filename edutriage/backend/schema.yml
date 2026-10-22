@@ -43,6 +43,70 @@ paths:
               schema:
                 $ref: '#/components/schemas/AnnotationWrite'
           description: ''
+  /api/v1/annotation-items/{id}/review-decision/:
+    post:
+      operationId: annotation_items_review_decision_create
+      description: |-
+        POST /annotation-items/{id}/annotations/ – save a label for one item.
+
+        Returns the next item for the annotator, so the workspace can move on
+        without another request.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation item.
+        required: true
+      tags:
+      - annotation-items
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetReviewFinalizeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DatasetReviewFinalizeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DatasetReviewFinalizeRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetReviewDecision'
+          description: ''
+  /api/v1/annotation-items/{id}/reviews/:
+    get:
+      operationId: annotation_items_reviews_retrieve
+      description: |-
+        POST /annotation-items/{id}/annotations/ – save a label for one item.
+
+        Returns the next item for the annotator, so the workspace can move on
+        without another request.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation item.
+        required: true
+      tags:
+      - annotation-items
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetReviewHistory'
+          description: ''
   /api/v1/annotation-tasks/:
     get:
       operationId: annotation_tasks_list
@@ -335,6 +399,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/AnnotationTask'
           description: ''
+  /api/v1/annotation-tasks/{id}/live-progress/:
+    get:
+      operationId: annotation_tasks_live_progress_retrieve
+      description: Reviews done and needed, adjudication backlog, strata, the S1/S2
+        audit and reviewer activity.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/annotation-tasks/{id}/next-item/:
     get:
       operationId: annotation_tasks_next_item_retrieve
@@ -398,6 +486,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnnotationTask'
+          description: ''
+  /api/v1/annotation-tasks/{id}/review-status/:
+    get:
+      operationId: annotation_tasks_review_status_retrieve
+      description: |-
+        GET    /annotation-tasks/            – list tasks (?scope=mine|all)
+        GET    /annotation-tasks/{id}/       – task detail
+        POST   /annotation-tasks/            – create a task (researcher)
+        PATCH  /annotation-tasks/{id}/       – update task status, guidelines etc.
+        POST   /annotation-tasks/{id}/items/import/ – fill task from dataset items or experiment results
+        POST   /annotation-tasks/{id}/assignments/  – assign an annotator
+        GET    /annotation-tasks/{id}/next-item/    – next unlabelled item for the current annotator
+        GET    /annotation-tasks/{id}/progress/     – progress per annotator
+        GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
+        GET    /annotation-tasks/{id}/export/       – CSV export
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetReviewStatus'
           description: ''
   /api/v1/auth/me/:
     get:
@@ -2227,6 +2347,53 @@ paths:
           description: ''
 components:
   schemas:
+    Annotation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        item:
+          type: integer
+        annotator:
+          type: integer
+          readOnly: true
+        annotator_name:
+          type: string
+          readOnly: true
+        labels: {}
+        comment:
+          type: string
+        time_spent_ms:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - annotator
+      - annotator_name
+      - created_at
+      - id
+      - item
+    AnnotationItem:
+      type: object
+      description: Matches the AnnotationItem type in types.ts.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        task_id:
+          type: integer
+        position:
+          type: integer
+        payload: {}
+      required:
+      - id
+      - position
+      - task_id
     AnnotationTask:
       type: object
       description: Matches the AnnotationTask type in types.ts.
@@ -2848,6 +3015,113 @@ components:
           type: string
       required:
       - name
+    DatasetReviewDecision:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        labels:
+          readOnly: true
+        adjudicated_by:
+          type: integer
+          readOnly: true
+        adjudicated_by_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        rationale:
+          type: string
+          readOnly: true
+      required:
+      - adjudicated_by
+      - adjudicated_by_name
+      - created_at
+      - id
+      - labels
+      - rationale
+    DatasetReviewFinalizeRequest:
+      type: object
+      properties:
+        labels: {}
+        rationale:
+          type: string
+          minLength: 1
+          maxLength: 10000
+      required:
+      - labels
+      - rationale
+    DatasetReviewHistory:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/AnnotationItem'
+        annotations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Annotation'
+        decision:
+          allOf:
+          - $ref: '#/components/schemas/DatasetReviewDecision'
+          nullable: true
+        required_reviewers:
+          type: integer
+      required:
+      - annotations
+      - decision
+      - item
+      - required_reviewers
+    DatasetReviewStatus:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/DatasetReviewStatusItem'
+        summary:
+          type: object
+          additionalProperties:
+            type: integer
+      required:
+      - count
+      - next
+      - previous
+      - results
+      - summary
+    DatasetReviewStatusItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        position:
+          type: integer
+        question:
+          type: string
+        review_count:
+          type: integer
+        decision:
+          allOf:
+          - $ref: '#/components/schemas/DatasetReviewDecision'
+          nullable: true
+      required:
+      - decision
+      - id
+      - position
+      - question
+      - review_count
     DatasetSourceEnum:
       enum:
       - TQA
@@ -4474,6 +4748,7 @@ components:
       - claim_support
       - response_rating
       - judge_validation
+      - dataset_review
       type: string
       description: |-
         * `premise_validation` - Premise validation
@@ -4481,6 +4756,7 @@ components:
         * `claim_support` - Claim support
         * `response_rating` - Response rating
         * `judge_validation` - Judge validation
+        * `dataset_review` - Dataset review
     User:
       type: object
       properties:

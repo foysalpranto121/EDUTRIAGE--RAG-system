@@ -197,6 +197,41 @@ export const annotationHandlers = [
     return json(nextItem(task, g.user));
   }),
 
+  http.get(u("annotation-tasks/:id/live-progress/"), async ({ request, params }) => {
+    await latency();
+    const g = guard(request, ["researcher"]);
+    if (g.error) return g.error;
+    const task = getDb().tasks.find((t) => t.id === Number(params.id));
+    if (!task) return apiError(404, "not_found", "Task not found.");
+    // Synthetic numbers derived from the mock task's own label counts; never research data.
+    const total = task.item_count;
+    const done = Object.entries(getDb().annotationProgress)
+      .filter(([k]) => k.startsWith(`${task.id}:`))
+      .reduce((sum, [, n]) => sum + n, 0);
+    const twice = Math.min(total, Math.floor(done / 2));
+    return json({
+      task: { id: task.id, title: task.title, type: task.type, status: task.status },
+      generated_at: new Date().toISOString(),
+      required_reviewers: 2,
+      totals: { items: total, reviews_done: done, reviews_needed: total * 2, items_with_reviews: Math.min(total, done) },
+      stages: { not_started: total - Math.min(total, done), partly_reviewed: Math.min(total, done) - twice, awaiting_adjudication: twice },
+      throughput: { last_hour: 0, last_24h: done, per_hour_24h: done / 24, remaining_reviews: total * 2 - done, eta_hours: done ? ((total * 2 - done) * 24) / done : null },
+      reviewers: serializeTask(task, g.user).annotators.map((a, i) => ({
+        id: i + 1,
+        name: a.name,
+        done: a.done,
+        target: a.target,
+        last_active: null,
+        last_hour: 0,
+      })),
+      strata: null,
+      audit: null,
+      labels: null,
+      export_ready: false,
+      blockers: ["the mock API holds no real review campaign"],
+    });
+  }),
+
   http.get(u("annotation-tasks/:id/agreement/"), async ({ request, params }) => {
     await latency();
     const g = guard(request, ["researcher"]);
