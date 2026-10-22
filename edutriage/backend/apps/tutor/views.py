@@ -40,6 +40,13 @@ CanResearch = role_required(Role.RESEARCHER)
 # ---------------------------------------------------------------------------
 
 
+def _tutor_system() -> tuple[str, str]:
+    """The system that answers students (EduTriage in real mode, else the mock)."""
+    from pipeline_adapter.registry import tutor_system
+
+    return tutor_system()
+
+
 class ConversationViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -99,11 +106,12 @@ class ConversationViewSet(
             run = None
             if question_text:
                 question = Question.objects.create(conversation=conv, text=question_text)
+                system_key, system_name = _tutor_system()
                 run = PipelineRun.objects.create(
                     id=uuid.uuid4(),
                     question=question,
-                    system_key="mock",
-                    system_name="Mock pipeline",
+                    system_key=system_key,
+                    system_name=system_name,
                 )
 
         # Enqueue outside the transaction so the row is committed before the worker sees it.
@@ -141,11 +149,12 @@ class ConversationViewSet(
                 conversation=conversation,
                 text=serializer.validated_data["text"],
             )
+            system_key, system_name = _tutor_system()
             run = PipelineRun.objects.create(
                 id=uuid.uuid4(),
                 question=question,
-                system_key="mock",
-                system_name="Mock pipeline",
+                system_key=system_key,
+                system_name=system_name,
             )
 
         # Enqueue the Huey job (outside the transaction so the DB row is committed first)

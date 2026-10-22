@@ -89,6 +89,20 @@ def available_keys() -> list[str]:
     return list(_registry.keys())
 
 
+def tutor_system() -> tuple[str, str]:
+    """The ``(key, name)`` of the system that answers students.
+
+    EduTriage when the real pipeline runs; the scripted mock otherwise, so the
+    demo configuration always answers.
+    """
+    if str(getattr(settings, "PIPELINE_MODE", "mock")) != "real":
+        return "mock", "Mock pipeline"
+    from apps.research.models import SystemConfig
+
+    config = SystemConfig.objects.filter(key="edutriage").only("name").first()
+    return "edutriage", config.name if config else "EduTriage"
+
+
 def core_entry_points() -> dict[str, str]:
     """The import path of every system's core callable."""
     return dict(_CORE_ENTRY_POINTS)
