@@ -20,6 +20,15 @@ Schema 2 changes four things against schema 1:
   the corpus holds out.  Every candidate still requires human review.
 * TQA true/false statements and matching definitions are rephrased as the
   open-form questions a student would ask; the upstream text is retained.
+
+Schema 3 holds copies out with the lesson they copy.  SciQ support paragraphs
+and other TQA books repeat CK-12 lessons almost word for word, so under schema
+2 the text of 96% of "held-out" lessons was still in the corpus and most S4
+candidates were answerable.  Evidence that repeats held-out text (a whole
+sentence, or a large share of its 8-word shingles) is now held out too, a TQA
+lesson made mostly of such copies is held out whole, and a question whose
+evidence is all held out becomes an S4 candidate; one whose evidence is only
+partly held out is quarantined, because its answer may be gone.
 """
 
 from __future__ import annotations
@@ -35,7 +44,7 @@ from .release import canonical_bytes, question_key, sha256
 
 SOURCE_DIRS = {"TQA": "tqa", "OpenBookQA": "openbookqa", "SciQ": "sciq"}
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SPLIT_METHOD = "official_splits_preserved_train_group_reserve_shared_book_v2"
 
 #: Sources whose evidence is one book that every official split uses by design.
@@ -45,6 +54,16 @@ MULTIPLE_SPLITS = "multiple_official_splits"
 
 #: Proposal Table 3: hold out 10% of TQA lessons for near out-of-syllabus questions.
 DEFAULT_HELD_OUT_FRACTION = 0.10
+
+#: Schema 3: evidence counts as a copy of held-out text when it shares a whole sentence of at
+#: least COPY_SENTENCE_CHARS normalized characters, or COPY_SHINGLE_SHARE of its
+#: COPY_SHINGLE_WORDS-word shingles, with it.  A TQA lesson with COPY_LESSON_SHARE of its topics
+#: copied is held out whole.  Chosen on the v2 bundle: the smallest rule with no held-out
+#: sentence left in the corpus.
+COPY_SENTENCE_CHARS = 60
+COPY_SHINGLE_WORDS = 8
+COPY_SHINGLE_SHARE = 0.3
+COPY_LESSON_SHARE = 0.5
 
 LABEL_STATUS = "provisional_candidate_requires_human_review"
 
@@ -490,6 +509,66 @@ def _held_out(group: str, seed: int, fraction: float) -> bool:
     return value < fraction
 
 
+def _copy_words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9 ]", " ", str(text).lower()).split()
+
+
+def _copy_shingles(text: str) -> set[str]:
+    words = _copy_words(text)
+    return {" ".join(words[i : i + COPY_SHINGLE_WORDS]) for i in range(len(words) - COPY_SHINGLE_WORDS + 1)}
+
+
+def _copy_sentences(text: str) -> set[str]:
+    sentences = set()
+    for part in re.split(r"(?<=[.!?])\s+", " ".join(str(text).split())):
+        sentence = " ".join(_copy_words(part))
+        if len(sentence) >= COPY_SENTENCE_CHARS:
+            sentences.add(sentence)
+    return sentences
+
+
+def _copies_of_held_out(evidence_by_id: dict[str, dict], held_out_ids: set[str]) -> tuple[dict[str, str], int]:
+    """Evidence outside the held-out lessons that repeats held-out text, with the reason.
+
+    Repeated to a fixed point: text held out because it copies a lesson is held-out
+    text too, so a paragraph that copies that copy leaves as well.  Returns the copies
+    and the number of rounds.
+    """
+    sentences = {identifier: _copy_sentences(entry["text"]) for identifier, entry in evidence_by_id.items()}
+    shingles = {identifier: _copy_shingles(entry["text"]) for identifier, entry in evidence_by_id.items()}
+    topics: dict[str, list[str]] = defaultdict(list)
+    for identifier, entry in sorted(evidence_by_id.items()):
+        if entry["source"] == "TQA" and identifier not in held_out_ids:
+            topics[entry["group_id"]].append(identifier)
+    held_shingles: set[str] = set()
+    held_sentences: set[str] = set()
+    copies: dict[str, str] = {}
+    frontier, rounds = set(held_out_ids), 0
+    while frontier:
+        rounds += 1
+        for identifier in frontier:
+            held_shingles |= shingles[identifier]
+            held_sentences |= sentences[identifier]
+        found: dict[str, str] = {}
+        for identifier in sorted(evidence_by_id):
+            if identifier in held_out_ids or identifier in copies:
+                continue
+            if sentences[identifier] & held_sentences:
+                found[identifier] = "shares_a_sentence_with_held_out_text"
+            elif shingles[identifier] and (
+                len(shingles[identifier] & held_shingles) / len(shingles[identifier]) >= COPY_SHINGLE_SHARE
+            ):
+                found[identifier] = "shares_shingles_with_held_out_text"
+        copies.update(found)
+        for identifiers in topics.values():
+            if sum(identifier in copies for identifier in identifiers) / len(identifiers) >= COPY_LESSON_SHARE:
+                for identifier in identifiers:
+                    if identifier not in copies:
+                        copies[identifier] = found[identifier] = "topic_of_a_tqa_lesson_mostly_held_out"
+        frontier = set(found)
+    return copies, rounds
+
+
 def normalize_public_sources(
     source_root: str | Path,
     output_dir: str | Path,
@@ -580,9 +659,16 @@ def normalize_public_sources(
     # S4: hold a seeded share of TQA lessons out of the corpus.
     tqa_groups = sorted({entry["group_id"] for entry in evidence_by_id.values() if entry["source"] == "TQA"})
     held_out_groups = {group for group in tqa_groups if _held_out(group, seed, held_out_fraction)}
-    for entry in evidence_by_id.values():
+    seeded_ids = set()
+    for identifier, entry in evidence_by_id.items():
         if entry["source"] == "TQA" and entry["group_id"] in held_out_groups:
             entry["metadata"]["s4_held_out_candidate"] = True
+            seeded_ids.add(identifier)
+    # Schema 3: copies of held-out text leave the corpus with it.
+    copies, copy_rounds = _copies_of_held_out(evidence_by_id, seeded_ids)
+    for identifier, reason in copies.items():
+        evidence_by_id[identifier]["metadata"]["s4_held_out_copy"] = reason
+    held_out_ids = seeded_ids | set(copies)
 
     # Open-form questions, slice candidates and the S3 false-premise candidates.
     case_counts = _word_case_counts(
@@ -590,10 +676,19 @@ def normalize_public_sources(
     )
     for row, reasons in list(zip(records, reasons_by_row, strict=True)):
         _open_form(row, reasons, case_counts)
-        held_out = row["source"] == "TQA" and row["group_id"] in held_out_groups
+        seeded = row["source"] == "TQA" and row["group_id"] in held_out_groups
+        evidence_ids = row["metadata"]["evidence_ids"]
+        copied = sum(identifier in copies for identifier in evidence_ids)
+        held_out = seeded or (bool(evidence_ids) and copied == len(evidence_ids))
+        if copied and not held_out:
+            reasons.append("evidence_partly_held_out")
         if held_out:
             row.update(slice="S4", is_answerable=False)
-            row["metadata"]["slice_candidate_rule"] = "question_of_tqa_lesson_held_out_of_corpus"
+            row["metadata"]["slice_candidate_rule"] = (
+                "question_of_tqa_lesson_held_out_of_corpus"
+                if seeded
+                else "question_whose_evidence_copies_a_held_out_lesson"
+            )
         elif row["source"] == "OpenBookQA":
             row["slice"] = "S2"
             row["metadata"]["slice_candidate_rule"] = "openbookqa_book_fact_plus_second_fact"
@@ -662,6 +757,19 @@ def normalize_public_sources(
     evidence = sorted(
         evidence_by_id.values(), key=lambda entry: (entry["source"], entry["group_id"], entry["evidence_id"])
     )
+    # Check the result: no S4 candidate's own evidence may share a sentence with the corpus left.
+    remaining_sentences: set[str] = set()
+    for identifier, entry in evidence_by_id.items():
+        if identifier not in held_out_ids:
+            remaining_sentences |= _copy_sentences(entry["text"])
+    s4_rows = [row for row in kept if row["slice"] == "S4"]
+    leaking = sum(
+        any(
+            _copy_sentences(evidence_by_id[identifier]["text"]) & remaining_sentences
+            for identifier in row["metadata"]["evidence_ids"]
+        )
+        for row in s4_rows
+    )
     kept.sort(key=lambda row: (row["source"], row["external_id"]))
     quarantined.sort(key=lambda row: (row["source"], row["external_id"], row["metadata"]["upstream_member"]))
     output.mkdir(parents=True, exist_ok=False)
@@ -692,6 +800,26 @@ def normalize_public_sources(
         "shared_corpus_book_members": book_members,
         "s4_held_out_fraction_of_tqa_lessons": held_out_fraction,
         "s4_held_out_groups": sorted(f"TQA:{group}" for group in held_out_groups),
+        # Every evidence entry the corpus must leave out: the seeded lessons and their copies.
+        "s4_held_out_evidence_ids": sorted(held_out_ids),
+        "s4_copy_hold_out": {
+            "rule": "copy_of_held_out_text_fixed_point_v2",
+            "rounds": copy_rounds,
+            "sentence_min_normalized_chars": COPY_SENTENCE_CHARS,
+            "shingle_words": COPY_SHINGLE_WORDS,
+            "shingle_share": COPY_SHINGLE_SHARE,
+            "tqa_lesson_topic_share": COPY_LESSON_SHARE,
+            "copied_evidence_count": len(copies),
+            "copied_evidence_by_source": dict(
+                sorted(Counter(evidence_by_id[i]["source"] for i in copies).items())
+            ),
+            "copied_evidence_by_reason": dict(sorted(Counter(copies.values()).items())),
+        },
+        "s4_leak_check": {
+            "s4_candidates": len(s4_rows),
+            "sharing_a_sentence_with_the_corpus": leaking,
+            "method": "normalized sentences of at least the copy-rule length",
+        },
         "status": "provisional_requires_curriculum_scope_and_slice_review",
         "production_annotation_claim": "none; upstream gold answers and template candidates only",
         "input_question_count": len(records),
@@ -731,6 +859,9 @@ def normalize_public_sources(
             "every S3 item requires a person to check it.",
             "S4 candidates are the questions of TQA lessons held out of the corpus; annotators must confirm "
             "the remaining corpus cannot answer them. The far out-of-syllabus set is not included.",
+            "Evidence that copies a held-out lesson (a shared sentence or a large shingle overlap) is held "
+            "out with it; questions whose evidence is all held out are S4 candidates, and questions whose "
+            "evidence is only partly held out are quarantined.",
             "Every slice label is a provisional candidate, not a verified premise/scope/answerability label.",
             "SciQ has no explicit IDs; original member/zero-based row locators are preserved.",
             "SciQ is noncommercial and source licenses remain distinct; "

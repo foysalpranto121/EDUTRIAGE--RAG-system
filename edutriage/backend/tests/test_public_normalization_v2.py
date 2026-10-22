@@ -184,6 +184,125 @@ def test_a_lesson_without_usable_questions_stays_in_the_syllabus(tmp_path):
     assert "Only diagram questions here." in texts
 
 
+HELD_TEXT = (
+    "Chlorophyll in the chloroplasts of a leaf absorbs light energy that the plant uses for photosynthesis. "
+    "The plant turns carbon dioxide and water into glucose and releases oxygen as a waste product."
+)
+
+
+def own_question(lesson, identifier):
+    """Give a fixture lesson a question of its own, so it is not quarantined as a duplicate."""
+    question = next(iter(lesson["questions"]["nonDiagramQuestions"].values()))
+    question["globalID"] = identifier
+    question["beingAsked"] = {"processedText": f"What does lesson {identifier} teach?"}
+    lesson["questions"]["nonDiagramQuestions"] = {identifier: question}
+    return lesson
+
+
+def multi_topic_lesson(split, lesson_id, texts):
+    lesson = own_question(tqa_lesson(split, lesson_id=lesson_id), f"NDQ-{lesson_id}")
+    lesson["topics"] = {
+        f"topic-{index}": {
+            "globalID": f"T-{lesson_id}-{index}",
+            "topicName": f"Topic {index}",
+            "content": {"text": text},
+        }
+        for index, text in enumerate(texts)
+    }
+    return lesson
+
+
+def copy_sources(source):
+    from tests.test_public_normalization import sciq_question
+
+    copied_sentence = HELD_TEXT.split(". ")[0] + "."
+    lessons = [
+        own_question(tqa_lesson("train", lesson_id="L-held", text=HELD_TEXT), "NDQ-L-held"),
+        multi_topic_lesson(
+            "train",
+            "L-partly",
+            [copied_sentence, "Rivers carry sediment downstream to the sea.", "Wind erodes dry, loose soil."],
+        ),
+        own_question(
+            tqa_lesson("train", lesson_id="L-free", text="Magnets attract iron but not copper or aluminium."),
+            "NDQ-L-free",
+        ),
+    ]
+    sciq = {
+        "train": [
+            sciq_question("train", support=f"In short: {copied_sentence} That is why leaves are green.")
+        ],
+        "dev": [sciq_question("dev")],
+        "test": [sciq_question("test")],
+    }
+    create_sources(
+        source, tqa={"train": lessons, "dev": [tqa_lesson("dev")], "test": [tqa_lesson("test")]}, sciq=sciq
+    )
+
+
+def test_copies_of_a_held_out_lesson_are_held_out_with_it(tmp_path, monkeypatch):
+    from edutriage_core.datasets import normalize_public
+
+    monkeypatch.setattr(normalize_public, "_held_out", lambda group, seed, fraction: group == "lesson:L-held")
+    source, output = tmp_path / "source", tmp_path / "output"
+    copy_sources(source)
+
+    result = normalize_public_sources(source, output, calibration_fraction=0)
+
+    assert result["schema_version"] == 3
+    assert result["s4_held_out_groups"] == ["TQA:lesson:L-held"]
+    evidence = {row["evidence_id"]: row for row in read_jsonl(output / "curriculum-evidence.jsonl")}
+    copies = {
+        (row["source"], row["group_id"]): row["metadata"]["s4_held_out_copy"]
+        for row in evidence.values()
+        if "s4_held_out_copy" in row["metadata"]
+    }
+    sciq_group = next(group for source_, group in copies if source_ == "SciQ")
+    assert copies == {
+        ("TQA", "lesson:L-partly"): "shares_a_sentence_with_held_out_text",
+        # "In short: ..." changes the sentence, but its shingles still give the copy away.
+        ("SciQ", sciq_group): "shares_shingles_with_held_out_text",
+    }
+    copied_ids = {key for key, row in evidence.items() if "s4_held_out_copy" in row["metadata"]}
+    assert copied_ids <= set(result["s4_held_out_evidence_ids"])
+    assert result["s4_copy_hold_out"]["copied_evidence_count"] == len(copies)
+    rows = read_jsonl(output / "questions.jsonl")
+    sciq_copy = next(row for row in rows if row["source"] == "SciQ" and row["split"] == "train")
+    assert sciq_copy["slice"] == "S4" and sciq_copy["is_answerable"] is False
+    assert sciq_copy["metadata"]["slice_candidate_rule"] == "question_whose_evidence_copies_a_held_out_lesson"
+    # One topic in three copied: the answer may be gone, so the lesson's question is quarantined.
+    partly = [row for row in read_jsonl(output / "quarantine.jsonl") if row["group_id"] == "lesson:L-partly"]
+    assert partly and all("evidence_partly_held_out" in row["quarantine_reasons"] for row in partly)
+    free = next(row for row in rows if row["external_id"] == "NDQ-L-free")
+    assert free["slice"] == "S1"
+    assert next(row for row in rows if row["external_id"] == "NDQ-L-held")["slice"] == "S4"
+    assert result["s4_leak_check"]["sharing_a_sentence_with_the_corpus"] == 0
+    assert result["s4_leak_check"]["s4_candidates"] >= 2
+
+
+def test_a_lesson_mostly_copied_is_held_out_whole(tmp_path, monkeypatch):
+    from edutriage_core.datasets import normalize_public
+
+    monkeypatch.setattr(normalize_public, "_held_out", lambda group, seed, fraction: group == "lesson:L-held")
+    copied_sentence = HELD_TEXT.split(". ")[0] + "."
+    source, output = tmp_path / "source", tmp_path / "output"
+    lessons = [
+        own_question(tqa_lesson("train", lesson_id="L-held", text=HELD_TEXT), "NDQ-L-held"),
+        multi_topic_lesson("train", "L-twin", [copied_sentence, "Leaves are green because of chlorophyll."]),
+    ]
+    create_sources(source, tqa={"train": lessons, "dev": [tqa_lesson("dev")], "test": [tqa_lesson("test")]})
+
+    result = normalize_public_sources(source, output, calibration_fraction=0)
+
+    twin = [row for row in read_jsonl(output / "questions.jsonl") if row["group_id"] == "lesson:L-twin"]
+    assert twin and all(row["slice"] == "S4" for row in twin)
+    reasons = result["s4_copy_hold_out"]["copied_evidence_by_reason"]
+    assert reasons == {
+        "shares_a_sentence_with_held_out_text": 1,
+        "topic_of_a_tqa_lesson_mostly_held_out": 1,
+    }
+
+
 def test_held_out_lessons_become_s4_candidates(tmp_path):
     source, output = tmp_path / "source", tmp_path / "output"
     lessons = [lesson_with("train", [true_false("TF-held", "Fish breathe air.", "b")], lesson_id="L-tf")]

@@ -90,8 +90,12 @@ def verify_normalized_bundle(directory: str | Path) -> tuple[dict, list[dict], l
     body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if manifest.get("manifest_sha256") != sha256(canonical_bytes(body)):
         raise ValueError("Normalization manifest checksum mismatch")
-    if manifest.get("schema_version", 1) not in {1, 2}:
+    if manifest.get("schema_version", 1) not in {1, 2, 3}:
         raise ValueError("Unsupported normalization schema version")
+    if manifest.get("schema_version", 1) >= 3 and not isinstance(
+        manifest.get("s4_held_out_evidence_ids"), list
+    ):
+        raise ValueError("A schema-3 bundle must list every held-out evidence entry")
     shared = shared_corpus_sources(manifest)
     if set(manifest.get("files", {})) != INPUT_FILES:
         raise ValueError("Normalization manifest must describe the three expected data files")
@@ -158,7 +162,17 @@ def verify_normalized_bundle(directory: str | Path) -> tuple[dict, list[dict], l
     held_out = set(manifest.get("s4_held_out_groups") or ())
     if held_out - {f"{entry['source']}:{entry['group_id']}" for entry in evidence}:
         raise ValueError("A declared held-out lesson group has no curriculum evidence")
+    if set(manifest.get("s4_held_out_evidence_ids") or ()) - set(ids):
+        raise ValueError("A declared held-out evidence entry is not in the curriculum")
     return manifest, questions, evidence
+
+
+def held_out_evidence_ids(manifest: dict, evidence: list[dict]) -> set[str]:
+    """The evidence the corpus leaves out for S4: listed by id from schema 3, by lesson group before."""
+    if "s4_held_out_evidence_ids" in manifest:
+        return set(manifest["s4_held_out_evidence_ids"])
+    groups = set(manifest.get("s4_held_out_groups") or ())
+    return {entry["evidence_id"] for entry in evidence if f"{entry['source']}:{entry['group_id']}" in groups}
 
 
 def _write_rows(path: Path, rows: list[dict]) -> dict:
@@ -282,12 +296,13 @@ def import_public_curriculum(
             name=corpus_name, chunk_size_words=chunk_words, status=CorpusVersion.Status.DRAFT
         )
         corpus.textbooks.set(books.values())
-        # S4: the lessons the normalization held out of the syllabus stay out of retrieval.
-        held_out_groups = set(manifest.get("s4_held_out_groups") or ())
+        # S4: the lessons the normalization held out of the syllabus (and, from schema 3, every
+        # copy of their text) stay out of retrieval.
+        held_out_ids = held_out_evidence_ids(manifest, evidence)
         held_out_lessons = [
             evidence_to_lesson[entry["evidence_id"]]
             for entry in evidence
-            if f"{entry['source']}:{entry['group_id']}" in held_out_groups
+            if entry["evidence_id"] in held_out_ids
         ]
         corpus.held_out_lessons.set(held_out_lessons)
         mapping = []

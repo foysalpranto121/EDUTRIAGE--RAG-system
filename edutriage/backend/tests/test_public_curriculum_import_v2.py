@@ -57,6 +57,27 @@ def test_held_out_lessons_are_excluded_from_retrieval(tmp_path):
     assert s4 and all(row["lesson_id"] in held for row in s4)
 
 
+def test_copies_of_held_out_text_are_excluded_from_retrieval(tmp_path, monkeypatch):
+    from edutriage_core.datasets import normalize_public
+
+    from tests.test_public_normalization_v2 import copy_sources
+
+    monkeypatch.setattr(normalize_public, "_held_out", lambda group, seed, fraction: group == "lesson:L-held")
+    source, bundle, output = tmp_path / "sources", tmp_path / "normalized", tmp_path / "linked"
+    copy_sources(source)
+    manifest = normalize_public_sources(source, bundle, calibration_fraction=0)
+
+    result = import_public_curriculum(bundle, output, prefix="fixture-public-v3-copies")
+
+    corpus = CorpusVersion.objects.get(pk=result["corpus_version_id"])
+    assert corpus.held_out_lessons.count() == len(manifest["s4_held_out_evidence_ids"]) == 3
+    corpus_text = " ".join(doc.text for doc in documents_for_corpus(corpus))
+    assert "chloroplasts" not in corpus_text  # the lesson and both of its copies are gone
+    assert "Magnets attract iron" in corpus_text
+    # Only the copied topic of a partly copied lesson leaves; its other topics stay.
+    assert "Rivers carry sediment" in corpus_text
+
+
 def test_review_preparation_accepts_the_schema_2_import(tmp_path):
     (bundle, _), output = make_bundle(tmp_path), tmp_path / "linked"
     import_public_curriculum(bundle, output, prefix="fixture-public-v2-review")
