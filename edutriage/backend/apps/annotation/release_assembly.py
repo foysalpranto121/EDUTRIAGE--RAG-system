@@ -23,6 +23,7 @@ from edutriage_core.datasets.release import canonical_bytes, question_key, sha25
 
 from apps.curriculum.models import Chapter, CorpusVersion
 
+from .assistance import assistance_summary
 from .models import AnnotationTask
 from .review_preparation import verify_imported_public_bundle
 from .review_release import build_reviewed_records
@@ -199,12 +200,26 @@ def assemble_release(
         "max_error_rate": max_audit_error,
         "outcomes": outcomes,
     }
+    # Reviewers may have seen a model's suggested labels; say so per question and in the manifest.
+    assistance = assistance_summary(task)
+    assisted_keys = {
+        (
+            item.payload["public_review"]["record"]["source"],
+            item.payload["public_review"]["record"]["external_id"],
+        )
+        for item in task.items.all()
+        if isinstance((item.payload or {}).get("assistance"), dict)
+    }
     records = []
     for row in reviewed:
         records.append(
             {
                 **row,
-                "metadata": {**row["metadata"], "review_basis": "human_reviewed_and_adjudicated_v1"},
+                "metadata": {
+                    **row["metadata"],
+                    "review_basis": "human_reviewed_and_adjudicated_v1",
+                    "reviewers_saw_model_suggestion": (row["source"], row["external_id"]) in assisted_keys,
+                },
             }
         )
     for key in sorted(pool_keys - audit_keys):
@@ -250,6 +265,15 @@ def assemble_release(
             "Far out-of-syllabus questions need a unanimous check by at least two annotators.",
             "Freeze and import with import_edurel against the frozen reviewed corpus.",
         ],
+        "model_assistance": assistance,
     }
+    if assistance["items_with_suggestion"]:
+        manifest["notes"].insert(
+            1,
+            f"Reviewers saw model-suggested labels for {assistance['items_with_suggestion']} of "
+            f"{assistance['items']} questions ({', '.join(assistance['models'])}); "
+            f"{assistance['human_reviews_matching_suggestion']} of "
+            f"{assistance['human_reviews_of_assisted_items']} human reviews matched the suggestion.",
+        )
     manifest["manifest_sha256"] = sha256(canonical_bytes(manifest))
     return records, manifest

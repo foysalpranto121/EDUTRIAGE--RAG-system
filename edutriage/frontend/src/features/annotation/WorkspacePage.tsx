@@ -15,7 +15,8 @@ import { Callout, EmptyState, Kbd, Progress, Skeleton } from "@/components/ui/mi
 import { useHotkeys } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { BlindBadge, TaskTypeBadge } from "./shared";
-import DatasetReviewForm, { datasetReviewLabels, initialDatasetReview } from "./DatasetReviewForm";
+import DatasetReviewForm, { applySuggestion, datasetReviewLabels, initialDatasetReview } from "./DatasetReviewForm";
+import SuggestionPanel from "./SuggestionPanel";
 
 const TONE: Record<NonNullable<LabelOption["tone"]>, string> = {
   green: "border-green bg-green-bg text-foreground",
@@ -220,9 +221,20 @@ export default function WorkspacePage() {
           />
         ) : (
           <div key={item.id} className="grid animate-fade-in gap-6 lg:grid-cols-[1fr_360px]">
-            <div className="self-start rounded-lg border border-border bg-background p-6 shadow-sm">
-              <p className="mb-4 font-mono text-xs text-faint">Item {item.position}</p>
-              <ItemView item={item} task={task} />
+            <div className="grid content-start gap-4">
+              <div className="self-start rounded-lg border border-border bg-background p-6 shadow-sm">
+                <p className="mb-4 font-mono text-xs text-faint">Item {item.position}</p>
+                <ItemView item={item} task={task} />
+              </div>
+              {isReview && item.payload.assistance && (
+                <SuggestionPanel
+                  assistance={item.payload.assistance}
+                  onUse={() => {
+                    setReview((draft) => applySuggestion(draft, item.payload.assistance!.suggestion));
+                    toast("Suggestion copied into your review. Check it against the passages, then tick both checks.");
+                  }}
+                />
+              )}
             </div>
             <aside className="grid content-start gap-4 lg:sticky lg:top-20 lg:self-start">
               <div className="rounded-lg border border-border bg-background p-4 shadow-sm">

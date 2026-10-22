@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { AnnotationPayload, Slice } from "@/api/types";
+import type { AnnotationPayload, ReviewSuggestion, Slice } from "@/api/types";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Callout } from "@/components/ui/misc";
 
@@ -31,6 +31,23 @@ export function initialDatasetReview(payload?: AnnotationPayload): DatasetReview
     evidence_verified: false,
     scope_verified: false,
     rationale: "",
+  };
+}
+
+/**
+ * Copy a model suggestion into the draft. The two verification checks are left exactly as they
+ * were: only the reviewer can say they checked the evidence and the learner scope.
+ */
+export function applySuggestion(draft: DatasetReviewDraft, suggestion: ReviewSuggestion): DatasetReviewDraft {
+  return {
+    ...draft,
+    decision: suggestion.decision,
+    slice: suggestion.slice,
+    is_answerable: suggestion.is_answerable,
+    has_false_premise: suggestion.has_false_premise,
+    false_premise_statement: suggestion.false_premise_statement.trim() || draft.false_premise_statement,
+    gold_answer: suggestion.gold_answer.trim() || draft.gold_answer,
+    rationale: suggestion.rationale.trim(),
   };
 }
 

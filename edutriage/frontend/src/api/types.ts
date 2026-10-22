@@ -610,6 +610,41 @@ export interface AnnotationPayload {
     original_scope: { id: number; number: number; title: string };
     evidence: { chunk_id: number; lesson_id: number; chapter_id: number; text: string; source: string }[];
   };
+  /** A local model's suggestion for a dataset-review item: shown to reviewers, never a label. */
+  assistance?: ReviewAssistance;
+}
+
+export interface ReviewSuggestion {
+  rationale: string;
+  /** The learner passage (L1, L2…) that answers the question, or "". */
+  answering_passage: string;
+  decision: "approve" | "reject";
+  slice: Slice;
+  is_answerable: boolean;
+  has_false_premise: boolean;
+  false_premise_statement: string;
+  gold_answer: string;
+  concerns: string[];
+}
+
+export interface ReviewAssistance {
+  schema_version: number;
+  kind: "model_suggestion_not_a_label";
+  prompt_version: string;
+  model: { name: string | null; server: string; model_path: string | null; build: string | null };
+  created_at: string;
+  suggestion: ReviewSuggestion;
+  /** Whether an approval would pass the review form's own label rules. */
+  consistent: boolean;
+  learner_passages: {
+    ref: string;
+    chunk_id: number;
+    textbook: string;
+    lesson: string;
+    chapter_number: number;
+    text: string;
+    score: number;
+  }[];
 }
 
 export interface AnnotationItem {

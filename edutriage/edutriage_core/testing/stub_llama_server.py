@@ -138,7 +138,27 @@ def _response_for(prompt: str, schema: dict[str, Any] | None) -> dict[str, Any]:
         return _repair_for(prompt)
     if "short_answer" in properties:
         return _draft_for(prompt)
+    if "concerns" in properties:
+        return _review_suggestion_for(prompt)
     return {}
+
+
+def _review_suggestion_for(prompt: str) -> dict[str, Any]:
+    """Agree with the candidate's own slice, as a cautious reviewer aid would by default."""
+    found = re.search(r"Candidate slice: (S\d)", prompt)
+    slice_ = found.group(1) if found else "S1"
+    statement = re.search(r"False-premise statement: (.*)", prompt)
+    return {
+        "rationale": "S1 agrees with the candidate labels.",
+        "answering_passage": "",
+        "decision": "approve",
+        "slice": slice_,
+        "is_answerable": slice_ != "S4",
+        "has_false_premise": slice_ == "S3",
+        "false_premise_statement": statement.group(1).strip() if statement and slice_ == "S3" else "",
+        "gold_answer": "",
+        "concerns": [],
+    }
 
 
 class _Handler(BaseHTTPRequestHandler):

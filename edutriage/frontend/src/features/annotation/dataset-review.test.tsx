@@ -43,7 +43,54 @@ async function approve(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Review rationale"), "The passage supports sunlight and the selected chapter is in scope.");
 }
 
+const suggested: AnnotationItem = {
+  ...item,
+  payload: {
+    ...item.payload,
+    assistance: {
+      schema_version: 1, kind: "model_suggestion_not_a_label", prompt_version: "review-suggestion-v1",
+      model: { name: "qwen2.5-7b-instruct", server: "http://127.0.0.1:8081", model_path: null, build: null },
+      created_at: "2026-10-23T00:00:00Z", consistent: true,
+      suggestion: {
+        rationale: "S1 says the Moon reflects sunlight; no learner passage contradicts it.", answering_passage: "L1",
+        decision: "approve", slice: "S1", is_answerable: true, has_false_premise: false, false_premise_statement: "",
+        gold_answer: "Sunlight reflected by the Moon", concerns: ["The choices are very easy."],
+      },
+      learner_passages: [{ ref: "L1", chunk_id: 33, textbook: "Earth Science", lesson: "The Moon", chapter_number: 4, text: "Moonlight is sunlight reflected off the Moon's surface.", score: 0.91 }],
+    },
+  },
+};
+
 describe("Dataset review workspace", () => {
+  it("copies a model suggestion into the form but leaves both checks to the reviewer", async () => {
+    const user = userEvent.setup();
+    workspace({ item: suggested, done: 0, total: 1 });
+    expect(await screen.findByRole("heading", { name: /Model suggestion/ })).toBeInTheDocument();
+    expect(screen.getByText("Moonlight is sunlight reflected off the Moon's surface.")).toBeInTheDocument();
+    expect(screen.getByText("Answers the question, per the model")).toBeInTheDocument();
+    expect(screen.getByLabelText("Review decision")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "Use this suggestion" }));
+
+    expect(screen.getByLabelText("Review decision")).toHaveValue("approve");
+    expect(screen.getByLabelText("Research slice")).toHaveValue("S1");
+    expect(screen.getByLabelText("Reviewed gold answer")).toHaveValue("Sunlight reflected by the Moon");
+    expect(screen.getByLabelText("Review rationale")).toHaveValue("S1 says the Moon reflects sunlight; no learner passage contradicts it.");
+    expect(screen.getByLabelText(/I checked the evidence/)).not.toBeChecked();
+    expect(screen.getByLabelText(/I checked the learner scope/)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Save and next" })).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/I checked the evidence/));
+    await user.click(screen.getByLabelText(/I checked the learner scope/));
+    expect(screen.getByRole("button", { name: "Save and next" })).toBeEnabled();
+  });
+
+  it("shows no suggestion panel when the item has none", async () => {
+    workspace();
+    await screen.findByText("Your dataset review");
+    expect(screen.queryByRole("heading", { name: /Model suggestion/ })).not.toBeInTheDocument();
+  });
+
   it("shows source choices and evidence without pre-approving provisional labels", async () => {
     workspace();
     await screen.findByText("Your dataset review");
