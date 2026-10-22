@@ -356,7 +356,8 @@ def test_strict_nli_disagreement_requires_offline_adjudication(monkeypatch, sett
     from pipeline_adapter.evaluation import evaluate_correctness
 
     settings.EVALUATION_JUDGE_URL = ""
-    monkeypatch.setattr(nli, "get_nli_scorer", lambda: lambda *a: True)
+    # The answer does not contain "The Sun", but the NLI says it entails it: a disagreement.
+    monkeypatch.setattr(nli, "get_nli_entailment", lambda: lambda premise, hypotheses: [(0.9, True)])
     item = SimpleNamespace(gold_answer="The Sun", gold_option="", options=[], is_answerable=True)
     with pytest.raises(ResearchConfigurationError, match="offline LLM judge"):
         evaluate_correctness("Our nearest star", item, strict=True)

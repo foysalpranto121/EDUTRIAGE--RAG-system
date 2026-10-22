@@ -224,6 +224,10 @@ EVALUATION_ALIGN_BASE_MODEL = env_path(
     "EVALUATION_ALIGN_BASE_MODEL", default=DATA_DIR / "evaluation" / "roberta-large"
 )
 EVALUATION_FAITHFULNESS_BACKEND = env("EVALUATION_FAITHFULNESS_BACKEND", default="disabled")
+# AlignScore-large runs where the score stage has the GPU to itself; validate on the same device.
+EVALUATION_ALIGN_DEVICE = env("EVALUATION_ALIGN_DEVICE", default="cpu")
+# Independent evidence candidates per claim (BM25 over the learner's scope, plus citations).
+EVALUATION_EVIDENCE_TOP_K = env.int("EVALUATION_EVIDENCE_TOP_K", default=5)
 EVALUATION_ALIGN_VALIDATION_PATH = env_path(
     "EVALUATION_ALIGN_VALIDATION_PATH", default=DATA_DIR / "evaluation" / "alignscore-validation.json"
 )

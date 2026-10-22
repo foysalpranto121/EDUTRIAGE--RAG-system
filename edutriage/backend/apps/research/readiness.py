@@ -161,6 +161,8 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
                 "structural-unanswerable",
             }:
                 reasons.add("rule_based_judge_used")
+            if result.judge_label == "nli-mapping-unadjudicated":
+                reasons.add("judge_disagreement_not_adjudicated")
             if not row.get("evaluation", {}).get("faithfulness_evaluator", {}).get("independent"):
                 reasons.add("independent_faithfulness_not_attested")
             faithful = row.get("evaluation", {}).get("faithfulness_evaluator", {})

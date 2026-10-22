@@ -145,3 +145,86 @@ def test_a_different_judge_model_does_not_reuse_a_verdict(judge_settings, monkey
 
     with evaluation.stored_judge_verdicts_only(), pytest.raises(ResearchConfigurationError):
         evaluation._adjudicate_disagreement("sunlight", "light from the Sun")
+
+
+def _entailment(table):
+    """A fake NLI: P(entailment) per hypothesis substring; top label when above 0.5."""
+
+    def entailment(premise, hypotheses):
+        rows = []
+        for hypothesis in hypotheses:
+            probability = next((p for key, p in table.items() if key in hypothesis), 0.01)
+            rows.append((probability, probability > 0.5))
+        return rows
+
+    return entailment
+
+
+def _item(**fields):
+    from types import SimpleNamespace
+
+    base = {
+        "question": "What fills a cell?",
+        "options": [],
+        "gold_option": "",
+        "gold_answer": "",
+        "is_answerable": True,
+    }
+    return SimpleNamespace(**{**base, **fields})
+
+
+def test_match_and_nli_agreement_needs_no_judge(monkeypatch):
+    from pipeline_adapter import nli
+
+    monkeypatch.setattr(nli, "get_nli_entailment", lambda: _entailment({"cytosol": 0.98, "nucleus": 0.02}))
+    item = _item(options=["cytosol", "nucleus"], gold_option="A")
+
+    verdict = evaluation.evaluate_correctness(
+        "A jelly-like fluid called cytosol fills it.", item, strict=True
+    )
+    stages = evaluation._correctness_evidence.get()
+
+    assert verdict == (True, "nli", "independent-match-and-nli-agree")
+    assert stages["normalized_match"] is True
+    assert stages["nli"]["method"] == "option_mapping" and stages["nli"]["mapped_option"] == 0
+
+
+def test_answer_mapped_to_another_option_is_wrong(monkeypatch):
+    from pipeline_adapter import nli
+
+    monkeypatch.setattr(nli, "get_nli_entailment", lambda: _entailment({"nucleus": 0.95}))
+    item = _item(options=["cytosol", "nucleus"], gold_option="A")
+    assert evaluation.evaluate_correctness("The nucleus fills it.", item, strict=True) == (
+        False,
+        "nli",
+        "independent-match-and-nli-agree",
+    )
+
+
+def test_a_match_nli_disagreement_goes_to_the_judge(monkeypatch, settings):
+    from pipeline_adapter import nli
+
+    settings.EVALUATION_JUDGE_URL = ""
+    # "cytosol" appears in the answer, but the NLI maps it to "nucleus".
+    monkeypatch.setattr(nli, "get_nli_entailment", lambda: _entailment({"nucleus": 0.9}))
+    item = _item(options=["cytosol", "nucleus"], gold_option="A")
+    with pytest.raises(ResearchConfigurationError, match="offline LLM judge"):
+        evaluation.evaluate_correctness("Not cytosol: the nucleus fills it.", item, strict=True)
+
+
+def test_without_options_the_gold_statement_is_tested_directly(monkeypatch):
+    from pipeline_adapter import nli
+
+    seen = []
+
+    def entailment(premise, hypotheses):
+        seen.append((premise, hypotheses))
+        return [(0.03, False)]
+
+    monkeypatch.setattr(nli, "get_nli_entailment", lambda: entailment)
+    gold = "It is not true that the Moon makes its own light."
+    item = _item(question="Why does the Moon make its own light?", gold_answer=gold)
+
+    assert evaluation.evaluate_correctness("Because it burns.", item, strict=True)[0] is False
+    premise, hypotheses = seen[0]
+    assert premise.startswith("Question: Why does the Moon") and hypotheses == [gold]

@@ -12,12 +12,18 @@ def score_faithfulness(
     documents: Mapping[int, str],
     scorer: Callable[[str, str], float],
     threshold: float = 0.5,
+    evidence: Callable[[str], Mapping[int, str]] | None = None,
 ) -> dict:
     """Score each claim against its citations and the available evidence pool.
 
     Citation precision is individual citation support (invalid IDs count as
     incorrect); recall is the share of claims supported by their cited pool.
     The definition is recorded explicitly rather than labelled full ALCE.
+
+    A claim is supported when any document of its evidence pool supports it:
+    every document, or ``evidence(claim)`` plus the claim's citations when a
+    candidate selector is given (thousands of in-scope chunks per claim are
+    intractable for a large cross-encoder).
     """
     claims = [sentence for sentence in explanation if str(sentence.get("text", "")).strip()]
     if not claims:
@@ -46,7 +52,8 @@ def score_faithfulness(
             if context:
                 contexts.append(context)
                 valid_citations += supports(context, text)
-        supported_claims += any(supports(context, text) for context in documents.values())
+        pool = documents if evidence is None else {**evidence(text), **cited_documents(citations, documents)}
+        supported_claims += any(supports(context, text) for context in pool.values())
         cited_claims += bool(contexts) and supports("\n".join(contexts), text)
     return {
         "claim_support_rate": supported_claims / len(claims),
@@ -55,6 +62,15 @@ def score_faithfulness(
         "n_claims": len(claims),
         "n_citations": n_citations,
         "citation_definition": "individual_support_precision_and_cited_pool_claim_recall",
+    }
+
+
+def cited_documents(citations: Sequence[dict], documents: Mapping[int, str]) -> dict[int, str]:
+    """The cited chunks that exist in the document set."""
+    return {
+        citation.get("chunk_id"): documents[citation.get("chunk_id")]
+        for citation in citations
+        if citation.get("chunk_id") in documents
     }
 
 

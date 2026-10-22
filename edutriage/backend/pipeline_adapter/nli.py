@@ -25,6 +25,7 @@ from edutriage_core.retrieval.semantic import checkpoint_fingerprint
 logger = logging.getLogger(__name__)
 
 _scorer: Callable[[str, str], bool] | None = None
+_entailment: Callable[[str, list[str]], list[tuple[float, bool]]] | None = None
 _loaded = False
 _provenance: dict = {}
 
@@ -40,7 +41,7 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
     The scorer answers "does the hypothesis follow from the reference?" and is
     used for the second stage of the judge.
     """
-    global _scorer, _loaded, _provenance
+    global _scorer, _entailment, _loaded, _provenance
     if _loaded:
         return _scorer
     _loaded = True
@@ -81,6 +82,7 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
 
     try:
         _scorer = _make_scorer(tokenizer, model)
+        _entailment = _make_entailment(tokenizer, model)
         _provenance = {
             "backend": "nli",
             "model_path": path,
@@ -95,6 +97,31 @@ def get_nli_scorer() -> Callable[[str, str], bool] | None:
 
 def nli_provenance() -> dict:
     return dict(_provenance)
+
+
+def get_nli_entailment() -> Callable[[str, list[str]], list[tuple[float, bool]]] | None:
+    """``entailment(premise, hypotheses)``: per hypothesis, P(entailment) and whether it is the top label."""
+    get_nli_scorer()
+    return _entailment
+
+
+def _make_entailment(tokenizer: Any, model: Any) -> Callable[[str, list[str]], list[tuple[float, bool]]]:
+    import torch
+
+    entail_index = _entailment_index(model.config)
+
+    def entailment(premise: str, hypotheses: list[str]) -> list[tuple[float, bool]]:
+        rows = []
+        with torch.no_grad():
+            for hypothesis in hypotheses:
+                inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=True, max_length=512)
+                probabilities = torch.softmax(model(**inputs).logits[0], dim=-1)
+                rows.append(
+                    (float(probabilities[entail_index]), int(probabilities.argmax().item()) == entail_index)
+                )
+        return rows
+
+    return entailment
 
 
 def _make_scorer(tokenizer: Any, model: Any) -> Callable[[str, str], bool]:
