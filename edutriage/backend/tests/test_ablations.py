@@ -9,6 +9,7 @@ the ablation inherits the full method's parameters, policy and gate.
 from __future__ import annotations
 
 import pytest
+
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.generation import prompts
 from edutriage_core.generation.client import LlamaClient
@@ -217,8 +218,9 @@ def test_claim_repair_names_the_unsupported_sentences():
     }
     messages = prompts.build_repair_messages("repair_claims", "Why?", [], draft, [1])
     content = messages[-1]["content"]
-    assert "[1]" in content and "[0] Plants make sugar." in content
-    assert "keep every other sentence unchanged" in content
+    assert "do not support explanation sentence 2." in content
+    assert "Sentence 1: Plants make sugar." in content and "Sentence 2: Plants eat soil." in content
+    assert "the other sentences stay as they are" in content
     generic = prompts.build_repair_messages("repair_claims", "Why?", [], draft)[-1]["content"]
     assert "Some explanation sentences are not supported" in generic
 
@@ -246,7 +248,58 @@ def test_the_repair_action_passes_the_verifier_verdicts(server):
     )
     assert outcome.changed and outcome.llm_calls == 1
     prompt = server.requests[-1]["messages"][-1]["content"]
-    assert "The explanation sentences [1] are not supported" in prompt
+    assert "do not support explanation sentence 2." in prompt
+    # The supported sentence is kept verbatim; only the flagged one is replaced.
+    assert outcome.draft["explanation"][0] == draft["explanation"][0]
+    assert outcome.draft["explanation"][1]["text"] != "Plants eat soil."
+
+
+def test_claim_repair_merge_keeps_supported_sentences_and_drops_bad_rewrites():
+    from edutriage_core.pipeline.actions import merge_claim_repair
+
+    draft = {
+        "short_answer": "Sunlight.",
+        "explanation": [
+            {"text": "Plants make sugar.", "citations": [{"chunk_id": 1}]},
+            {"text": "Plants eat soil.", "citations": [{"chunk_id": 1}]},
+            {"text": "Leaves are blue.", "citations": [{"chunk_id": 2}]},
+        ],
+    }
+    rewrites = [
+        {"sentence": 2, "action": "rewrite", "text": "[1]", "citations": []},  # a marker, not a sentence
+        {"sentence": 3, "action": "rewrite", "text": "Leaves are green.", "citations": [{"chunk_id": 2}]},
+        {"sentence": 1, "action": "delete", "text": "", "citations": []},  # not flagged: ignored
+    ]
+    merged = merge_claim_repair(draft, [1, 2], rewrites)
+    assert [s["text"] for s in merged["explanation"]] == ["Plants make sugar.", "Leaves are green."]
+    assert merged["removed_sentence_indexes"] == [1]
+    assert merged["short_answer"] == "Sunlight."
+
+
+def test_generated_markers_are_not_kept_as_sentences():
+    from edutriage_core.pipeline.common import is_sentence
+
+    assert not is_sentence("[0]") and not is_sentence("[chunk 37753]") and not is_sentence("")
+    assert is_sentence("Plants make sugar.")
+
+
+def test_copied_passage_labels_are_removed():
+    from edutriage_core.pipeline.common import strip_passage_labels
+
+    assert strip_passage_labels("[chunk 5] Photosynthesis makes food.") == "Photosynthesis makes food."
+    assert strip_passage_labels("Leaves are green [chunks: 3, 4].") == "Leaves are green."
+    assert strip_passage_labels("No labels here.") == "No labels here."
+    assert (
+        strip_passage_labels("Clouds form when air cools, as stated in chunk 35630.")
+        == "Clouds form when air cools."
+    )
+    assert (
+        strip_passage_labels("Chunk 35630 states 'Clouds form when air cools.'")
+        == "Clouds form when air cools."
+    )
+    assert strip_passage_labels("According to chunk 12, plants make sugar.") == "Plants make sugar."
+    # Ordinary uses of the word stay.
+    assert strip_passage_labels("A chunk of granite shows crystals.") == "A chunk of granite shows crystals."
 
 
 # ---------------------------------------------------------------------------
@@ -290,9 +343,9 @@ def test_a_budget_ablation_overrides_only_the_budget(systems):
 
 @pytest.mark.django_db
 def test_triage_ablations_swap_the_policy(systems):
-    from edutriage_core.triage.llm import LlmTriagePolicy
-
     from pipeline_adapter.runtime import build_runtime
+
+    from edutriage_core.triage.llm import LlmTriagePolicy
 
     rules = build_runtime(system_key="abl_rules_triage", params={})
     assert rules.policy.provenance()["name"] == "rule_based"
@@ -306,6 +359,7 @@ def test_triage_ablations_swap_the_policy(systems):
 def test_an_ablation_uses_the_full_method_release_threshold(systems):
     from apps.research.models import GateCalibration, SystemConfig
     from pipeline_adapter.runtime import build_runtime
+
     from tests.factories import DatasetFactory
 
     GateCalibration.objects.create(
@@ -387,6 +441,7 @@ def _ablation_run(key, *, split="dev", purpose="dev", checks=None, ran_policy=No
     from apps.curriculum.models import CorpusVersion
     from apps.research.models import ItemResult, SystemConfig
     from apps.tutor.models import PipelineRun
+
     from tests.factories import DatasetFactory, DatasetItemFactory, ExperimentFactory
 
     dataset = DatasetFactory(content_sha256="a" * 64, split=split)
@@ -529,6 +584,7 @@ def test_a_report_refuses_to_mix_dev_and_test_evidence():
 def test_the_corpus_hash_is_cached_until_the_corpus_changes(monkeypatch):
     from apps.curriculum.models import CorpusVersion
     from pipeline_adapter import runtime
+
     from tests.factories import ChunkFactory
 
     chunk = ChunkFactory(text="Plants make sugar.")

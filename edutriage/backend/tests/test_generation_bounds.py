@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
+
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.generation.client import Completion, LLMError
 from edutriage_core.generation.schemas import ALL_SCHEMAS
@@ -78,3 +79,34 @@ def test_a_failed_stage_reports_its_own_duration():
     assert output.error["code"] == "llm_error" and "cut off" in output.error["message"]
     assert steps[-1].summary == "The generator returned an unusable answer."
     assert steps[-1].duration_ms >= 50
+
+
+def test_citations_are_required_and_limited_to_the_shown_passages():
+    from edutriage_core.generation.schemas import DRAFT_SCHEMA, with_citable_chunks
+
+    constrained = with_citable_chunks(DRAFT_SCHEMA, [7, 3])
+    citations = constrained["properties"]["explanation"]["items"]["properties"]["citations"]
+    assert citations["minItems"] == 1
+    assert citations["items"]["properties"]["chunk_id"] == {"type": "integer", "enum": [3, 7]}
+    assert constrained["properties"]["explanation"]["minItems"] == 1
+    assert "minItems" not in DRAFT_SCHEMA["properties"]["explanation"]["items"]["properties"]["citations"]
+    assert with_citable_chunks(DRAFT_SCHEMA, []) is DRAFT_SCHEMA
+
+
+def test_generate_constrains_citations_to_the_prompt_passages():
+    from edutriage_core.generation import prompts
+
+    sent = []
+
+    class Client:
+        def chat(self, messages, **kwargs):
+            sent.append(kwargs["json_schema"])
+            data = {"short_answer": "Sugar.", "explanation": []}
+            return Completion("{}", data, 1, 1, None, 1, "fixture")
+
+    passages = [{"chunk_id": 12, "text": "Plants make sugar."}, {"chunk_id": 40, "text": "Leaves are green."}]
+    messages = prompts.build_draft_messages("What do plants make?", passages)
+    assert prompts.passage_ids(messages) == [12, 40]
+    generate(Runtime(client=Client(), policy=TriagePolicy.rule_based()), messages, ALL_SCHEMAS["draft"])
+    citation = sent[0]["properties"]["explanation"]["items"]["properties"]["citations"]
+    assert citation["items"]["properties"]["chunk_id"]["enum"] == [12, 40]

@@ -25,8 +25,10 @@ from .schemas import (
 
 SYSTEM_DRAFT = (
     "You are a careful school tutor. You answer ONLY from the textbook passages you are "
-    "given. Every explanation sentence must cite the chunk id it came from. If the "
-    "passages do not answer the question, say so instead of guessing."
+    "given. Every explanation sentence must cite the chunk id it came from. Write each "
+    "sentence in your own words for the student; put chunk ids only in the citations, "
+    "never in the sentence. If the passages do not answer the question, say so instead "
+    "of guessing."
 )
 
 SYSTEM_PRESUPPOSITION = (
@@ -37,7 +39,8 @@ SYSTEM_PRESUPPOSITION = (
 SYSTEM_REPAIR = (
     "You repair a school tutor's draft answer using the textbook passages you are given. "
     "You change only what the instruction asks you to change, and you keep every citation "
-    "that is still supported."
+    "that is still supported. Sentences are written for the student; chunk ids belong in "
+    "the citations, never in the sentence."
 )
 
 SYSTEM_CRITIQUE = (
@@ -123,6 +126,16 @@ def with_answer_options(
     return result
 
 
+_PASSAGE_HEADER = re.compile(r"^\[chunk (\d+)\]$", re.MULTILINE)
+
+
+def passage_ids(messages: list[dict[str, str]]) -> list[int]:
+    """The chunk ids of the passages a prompt shows (rendered by ``_passage_block``)."""
+    return [
+        int(match) for message in messages for match in _PASSAGE_HEADER.findall(message.get("content", ""))
+    ]
+
+
 def _passage_block(passages: list[dict]) -> str:
     """Render the retrieved passages the generator may cite."""
     lines = []
@@ -140,7 +153,9 @@ def build_draft_messages(question: str, passages: list[dict]) -> list[dict[str, 
         f"Student question: {question}\n\n"
         "Write the answer. Give a one-line short answer, then 2 to 4 explanation "
         "sentences. Every explanation sentence must cite the chunk id it is supported "
-        "by, and the support score between 0 and 1."
+        "by, and the support score between 0 and 1. Do not mention chunks in the sentence "
+        'itself; for example {"text": "Plants make sugar from sunlight.", "citations": '
+        '[{"chunk_id": 12, "support_score": 0.9}]}, not "Chunk 12 says plants make sugar."'
     )
     return [
         {"role": "system", "content": SYSTEM_DRAFT},
@@ -208,11 +223,14 @@ def build_repair_messages(
     )
     targeted = action == "repair_claims" and bool(unsupported_indexes)
     if targeted:
-        numbers = ", ".join(f"[{index}]" for index in sorted(set(unsupported_indexes)))
+        flagged = sorted(set(unsupported_indexes))
+        numbers = ", ".join(str(index + 1) for index in flagged)
+        noun = "sentence" if len(flagged) == 1 else "sentences"
         instruction = (
-            f"The explanation sentences {numbers} are not supported by the passages they "
-            "cite. Rewrite or delete only those sentences; keep every other sentence "
-            "unchanged. List the indexes of the sentences you dropped."
+            f"The passages do not support explanation {noun} {numbers}. For each of them, either "
+            "rewrite it so that the passages support it (write the complete new sentence and cite "
+            "the chunk ids it comes from) or delete it. Return only those sentences, by number; the "
+            "other sentences stay as they are."
         )
     user = (
         f"Textbook passages:\n\n{_passage_block(passages)}\n\n"
@@ -306,7 +324,8 @@ def _render_sentences(sentences: list[dict], numbered: bool = False) -> str:
     lines = []
     for index, sentence in enumerate(sentences):
         citations = ", ".join(str(citation.get("chunk_id")) for citation in sentence.get("citations", []))
-        marker = f"[{index}]" if numbered else "-"
+        # Words, not "[0]": a small model copies a bracketed index back as the sentence.
+        marker = f"Sentence {index + 1}:" if numbered else "-"
         lines.append(f"{marker} {sentence.get('text', '')} [chunks: {citations}]")
     return "\n".join(lines) if lines else "- (none)"
 

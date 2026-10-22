@@ -85,6 +85,32 @@ REPAIR_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+#: Targeted claim repair: a rewrite (or deletion) of each sentence the verifier
+#: flagged, by its 1-based number. The pipeline keeps every other sentence as it
+#: was, so the model never has to copy the supported sentences back.
+CLAIM_REPAIR_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "rewrites": {
+            "type": "array",
+            "maxItems": MAX_SENTENCES,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sentence": {"type": "integer"},
+                    "action": {"type": "string", "enum": ["rewrite", "delete"]},
+                    "text": _TEXT,
+                    "citations": {"type": "array", "items": _CITATION_SCHEMA, "maxItems": MAX_CITATIONS},
+                },
+                "required": ["sentence", "action", "text", "citations"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["rewrites"],
+    "additionalProperties": False,
+}
+
 #: The Self-Refine / Self-RAG self-critique (no external verifier).
 SELF_CRITIQUE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -174,10 +200,44 @@ DECOMPOSITION_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+
+def with_citable_chunks(schema: dict[str, Any], chunk_ids: list[int]) -> dict[str, Any]:
+    """The schema with cited sentences required and citations limited to the shown passages.
+
+    The grammar then cannot leave a sentence uncited, cite a chunk the model
+    was not given, or drop the explanation (a 3B model otherwise writes
+    "Chunk 12 states ..." into the sentence and leaves its citations empty).
+    """
+    allowed = sorted({int(chunk_id) for chunk_id in chunk_ids})
+    if not allowed:
+        return schema
+
+    def constrain(node: Any) -> Any:
+        if isinstance(node, dict):
+            node = {key: constrain(value) for key, value in node.items()}
+            properties = node.get("properties")
+            if isinstance(properties, dict) and "chunk_id" in properties:
+                node["properties"] = {**properties, "chunk_id": {"type": "integer", "enum": allowed}}
+            citations = (node.get("properties") or {}).get("citations")
+            if isinstance(citations, dict) and citations.get("type") == "array":
+                node["properties"] = {**node["properties"], "citations": {**citations, "minItems": 1}}
+            explanation = (node.get("properties") or {}).get("explanation")
+            if isinstance(explanation, dict) and explanation.get("type") == "array":
+                # Required citations alone let the model answer with no explanation at all.
+                node["properties"] = {**node["properties"], "explanation": {**explanation, "minItems": 1}}
+            return node
+        if isinstance(node, list):
+            return [constrain(item) for item in node]
+        return node
+
+    return constrain(schema)
+
+
 ALL_SCHEMAS: dict[str, dict[str, Any]] = {
     "draft": DRAFT_SCHEMA,
     "presupposition": PRESUPPOSITION_SCHEMA,
     "repair": REPAIR_SCHEMA,
+    "claim_repair": CLAIM_REPAIR_SCHEMA,
     "self_critique": SELF_CRITIQUE_SCHEMA,
     "self_verify": SELF_VERIFY_SCHEMA,
     "reflection": REFLECTION_SCHEMA,

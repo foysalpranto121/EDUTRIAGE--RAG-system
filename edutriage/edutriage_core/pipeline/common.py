@@ -11,6 +11,7 @@ that would drag a model stack into the Django process.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from copy import copy
@@ -31,6 +32,7 @@ from edutriage_core.contract.schemas import (
 from edutriage_core.generation import prompts
 from edutriage_core.generation.client import Completion, LlamaClient
 from edutriage_core.generation.errors import LLMError
+from edutriage_core.generation.schemas import with_citable_chunks
 from edutriage_core.retrieval.search import rank_documents
 
 # The gate lives in edutriage_core.gate; it is imported lazily inside the
@@ -259,6 +261,8 @@ def generate(
     the tokens and read the mean log-probability.  The schemas bound every
     array and string, so a complete object fits well inside ``max_tokens``.
     """
+    # Citations must name a passage the prompt shows (no-op for prompts without passages).
+    schema = with_citable_chunks(schema, prompts.passage_ids(messages))
     completion = runtime.client.chat(
         prompts.with_answer_options(messages, getattr(runtime, "generation_options", ())),
         json_schema=schema,
@@ -288,7 +292,56 @@ def generate(
                 runtime.provenance.setdefault("answer_option_selections", []).append(
                     {"raw_selection": short_answer, "option_text": resolved}
                 )
+    explanation = data.get("explanation")
+    if isinstance(explanation, list):
+        # A small model sometimes copies a passage label ("[chunk 12]") into its text, or emits
+        # a bare marker ("[0]") as a whole sentence. Citations are structured, so labels go.
+        cleaned = [
+            {**s, "text": strip_passage_labels(str(s.get("text", "")))}
+            for s in explanation
+            if isinstance(s, dict)
+        ]
+        kept = [s for s in cleaned if is_sentence(s["text"])]
+        if kept != explanation:
+            data = {**data, "explanation": kept}
+            if hasattr(runtime, "provenance"):
+                dropped = runtime.provenance.get("non_sentences_dropped", 0)
+                runtime.provenance["non_sentences_dropped"] = dropped + len(explanation) - len(kept)
+    if isinstance(data.get("short_answer"), str):
+        data = {**data, "short_answer": strip_passage_labels(data["short_answer"])}
     return data, completion
+
+
+_PASSAGE_LABEL = re.compile(r"\[\s*chunks?\s*:?\s*[\d,\s]*\]", re.IGNORECASE)
+_IDS = r"chunks?\s+\d+(?:\s*(?:,|and)\s*\d+)*"
+# References to the prompt's passages written into a sentence ("as stated in chunk 12",
+# "Chunk 12 states that", "according to chunk 12,", "(chunk 12)"). The claim checker
+# rightly finds such a sentence unsupported: the passage says nothing about "chunk 12".
+_CHUNK_REFERENCE = re.compile(
+    rf",?\s*\(?\b(?:as\s+)?(?:stated|mentioned|explained|described|noted|shown|said|given)\s+in\s+{_IDS}\)?"
+    rf"|\b(?:according\s+to|as\s+per|per|see)\s+{_IDS},?"
+    rf"|\b{_IDS}\s+(?:states?|mentions?|explains?|describes?|says?|notes?|shows?|indicates?)"
+    r"(?:\s+that)?\s*[:,]?"
+    rf"|\(\s*{_IDS}\s*\)",
+    re.IGNORECASE,
+)
+
+
+def strip_passage_labels(text: str) -> str:
+    """Remove copied prompt labels ("[chunk 12]") and references to chunks from generated text."""
+    text = _CHUNK_REFERENCE.sub("", _PASSAGE_LABEL.sub("", text))
+    text = re.sub(r"\s{2,}", " ", text)
+    text = re.sub(r"\s+([.,;:!?])", r"\1", text).strip()
+    # "Chunk 12 states 'Clouds form ...'" leaves a quoted sentence.
+    if len(text) > 2 and text[0] in "'\"" and text.rstrip(".")[-1:] == text[0]:
+        text = text[1:].rstrip(".").rstrip(text[0]).strip()
+        text = text if text.endswith((".", "!", "?")) else text + "."
+    return text[:1].upper() + text[1:]
+
+
+def is_sentence(text: str) -> bool:
+    """Has at least two words: not a bare marker such as "[0]" or "[chunk 12]"."""
+    return len(re.findall(r"[^\W\d_]{2,}", text)) >= 2
 
 
 def draft_messages(question: str, passages: list[dict]) -> list[dict[str, str]]:

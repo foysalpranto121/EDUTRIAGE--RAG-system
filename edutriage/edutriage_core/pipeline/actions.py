@@ -12,10 +12,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from edutriage_core.generation import prompts
-from edutriage_core.generation.schemas import DECOMPOSITION_SCHEMA, REPAIR_SCHEMA
+from edutriage_core.generation.schemas import CLAIM_REPAIR_SCHEMA, DECOMPOSITION_SCHEMA, REPAIR_SCHEMA
 from edutriage_core.retrieval.tokenize import tokenize
 
-from .common import Runtime, generate, retrieve, runtime_for_input
+from .common import Runtime, generate, is_sentence, retrieve, runtime_for_input
 
 ACTION_RE_RETRIEVE = "re_retrieve"
 ACTION_REGROUND = "reground"
@@ -234,11 +234,12 @@ def _repair_claims(
         if claim_scores is not None
         else None
     )
-    data, _ = generate(
-        runtime,
-        prompts.build_repair_messages("repair_claims", question, passages, draft, unsupported),
-        REPAIR_SCHEMA,
-    )
+    messages = prompts.build_repair_messages("repair_claims", question, passages, draft, unsupported)
+    if unsupported:
+        data, _ = generate(runtime, messages, CLAIM_REPAIR_SCHEMA)
+        data = merge_claim_repair(draft, unsupported, data.get("rewrites") or [])
+    else:
+        data, _ = generate(runtime, messages, REPAIR_SCHEMA)
     return ActionOutcome(
         draft=data,
         summary=(
@@ -249,6 +250,35 @@ def _repair_claims(
         llm_calls=1,
         changed=True,
     )
+
+
+def merge_claim_repair(draft: dict[str, Any], unsupported: list[int], rewrites: list[dict]) -> dict[str, Any]:
+    """Replace or drop only the flagged sentences; every other sentence stays as it was.
+
+    ``rewrites`` number sentences from 1. A flagged sentence without a usable
+    rewrite (deleted, missing, or not a sentence) is dropped.
+    """
+    flagged = set(unsupported)
+    chosen: dict[int, dict] = {}
+    for rewrite in rewrites:
+        try:
+            index = int(rewrite.get("sentence", 0)) - 1
+        except (TypeError, ValueError):
+            continue
+        if index in flagged and index not in chosen:
+            chosen[index] = rewrite
+    explanation, removed = [], []
+    for index, sentence in enumerate(draft.get("explanation") or []):
+        if index not in flagged:
+            explanation.append(sentence)
+            continue
+        rewrite = chosen.get(index) or {}
+        text = str(rewrite.get("text", "")).strip()
+        if rewrite.get("action") == "rewrite" and is_sentence(text):
+            explanation.append({"text": text, "citations": list(rewrite.get("citations") or [])})
+        else:
+            removed.append(index)
+    return {**draft, "explanation": explanation, "removed_sentence_indexes": removed}
 
 
 def _regenerate_whole(

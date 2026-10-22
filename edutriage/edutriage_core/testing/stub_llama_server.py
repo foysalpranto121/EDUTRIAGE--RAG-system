@@ -79,6 +79,24 @@ def _repair_for(prompt: str) -> dict[str, Any]:
     return draft
 
 
+def _claim_repair_for(prompt: str) -> dict[str, Any]:
+    """Rewrite every flagged sentence with the first passage's supported sentence."""
+    match = re.search(r"do not support explanation sentences? ([\d, ]+)\.", prompt)
+    numbers = [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
+    replacement = _draft_for(prompt)["explanation"][0]
+    return {
+        "rewrites": [
+            {
+                "sentence": number,
+                "action": "rewrite",
+                "text": replacement["text"],
+                "citations": replacement["citations"],
+            }
+            for number in numbers
+        ]
+    }
+
+
 def _response_for(prompt: str, schema: dict[str, Any] | None) -> dict[str, Any]:
     """Build the JSON object the requested schema describes."""
     properties = (schema or {}).get("properties") or {}
@@ -114,6 +132,8 @@ def _response_for(prompt: str, schema: dict[str, Any] | None) -> dict[str, Any]:
     if "statements" in properties:
         question = _question_from_prompt(prompt)
         return {"statements": [question.replace("Why does ", "The ").replace("Why do ", "The ")]}
+    if "rewrites" in properties:
+        return _claim_repair_for(prompt)
     if "removed_sentence_indexes" in properties:
         return _repair_for(prompt)
     if "short_answer" in properties:
