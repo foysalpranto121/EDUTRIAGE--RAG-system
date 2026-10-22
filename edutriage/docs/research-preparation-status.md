@@ -2,18 +2,61 @@
 
 Implementation and preparation are verified below. This is **not a paper-ready result or a completed research study**: no research experiment has run, no model has been trained, no gate certified and no human label collected. The demo configuration (`PIPELINE_MODE=mock`) is unchanged.
 
-| Area | Implemented / verified | Still required |
-| --- | --- | --- |
-| Public sources | Attributed TQA text, OpenBookQA and SciQ downloads with source hashes/licenses | Observe source-specific license conditions |
-| EduRel candidates (schema 2) | 31,125 retained questions; whole syllabus as evidence (1,076 TQA lessons, 1,326 OpenBookQA facts, all SciQ supports); OpenBookQA official splits restored; open-form TQA questions; S1/S2/S3/S4 slice candidates; seeded 10% TQA lesson hold-out | Human review of every research item; far out-of-syllabus set (100); decide whether to raise the hold-out for S4 test (204 of 300) and accept S3 test at 222 of 300 |
-| Curriculum | Draft corpus **6**, textbooks 9–11, 21,996 chunks, 437 held-out lesson records excluded from retrieval | Freeze after review (`freeze_reviewed_corpus`, complete-syllabus scope) |
-| Review campaign | Stratified `--quota SLICE:SPLIT=N` selection; proposal-shaped dry run selects 5,388 items | Two real reviewers per item, adjudication, export |
-| Ablations (§7.2) | All ten registered and runnable; `dev` research purpose; inherit the full method's policy/calibrator/certified λ̂; dev evidence kept apart from test evidence | Run on the 600-question dev subset after training and calibration |
-| B7 / B9 | Separate training paths (unchanged) | Real supervision, trained artifacts, B9 Platt and CRC |
-| Generation | Qwen2.5-3B-Instruct Q4_K_M GGUF hash-verified; llama.cpp b11493 (Windows CUDA 13.4, release digests checked); `scripts\start_llama_server.cmd`; week-1 pilot run on the RTX 3050 Ti (below) | Pilot with full-length retrieval prompts during the first real runs |
-| Verification/evaluation | All verifier and evaluator weights downloaded and hash-checked; internal NLI, MiniCheck claim support and the semantic scope check execute on the GPU in fp16 (fp16 NLI matches fp32 to three decimals); ordinal Krippendorff's α for 1–5 ratings; official AlignScore reference harness (`scripts/alignscore_reference`) | — (official AlignScore parity validated: max error 7.5 × 10⁻⁷ on 11 cases; evaluation NLI and the 7B judge checked end to end; staged evaluation rehearsed) |
-| Integrity | All-shard GGUF hashing; source/protocol binding; strict attestation; ablation family identity | Retain exact artifacts alongside every experiment |
-| Human study | Blinded task preparation (test evidence only) | Eligible real TEST runs and actual overlapping ratings |
+"Team" marks work only people can do; "Engineering" marks work in this repository. Commands run from `edutriage\backend` with the research settings (`scripts\start_research.cmd`); every evaluating step uses staged evaluation (runbook, "Staged evaluation"); full arguments are in the runbook.
+
+| Area | Implemented / verified | Still required | Next update |
+| --- | --- | --- | --- |
+| Public sources | Attributed TQA text, OpenBookQA and SciQ downloads with source hashes/licenses | Observe source-specific license conditions | **Team:** check each source's license page against the `--license-note` given to `import_edurel`, and state the conditions (SciQ is non-commercial) in the paper. |
+| EduRel candidates (schema 2) | 31,125 retained questions; whole syllabus as evidence (1,076 TQA lessons, 1,326 OpenBookQA facts, all SciQ supports); OpenBookQA official splits restored; open-form TQA questions; S1/S2/S3/S4 slice candidates; seeded 10% TQA lesson hold-out | Human review of every research item; far out-of-syllabus set (100). S3 test 222 and S4 test 204 accepted (22 October) | **Team:** review through tasks 6 and 5 (row below). Nothing else changes in the candidates before the release. |
+| Review campaign | Stratified `--quota SLICE:SPLIT=N` selection; task 6 (1,576 to review: S3 632, S4 744, S1/S2 audit 200) and task 5 (100 far) created as drafts; live Review progress page | Two real reviewers per item, adjudication, export | **Team:** create at least two annotator accounts and one researcher (adjudicator); assign them on tasks 5 and 6 and activate both; watch the audit meter on the Review progress page (the release is refused above 10% audit error); adjudicate disagreements. **Then:** `build_edurel_release` → `import_edurel` (train, calibration, dev and test datasets). |
+| Curriculum | Draft corpus **6**, textbooks 9–11, 21,996 chunks, 437 held-out lesson records excluded from retrieval; retrieval and scope indexes built for corpus 6 | Freeze after review (`freeze_reviewed_corpus`, complete-syllabus scope) | **Engineering, after the review:** `freeze_reviewed_corpus --task 6 --name "EduRel reviewed corpus v1"`, then `build_semantic_index --corpus NEW_ID` (both indexes, about 20 minutes); import the release against that corpus (`import_edurel --corpus NEW_ID`). |
+| Generation | Qwen2.5-3B-Instruct Q4_K_M GGUF hash-verified; llama.cpp b11493 (Windows CUDA 13.4, release digests checked); `scripts\start_llama_server.cmd`; week-1 pilot (below); bounded schemas; cited-sentence grammar | Pilot with full-length retrieval prompts during the first real runs | **Engineering:** re-run `pilot_generator --rounds 3 --attest` with today's grammar, then 50 dev questions: count JSON failures, truncations and `non_sentences_dropped`; measure seconds per question to fix the compute budget (warm answers took 5–30 s today). |
+| Verification/evaluation | All verifier and evaluator weights downloaded and hash-checked; internal NLI, MiniCheck claim support and the semantic scope check execute on the GPU in fp16 (fp16 matches fp32); correctness protocol of proposal §7.3; official AlignScore parity validated (max error 7.5 × 10⁻⁷ on 11 cases); evaluation NLI and the 7B judge checked end to end | Premise-check calibration decision (see "Observed" below) | **Team decision on dev data:** measure the premise check's false-positive rate on S1/S2 dev questions (`premise_precision`, `premise_detection`); decide whether to calibrate its 0.5 threshold on dev. **Engineering:** re-run `scripts\alignscore_reference\run_reference.cmd validate` after any change to the evaluator code. |
+| Training and calibration (EduTriage) | Staged counterfactual collection (generate → judge → score), grouped five-fold triage training, Platt fit, joint-harm CRC certification; tests that staged and inline labels match | A trained triage policy, a fitted reliability calibrator and a certified gate | **Engineering, on the released TRAIN and calibration splits:** `collect_counterfactuals --stage generate`, `--stage judge`, `--stage score --apply-metadata` → `train_triage --activate` → staged `run_experiment --purpose platt_fit` + `evaluate_experiment` → `fit_reliability` → the same for `--purpose gate_calibration` → `calibrate_gate --alpha 0.1`. |
+| B7 / B9 | Separate training paths; staged route and counterfactual collection | Real supervision, trained artifacts, B9 Platt and CRC | **Engineering:** `train_router --collect --evaluation-stage generate`, `judge`, `score`; `collect_counterfactuals --system B9` (staged) → `train_triage --variant generic`; B9 Platt (`fit_reliability --variant generic`) and CRC (`calibrate_gate`), never reusing the full method's artifacts. |
+| Ablations (§7.2) | All ten registered and runnable; `dev` research purpose; inherit the full method's policy/calibrator/certified λ̂; dev evidence kept apart from test evidence | Run on the 600-question dev subset after training and calibration | **Engineering, after the gate is certified:** staged `run_experiment --purpose dev` for EduTriage and the ten ablations on the same dev items and seed → `evaluate_experiment` (judge, score) → `export_research_report`. |
+| Test runs and report | Staged experiments; per-result readiness checks; paired bootstrap report export | TEST runs for EduTriage and B1–B9 on the same items and seeds | **Engineering, last:** once `research_preflight --strict` passes, one staged TEST run per system (more seeds if time allows) → `evaluate_experiment` → `export_research_report`. |
+| Human study | Blinded task preparation (test evidence only); ordinal Krippendorff's α and Cohen's κ | Eligible real TEST runs and actual overlapping ratings | **Team, after TEST:** `prepare_human_study` (150 blinded responses each for B3, B9 and EduTriage; 200 judge-validation pairs), two or three raters, then the agreement report. |
+| Integrity | All-shard GGUF hashing; source/protocol binding; strict attestation; ablation family identity; evaluator identity bound to device and code | Retain exact artifacts alongside every experiment | **Engineering, before TEST:** save `pip freeze` of the backend environment next to the release; `git tag` the exact commit; back up the database (`scripts\backup_db.ps1`) before and after each phase; delete (or keep labelled) the REHEARSAL dataset 5 and experiment `303c875e`. |
+| Tutor app | Real-mode answers verified in the browser: cited answers in 5–30 s warm, off-syllabus questions sent to the teacher; mock mode for demos | — | Optional: run demos with `PIPELINE_MODE=mock` when the GPU is busy with research runs (the worker and the research runs share it). |
+
+## Research-ready gate
+
+The first TEST run waits until every box is ticked.
+
+- [x] Generator, verifiers and independent evaluators installed, attested and running on this laptop (staged evaluation)
+- [x] Official AlignScore parity validated (re-validate after evaluator code changes)
+- [x] Correctness protocol of proposal §7.3 checked end to end with the real NLI and judge
+- [ ] Review tasks 5 and 6 complete, audit error at most 10% per slice, release built and imported
+- [ ] Corpus frozen; retrieval and scope indexes rebuilt for the frozen corpus
+- [ ] Premise-check false-positive rate measured on dev and the threshold decision recorded
+- [ ] Triage policies trained (full and generic) with every label class and grouped five-fold CV reported
+- [ ] B7 router trained (all three route classes)
+- [ ] Reliability calibrators fitted (full and generic) on the Platt groups
+- [ ] Gates certified (EduTriage and B9) at α = 0.1 on the gate-calibration groups
+- [ ] Ablations run on dev
+- [ ] `research_preflight --strict` passes; package list saved, commit tagged, database backed up
+
+## Compute budget (measured 22 October 2026)
+
+Warm seconds per question, one at a time, on the six smoke questions (the dev benchmark gave EduTriage a 12.3 s median):
+
+| EduTriage | B1 | B2 | B3 | B4 | B5 | B6 | B7 | B8 | B9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 15–18 | 1.7 | 3.8 | 7.5 | 18.3 | 12.1 | 12.6 | 4.6 | 8.8 | 11.8 |
+
+Planned sizes (review protocol): TEST about 2,026 questions (S1 1,000, S2 500, S3 222, S4 204, far 100), dev about 600 (ablations), TRAIN 1,485 (collection), calibration 495.
+
+| Phase | Before today's changes | Now | What changed |
+| --- | --- | --- | --- |
+| TEST generation, 10 systems | about 54 h | about 37 h | B1–B8 answer four at a time (1.76×); EduTriage and B9 one at a time |
+| Dev ablations, 11 systems | about 27 h | about 27 h | EduTriage family gains nothing from running two at a time |
+| Calibration (EduTriage, B9) | about 4 h | about 4 h | — |
+| TRAIN collection (EduTriage, B9, B7) | about 30 h | about 30 h | stays one at a time (repair latency is the label cost) |
+| Score stage (all phases) | about 36 h | about 23 h | AlignScore reuses a released answer's scores for its gate candidate (3.9 → 2.5 s per item; parity re-validated) |
+| **Total** | **about 150 h** | **about 120 h** | |
+
+The rest needs decisions, largest first: (1) cache identical generator requests across systems: at temperature 0 every ablation repeats EduTriage's presupposition and draft calls, which would cut the ablations from about 27 h to about 12 h; latency then comes from the sequential sample; (2) a seeded half of the S1/S2 TEST pool (S1 500, S2 250) saves about 19 h; (3) ablations on 300 dev questions save about 16 h; (4) collecting 800 TRAIN items, if cross-validation is stable there, saves about 15 h. All four: about 55 h in total.
 
 ## Executed checks
 

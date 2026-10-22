@@ -44,6 +44,12 @@ class Command(BaseCommand):
             help="Only generate now; evaluate later with evaluate_experiment (needed on a 4 GB GPU).",
         )
         parser.add_argument(
+            "--parallel",
+            type=int,
+            default=1,
+            help="Answer this many questions at once; give llama-server as many slots (LLAMA_PARALLEL).",
+        )
+        parser.add_argument(
             "--generator", help="Recorded generator model; defaults to configured real model."
         )
 
@@ -102,7 +108,9 @@ class Command(BaseCommand):
             experiment.save(update_fields=["items_done"])
 
         self.stdout.write(f"Running experiment {experiment.id} ({experiment.name})…")
-        run_experiment(str(experiment.id))
+        if options["parallel"] < 1:
+            raise CommandError("--parallel must be at least 1")
+        run_experiment(str(experiment.id), parallel=options["parallel"])
         experiment.refresh_from_db()
         if experiment.status == Experiment.Status.FAILED:
             raise CommandError(experiment.notes.rsplit("Failed:", 1)[-1].strip())

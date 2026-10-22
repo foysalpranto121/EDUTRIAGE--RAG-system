@@ -13,6 +13,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from edutriage_core.concurrency import MODEL_LOCK
+
 from .bm25 import Bm25Index
 from .documents import Document
 from .tokenize import tokenize
@@ -101,9 +103,10 @@ class LocalSentenceEncoder:
     def encode(self, texts: list[str], *, query: bool = False) -> Any:
         inputs = [self.query_instruction + text if query else text for text in texts]
         try:
-            return self.model.encode(
-                inputs, batch_size=16, normalize_embeddings=True, show_progress_bar=False
-            )
+            with MODEL_LOCK:
+                return self.model.encode(
+                    inputs, batch_size=16, normalize_embeddings=True, show_progress_bar=False
+                )
         except Exception as exc:
             raise SemanticBackendUnavailable(f"Embedding inference failed: {exc}") from exc
 
@@ -139,13 +142,14 @@ class LocalCrossEncoder:
         try:
             import torch
 
-            scores = self.model.predict(
-                pairs,
-                batch_size=16,
-                activation_fn=torch.nn.Identity(),
-                show_progress_bar=False,
-                convert_to_numpy=True,
-            )
+            with MODEL_LOCK:
+                scores = self.model.predict(
+                    pairs,
+                    batch_size=16,
+                    activation_fn=torch.nn.Identity(),
+                    show_progress_bar=False,
+                    convert_to_numpy=True,
+                )
             if hasattr(scores, "tolist"):
                 scores = scores.tolist()
             return [float(score) for score in scores]

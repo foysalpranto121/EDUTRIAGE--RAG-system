@@ -36,6 +36,11 @@ if /I "%ROLE%"=="generator" (
 )
 if /I "%ROLE%"=="generator" (set "ALIAS=%LLM_MODEL%") else (set "ALIAS=%EVALUATION_JUDGE_MODEL%")
 if defined LLAMA_GPU_LAYERS set "GPU_LAYERS=%LLAMA_GPU_LAYERS%"
+rem LLAMA_PARALLEL=N serves N requests at once (run_experiment --parallel N), each with a full
+rem 4096-token context; batched requests are faster but not bit-identical to one at a time.
+set "PARALLEL=1"
+if defined LLAMA_PARALLEL set "PARALLEL=%LLAMA_PARALLEL%"
+set /a CONTEXT=4096*PARALLEL
 
 if not exist "%MODEL%" (
   echo The %ROLE% model is missing: %MODEL%
@@ -59,7 +64,7 @@ if not defined LLAMA_SERVER_EXE (
   exit /b 1
 )
 
-echo Starting the %ROLE% server: %ALIAS% on http://127.0.0.1:%PORT% with %GPU_LAYERS% GPU layers
+echo Starting the %ROLE% server: %ALIAS% on http://127.0.0.1:%PORT% with %GPU_LAYERS% GPU layers and %PARALLEL% slot(s)
 echo Binary: %LLAMA_SERVER_EXE%
-start "EduTriage llama-server - %ROLE% - port %PORT%" "%LLAMA_SERVER_EXE%" -m "%MODEL%" --alias "%ALIAS%" --host 127.0.0.1 --port %PORT% -c 4096 -np 1 -ngl %GPU_LAYERS% %LLAMA_EXTRA_ARGS%
+start "EduTriage llama-server - %ROLE% - port %PORT%" "%LLAMA_SERVER_EXE%" -m "%MODEL%" --alias "%ALIAS%" --host 127.0.0.1 --port %PORT% -c %CONTEXT% -np %PARALLEL% -ngl %GPU_LAYERS% %LLAMA_EXTRA_ARGS%
 echo The server opens in a new window. It is ready when http://127.0.0.1:%PORT%/health reports ok.

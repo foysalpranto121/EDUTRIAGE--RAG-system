@@ -15,6 +15,7 @@ from collections import OrderedDict
 from copy import copy
 from pathlib import Path
 
+from edutriage_core.concurrency import MODEL_LOCK
 from edutriage_core.retrieval.semantic import (
     LocalSentenceEncoder,
     checkpoint_fingerprint,
@@ -461,6 +462,10 @@ class MiniCheckSupportScorer:
         self.max_length = 512
 
     def document_chunks(self, document: str) -> list[str]:
+        with MODEL_LOCK:
+            return self._document_chunks(document)
+
+    def _document_chunks(self, document: str) -> list[str]:
         sentences = []
         for index, block in enumerate(document.split("\n")):
             if index:
@@ -525,7 +530,7 @@ def _single_sequence_probability(tokenizer, model, *, text, positive_index: int,
     try:
         import torch
 
-        with torch.no_grad():
+        with MODEL_LOCK, torch.no_grad():
             inputs = tokenizer(
                 [text], max_length=max_length, truncation=True, padding=True, return_tensors="pt"
             )
@@ -574,7 +579,8 @@ class SemanticScopeChecker:
         self.inferred = False
 
     def _phrases(self, text: str) -> list[tuple[str, str]]:
-        doc = self.nlp(text)
+        with MODEL_LOCK:
+            doc = self.nlp(text)
         phrases = []
         for span in doc.noun_chunks:
             tokens = [token for token in span if not token.is_stop and not token.is_punct]
@@ -585,7 +591,10 @@ class SemanticScopeChecker:
         return phrases
 
     def _lemmas(self, texts: list[str]) -> set[str]:
-        docs = self.nlp.pipe(texts, batch_size=64) if hasattr(self.nlp, "pipe") else map(self.nlp, texts)
+        with MODEL_LOCK:
+            docs = list(
+                self.nlp.pipe(texts, batch_size=64) if hasattr(self.nlp, "pipe") else map(self.nlp, texts)
+            )
         return {
             " ".join(
                 (token.lemma_ or token.text).lower()
@@ -749,7 +758,7 @@ def _pair_probability(
     try:
         import torch
 
-        with torch.no_grad():
+        with MODEL_LOCK, torch.no_grad():
             inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=True, max_length=512)
             if hasattr(inputs, "to") and getattr(model, "device", None) is not None:
                 inputs = inputs.to(model.device)

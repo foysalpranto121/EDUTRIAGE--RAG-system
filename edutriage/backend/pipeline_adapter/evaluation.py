@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
@@ -33,6 +34,8 @@ from edutriage_core.retrieval.semantic import checkpoint_fingerprint
 from edutriage_core.verification.punkt import load_punkt_splitter
 
 _correctness_evidence = ContextVar("correctness_evidence", default=None)
+#: Recent AlignScore results kept per scorer (a few items' worth of pairs).
+ALIGNSCORE_MEMO_SIZE = 4096
 # "stored_only" while scoring a staged evaluation: the judge server is not running.
 _judge_access = ContextVar("judge_access", default="server")
 
@@ -281,7 +284,18 @@ class LocalAlignScore:
                 self.validation = {"passed": False, "reason": str(exc)}
 
     def __call__(self, context: str, claim: str) -> float:
-        return alignscore_nli_sp(context, claim, self.sentence_split, self._pair_scores)
+        # Scores are deterministic, and a released answer is scored twice (as the response and
+        # as the gate's candidate), so recent (context, claim) scores are remembered.
+        memo = self.__dict__.setdefault("_memo", OrderedDict())
+        key = (context, claim)
+        if key in memo:
+            memo.move_to_end(key)
+            return memo[key]
+        score = alignscore_nli_sp(context, claim, self.sentence_split, self._pair_scores)
+        memo[key] = score
+        if len(memo) > ALIGNSCORE_MEMO_SIZE:
+            memo.popitem(last=False)
+        return score
 
     def _pair_scores(self, pairs):
         maximum = self.tokenizer.model_max_length

@@ -193,6 +193,10 @@ Within the calibration split, predeclare `metadata.calibration_role` as `platt_f
 
 Use `import_edurel --dry-run` to inspect the manifest, then import into a new release directory. Use the returned dataset IDs below. Never evaluate on training/development data and label it TEST evidence.
 
+### Faster runs (measured on this laptop)
+
+Baselines B1–B8 do not load the GPU verifiers, so they can answer several questions at once: start the generator with `set LLAMA_PARALLEL=4` before `scripts\start_llama_server.cmd`, and run `run_experiment ... --parallel 4`. On 10 dev questions B5 took 132 s one at a time, 88 s two at a time and 75 s four at a time (1.76×). EduTriage, its ablations and B9 share the 4 GB GPU with their verifiers: two at a time gave no speed-up (140 s against 143 s, every stage twice as slow), so run them with `--parallel 1` and the server's default single slot. A question answered alongside others waits for them, so its latency and the device's peak memory are left out of that experiment's metrics; measure latency and VRAM per system on a separate sequential sample (for example 100 TEST questions with `--parallel 1`). Batched requests are not bit-identical to one at a time; each run records `concurrent_items` in its provenance. Counterfactual and route collection stay one at a time, because measured repair latency is the cost that picks the label.
+
 ### Staged evaluation (required on the 4 GB laptop)
 
 Independent evaluation needs the evaluation NLI, AlignScore-large and, for every answer the NLI accepts, the offline 7B judge (port 8081). The judge and the generator cannot share the 4 GB GPU, and RAM cannot hold the generator, verifiers and evaluators together. Every command that evaluates therefore runs in stages; the unstaged form (the default) remains for machines that can hold everything:

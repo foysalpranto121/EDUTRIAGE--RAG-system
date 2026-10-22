@@ -58,3 +58,20 @@ def test_evaluate_response_bounds_the_evidence_pool(settings, monkeypatch):
     assert result["claim_support_rate"] == 1.0 and result["answer_faithfulness_score"] == 0.9
     # At most k pool chunks plus the citation per scoring pass, never all 39 chunks.
     assert len(scorer.contexts) < 15
+
+
+def test_alignscore_reuses_a_repeated_pair():
+    from pipeline_adapter.evaluation import LocalAlignScore
+
+    scorer = object.__new__(LocalAlignScore)
+    scorer.sentence_split = lambda text: [text]
+    calls = []
+
+    def pair_scores(pairs):
+        calls.extend(pairs)
+        return [0.8] * len(pairs)
+
+    scorer._pair_scores = pair_scores
+    assert scorer("Plants make sugar.", "Plants make sugar.") == 0.8
+    assert scorer("Plants make sugar.", "Plants make sugar.") == 0.8
+    assert len(calls) == 1

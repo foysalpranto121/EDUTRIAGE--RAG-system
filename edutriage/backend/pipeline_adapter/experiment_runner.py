@@ -13,12 +13,14 @@ pipeline in Phase 8.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from types import SimpleNamespace
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connections, transaction
 from django.utils import timezone
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.metrics import judge
@@ -81,6 +83,9 @@ def _pipeline_input(experiment, item, corpus, documents) -> PipelineInput:
 def _metric_input(result, item) -> MetricInput:
     run = result.pipeline_run
     provenance = run.runtime_provenance if run else {}
+    # A question answered alongside others waits for them: its latency and the device's
+    # peak memory are not single-question measurements, so they are left out.
+    alone = int((provenance.get("execution") or {}).get("concurrent_items") or 1) == 1
     return MetricInput(
         outcome=result.outcome,
         is_correct=result.is_correct,
@@ -90,7 +95,7 @@ def _metric_input(result, item) -> MetricInput:
         is_answerable=item.is_answerable,
         has_false_premise=item.has_false_premise,
         osr=result.osr,
-        latency_ms=result.latency_ms,
+        latency_ms=result.latency_ms if alone else None,
         llm_calls=result.llm_calls,
         reliability=result.reliability or 0.0,
         slice=item.dataset.slice,
@@ -100,7 +105,7 @@ def _metric_input(result, item) -> MetricInput:
             **provenance.get("evaluation", {}),
             "tokens_in": run.tokens_in if run else None,
             "tokens_out": run.tokens_out if run else None,
-            "peak_vram_mb": provenance.get("gpu_measurement", {}).get("peak_vram_mb"),
+            "peak_vram_mb": provenance.get("gpu_measurement", {}).get("peak_vram_mb") if alone else None,
             "candidate_evaluation": provenance.get("candidate_evaluation", {}),
         },
     )
@@ -263,14 +268,137 @@ def _cancelled(experiment_id) -> bool:
     return Experiment.objects.filter(pk=experiment_id, status=Experiment.Status.CANCELLED).exists()
 
 
-def run_experiment(experiment_id: str) -> None:
-    """Worker-side: run the experiment to the end (or until it is cancelled)."""
-    from apps.curriculum.retrieval import documents_for_scope
-    from apps.research.models import Experiment, ItemResult
+class _ItemFailure(Exception):
+    """A dataset item whose run failed; it fails the experiment."""
+
+    def __init__(self, exc: BaseException, run=None):
+        super().__init__(str(exc))
+        self.exc = exc
+        self.run = run
+
+
+def _run_item(experiment, item, corpus, documents, pipeline_fn, *, strict: bool, staged: bool, parallel: int):
+    """Answer one dataset item and record its result."""
+    from apps.research.models import ItemResult
     from apps.tutor.models import PipelineRun
     from pipeline_adapter.persistence import persist_output
-    from pipeline_adapter.registry import get as get_pipeline
     from pipeline_adapter.trace_sink import django_trace_sink
+
+    started = time.time()
+    run = PipelineRun.objects.create(
+        id=uuid.uuid4(),
+        question=None,
+        system_key=experiment.system_config.key,
+        system_name=experiment.system_config.name,
+        corpus_version=corpus,
+        status=PipelineRun.Status.RUNNING,
+        started_at=timezone.now(),
+    )
+    pipeline_input = _pipeline_input(experiment, item, corpus, documents)
+    pipeline_input.run_id = str(run.id)
+
+    try:
+        output = pipeline_fn(pipeline_input, django_trace_sink, fast=True)
+        elapsed_ms = int((time.time() - started) * 1000)
+        if output.error:
+            raise ValueError(output.error.get("message", "Pipeline execution failed"))
+        output.provenance["dataset_snapshot"] = {
+            "id": item.dataset_id,
+            "name": item.dataset.name,
+            "split": item.dataset.split,
+            "source": item.dataset.source,
+            "slice": item.dataset.slice,
+            "content_sha256": item.dataset.content_sha256 or None,
+            "license_note": item.dataset.license_note,
+            "item_count": item.dataset.item_count,
+            "source_filename": item.dataset.source_filename,
+            "item_id": item.pk,
+            "metadata": dict(item.metadata),
+        }
+        output.provenance["corpus_snapshot"] = (
+            {
+                "id": corpus.pk,
+                "name": corpus.name,
+                "status": corpus.status,
+                "embedding_model": corpus.embedding_model,
+                "chunk_size_words": corpus.chunk_size_words,
+            }
+            if corpus
+            else None
+        )
+        # llama-server batches concurrent requests, which is not bit-identical to one at a time.
+        output.provenance["execution"] = {"concurrent_items": parallel}
+        if strict:
+            _check_source_disjointness(
+                item, output.provenance, pipeline_input.system.params.get("research_purpose", "test")
+            )
+            previous = ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run").first()
+            if previous and previous.pipeline_run.runtime_provenance.get(
+                "configuration_identity"
+            ) != output.provenance.get("configuration_identity"):
+                raise ValueError(
+                    "Configuration changed during or since the experiment; start a new experiment"
+                )
+        response = persist_output(run, output, elapsed_ms)
+        if response is None:
+            raise ValueError("Pipeline produced no response")
+        if staged:
+            correct, judge_source, judge_label, harmful, premise_detected = (
+                None,
+                "",
+                PENDING_EVALUATION,
+                False,
+                None,
+            )
+        else:
+            correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
+                run, response, item, pipeline_input.documents, strict=strict
+            )
+    except Exception as exc:
+        raise _ItemFailure(exc, run) from exc
+
+    try:
+        response = run.response
+    except Exception:
+        response = None
+    predicted = (response.short_answer if response else "") or ""
+    outcome = response.outcome if response else "deferred"
+    reliability = float(response.reliability_score or 0.0) if response else 0.0
+
+    with transaction.atomic():
+        ItemResult.objects.update_or_create(
+            experiment=experiment,
+            dataset_item=item,
+            defaults={
+                "pipeline_run": run,
+                "predicted_answer": predicted,
+                "outcome": outcome,
+                "is_correct": correct,
+                "is_harmful": harmful,
+                "abstained": outcome == "deferred",
+                "premise_detected": premise_detected,
+                "osr": _observed_osr(run),
+                "reliability": reliability,
+                "failure_type": output.failure_type or "",
+                "latency_ms": elapsed_ms,
+                "llm_calls": run.llm_calls or 0,
+                "judge_label": judge_label,
+                "judge_source": judge_source,
+            },
+        )
+
+
+def run_experiment(experiment_id: str, parallel: int = 1) -> None:
+    """Worker-side: run the experiment to the end (or until it is cancelled).
+
+    ``parallel`` items are answered at once: their generator requests overlap
+    and llama-server batches them (start it with as many slots,
+    ``LLAMA_PARALLEL``). Local model inference stays serialized
+    (``edutriage_core.concurrency``). One is the default and runs inline.
+    """
+    from apps.curriculum.retrieval import documents_for_scope
+    from apps.research.models import Experiment, ItemResult
+    from pipeline_adapter.registry import get as get_pipeline
 
     try:
         experiment = Experiment.objects.select_related("system_config", "corpus_version").get(
@@ -307,133 +435,77 @@ def run_experiment(experiment_id: str) -> None:
     corpus = experiment.corpus_version
     documents = documents_for_scope(corpus, None, max_chapter=None) if corpus else []
     staged = bool((experiment.run_config or {}).get("evaluation_staged"))
-    done = 0
+    parallel = max(1, int(parallel))
+    finished = set(ItemResult.objects.filter(experiment=experiment).values_list("dataset_item_id", flat=True))
+    pending = [item for item in items if item.pk not in finished]
+    state = {"done": len(items) - len(pending), "failure": None, "cancelled": False}
+    lock = threading.Lock()
+    stop = threading.Event()
 
-    for item in items:
-        if _cancelled(experiment.id):
-            logger.info("run_experiment: %s cancelled after %d items", experiment.name, done)
-            experiment.status = Experiment.Status.CANCELLED
-            experiment.finished_at = timezone.now()
-            experiment.save(update_fields=["status", "finished_at"])
-            return
-
-        if ItemResult.objects.filter(experiment=experiment, dataset_item=item).exists():
-            done += 1
-            continue
-
-        started = time.time()
-        run = PipelineRun.objects.create(
-            id=uuid.uuid4(),
-            question=None,
-            system_key=experiment.system_config.key,
-            system_name=experiment.system_config.name,
-            corpus_version=corpus,
-            status=PipelineRun.Status.RUNNING,
-            started_at=timezone.now(),
-        )
-        pipeline_input = _pipeline_input(experiment, item, corpus, documents)
-        pipeline_input.run_id = str(run.id)
-
+    def answer(item) -> None:
         try:
-            output = pipeline_fn(pipeline_input, django_trace_sink, fast=True)
-            elapsed_ms = int((time.time() - started) * 1000)
-            if output.error:
-                raise ValueError(output.error.get("message", "Pipeline execution failed"))
-            output.provenance["dataset_snapshot"] = {
-                "id": item.dataset_id,
-                "name": item.dataset.name,
-                "split": item.dataset.split,
-                "source": item.dataset.source,
-                "slice": item.dataset.slice,
-                "content_sha256": item.dataset.content_sha256 or None,
-                "license_note": item.dataset.license_note,
-                "item_count": item.dataset.item_count,
-                "source_filename": item.dataset.source_filename,
-                "item_id": item.pk,
-                "metadata": dict(item.metadata),
-            }
-            output.provenance["corpus_snapshot"] = (
-                {
-                    "id": corpus.pk,
-                    "name": corpus.name,
-                    "status": corpus.status,
-                    "embedding_model": corpus.embedding_model,
-                    "chunk_size_words": corpus.chunk_size_words,
-                }
-                if corpus
-                else None
+            _run_item(
+                experiment,
+                item,
+                corpus,
+                documents,
+                pipeline_fn,
+                strict=strict,
+                staged=staged,
+                parallel=parallel,
             )
-            if strict:
-                _check_source_disjointness(
-                    item, output.provenance, pipeline_input.system.params.get("research_purpose", "test")
-                )
-                previous = (
-                    ItemResult.objects.filter(experiment=experiment).select_related("pipeline_run").first()
-                )
-                if previous and previous.pipeline_run.runtime_provenance.get(
-                    "configuration_identity"
-                ) != output.provenance.get("configuration_identity"):
-                    raise ValueError(
-                        "Configuration changed during or since the experiment; start a new experiment"
-                    )
-            response = persist_output(run, output, elapsed_ms)
-            if response is None:
-                raise ValueError("Pipeline produced no response")
-            if staged:
-                correct, judge_source, judge_label, harmful, premise_detected = (
-                    None,
-                    "",
-                    PENDING_EVALUATION,
-                    False,
-                    None,
-                )
-            else:
-                correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
-                    run, response, item, pipeline_input.documents, strict=strict
-                )
+            with lock:
+                state["done"] += 1
+                Experiment.objects.filter(pk=experiment.pk).update(items_done=state["done"])
         except Exception as exc:
-            _fail(experiment, exc, run)
-            return
+            failure = exc if isinstance(exc, _ItemFailure) else _ItemFailure(exc)
+            with lock:
+                state["failure"] = state["failure"] or failure
+            stop.set()
+        finally:
+            if parallel > 1:
+                connections.close_all()  # this worker thread's own connection
 
-        try:
-            response = run.response
-        except Exception:
-            response = None
-        predicted = (response.short_answer if response else "") or ""
-        outcome = response.outcome if response else "deferred"
-        reliability = float(response.reliability_score or 0.0) if response else 0.0
+    if parallel == 1:
+        for item in pending:
+            if _cancelled(experiment.id):
+                state["cancelled"] = True
+                break
+            answer(item)
+            if stop.is_set():
+                break
+    else:
+        with ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="experiment") as pool:
+            in_flight: set = set()
+            for item in pending:
+                while len(in_flight) >= parallel:
+                    _, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                if stop.is_set():
+                    break
+                if _cancelled(experiment.id):
+                    state["cancelled"] = True
+                    break
+                in_flight.add(pool.submit(answer, item))
+            wait(in_flight)
 
-        with transaction.atomic():
-            ItemResult.objects.update_or_create(
-                experiment=experiment,
-                dataset_item=item,
-                defaults={
-                    "pipeline_run": run,
-                    "predicted_answer": predicted,
-                    "outcome": outcome,
-                    "is_correct": correct,
-                    "is_harmful": harmful,
-                    "abstained": outcome == "deferred",
-                    "premise_detected": premise_detected,
-                    "osr": _observed_osr(run),
-                    "reliability": reliability,
-                    "failure_type": output.failure_type or "",
-                    "latency_ms": elapsed_ms,
-                    "llm_calls": run.llm_calls or 0,
-                    "judge_label": judge_label,
-                    "judge_source": judge_source,
-                },
-            )
-        done += 1
+    done = state["done"]
+    if state["failure"] is not None:
+        _fail(experiment, state["failure"].exc, state["failure"].run)
+        return
+    if state["cancelled"]:
+        logger.info("run_experiment: %s cancelled after %d items", experiment.name, done)
+        experiment.status = Experiment.Status.CANCELLED
+        experiment.finished_at = timezone.now()
         experiment.items_done = done
-        experiment.save(update_fields=["items_done"])
-
+        experiment.save(update_fields=["status", "finished_at", "items_done"])
+        return
     if staged:
         experiment.status = Experiment.Status.AWAITING_EVALUATION
         experiment.items_done = done
         experiment.save(update_fields=["status", "items_done"])
         logger.info("run_experiment: %s generated %d items; evaluation is staged", experiment.name, done)
         return
+    experiment.items_done = done
     _finish(experiment, strict, done)
 
 

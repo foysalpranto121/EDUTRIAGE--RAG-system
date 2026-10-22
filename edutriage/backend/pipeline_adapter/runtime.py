@@ -12,6 +12,7 @@ This module is the only place that knows both sides.
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from django.conf import settings
@@ -285,7 +286,18 @@ def _system_params(system_key: str) -> dict[str, Any]:
     return dict(system.params or {}) if system is not None else {}
 
 
-def build_runtime(
+#: Concurrent runs share the models and caches that building a runtime fills, so building
+#: is serialized (it takes milliseconds once the models are loaded); answering is not.
+_BUILD_LOCK = threading.RLock()
+
+
+def build_runtime(**kwargs: Any) -> Runtime:
+    """Build the runtime for one run; see ``_build_runtime`` for the arguments."""
+    with _BUILD_LOCK:
+        return _build_runtime(**kwargs)
+
+
+def _build_runtime(
     *,
     system_key: str = "edutriage",
     params: dict[str, Any] | None = None,
