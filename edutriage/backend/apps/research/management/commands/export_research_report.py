@@ -1,7 +1,14 @@
-"""Export recorded research evidence and paired proposal statistics."""
+"""Export recorded research evidence and paired proposal statistics.
+
+--csv-dir also writes the report as flat CSV tables (summary, run_metrics,
+comparisons, mcnemar, human_agreement) in a new folder. Every row names the
+experiment UUIDs behind it, so each number in the paper traces to an
+experiment in the app (implementation plan, Phase 9).
+"""
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
@@ -11,8 +18,10 @@ from edutriage_core.metrics.metrics import METRIC_NAMES, MetricInput
 from edutriage_core.research.report import (
     COMPARISON_METRICS,
     DEFAULT_RESAMPLES,
+    REPORT_TABLE_COLUMNS,
     RunEvidence,
     build_research_report,
+    report_tables,
 )
 
 from apps.annotation.models import AnnotationItem, AnnotationTask
@@ -30,6 +39,7 @@ class Command(BaseCommand):
             "--annotation-task", action="append", type=int, default=[], help="Actual human task; repeat."
         )
         parser.add_argument("--output", help="New output JSON path. Omit to write JSON to stdout.")
+        parser.add_argument("--csv-dir", help="New folder for the report's CSV tables; never overwritten.")
         parser.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
         parser.add_argument(
             "--metric", action="append", choices=METRIC_NAMES, help="Bootstrap metric; repeat."
@@ -186,6 +196,13 @@ class Command(BaseCommand):
             if not report["statistical_requirements_complete"]:
                 reasons.append("bootstrap_resamples_below_10000")
             raise CommandError("Paper-ready export refused: " + "; ".join(reasons))
+        csv_dir = Path(options["csv_dir"]) if options.get("csv_dir") else None
+        if csv_dir is not None:
+            # Claim the folder before writing anything, so a clash leaves no half export.
+            try:
+                csv_dir.mkdir(parents=True)
+            except FileExistsError as exc:
+                raise CommandError(f"{csv_dir} exists; report tables are never overwritten.") from exc
         rendered = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False)
         if options["output"]:
             try:
@@ -196,3 +213,10 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"Research evidence report written to {options['output']}."))
         else:
             self.stdout.write(rendered)
+        if csv_dir is not None:
+            for name, rows in report_tables(report).items():
+                with (csv_dir / f"{name}.csv").open("x", encoding="utf-8", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=REPORT_TABLE_COLUMNS[name])
+                    writer.writeheader()
+                    writer.writerows(rows)
+            self.stdout.write(self.style.SUCCESS(f"Report tables written to {csv_dir}."))

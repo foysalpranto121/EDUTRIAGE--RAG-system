@@ -757,6 +757,8 @@ export const coreHandlers = [
             : []),
         ],
       },
+      // The mock pipeline has no generator, so there is nothing measured to show.
+      performance: { pilot: null, recent_runs: null },
     };
     return json(health);
   }),

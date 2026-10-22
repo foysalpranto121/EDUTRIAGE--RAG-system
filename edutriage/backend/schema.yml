@@ -1941,7 +1941,8 @@ paths:
   /api/v1/system/health/:
     get:
       operationId: system_health_retrieve
-      description: Database, worker heartbeat, queue and LLM server status.
+      description: Database, worker heartbeat, queue, LLM server status and measured
+        generator performance.
       tags:
       - system
       security:
@@ -3877,6 +3878,90 @@ components:
           writeOnly: true
           description: Upload a .txt or .md file.
           pattern: (?:txt|md)$
+    PerformanceHealth:
+      type: object
+      properties:
+        pilot:
+          allOf:
+          - $ref: '#/components/schemas/PilotMeasurement'
+          nullable: true
+        recent_runs:
+          allOf:
+          - $ref: '#/components/schemas/RecentRunsPerformance'
+          nullable: true
+      required:
+      - pilot
+      - recent_runs
+    PilotMeasurement:
+      type: object
+      description: The newest manage.py pilot_generator measurement (a pilot, not
+        a benchmark).
+      properties:
+        file:
+          type: string
+        date:
+          type: string
+          nullable: true
+        model:
+          type: string
+          nullable: true
+        build:
+          type: string
+          nullable: true
+        attested:
+          type: boolean
+        calls:
+          type: integer
+          nullable: true
+        errors:
+          type: integer
+          nullable: true
+        json_valid_rate:
+          type: number
+          format: double
+          nullable: true
+        generated_tokens_per_second:
+          type: number
+          format: double
+          nullable: true
+        draft_latency_p50_ms:
+          type: number
+          format: double
+          nullable: true
+        draft_latency_p95_ms:
+          type: number
+          format: double
+          nullable: true
+        peak_vram_mb:
+          type: integer
+          nullable: true
+        estimate_tokens_per_second:
+          type: array
+          items:
+            type: number
+            format: double
+          nullable: true
+        estimate_vram_gb:
+          type: array
+          items:
+            type: number
+            format: double
+          nullable: true
+      required:
+      - attested
+      - build
+      - calls
+      - date
+      - draft_latency_p50_ms
+      - draft_latency_p95_ms
+      - errors
+      - estimate_tokens_per_second
+      - estimate_vram_gb
+      - file
+      - generated_tokens_per_second
+      - json_valid_rate
+      - model
+      - peak_vram_mb
     PipelineResponse:
       type: object
       description: Matches the PipelineResponse type in types.ts.
@@ -4162,6 +4247,31 @@ components:
       description: |-
         * `deferred` - Deferred by pipeline
         * `flagged` - Flagged by student
+    RecentRunsPerformance:
+      type: object
+      description: End-to-end figures of the latest successful real-pipeline runs.
+      properties:
+        n:
+          type: integer
+        latency_p50_ms:
+          type: number
+          format: double
+        latency_p95_ms:
+          type: number
+          format: double
+        tokens_per_second:
+          type: number
+          format: double
+          nullable: true
+        peak_vram_mb:
+          type: integer
+          nullable: true
+      required:
+      - latency_p50_ms
+      - latency_p95_ms
+      - n
+      - peak_vram_mb
+      - tokens_per_second
     Register:
       type: object
       description: Public sign-up. New accounts are always students; other roles are
@@ -4421,11 +4531,14 @@ components:
           nullable: true
         queue:
           $ref: '#/components/schemas/QueueHealth'
+        performance:
+          $ref: '#/components/schemas/PerformanceHealth'
       required:
       - database
       - gpu
       - llm_server
       - mock
+      - performance
       - queue
       - worker
     TeacherReview:

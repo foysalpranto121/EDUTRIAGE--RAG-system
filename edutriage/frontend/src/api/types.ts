@@ -692,6 +692,35 @@ export interface SystemHealth {
   };
   gpu: { name: string; vram_total_mb: number; vram_used_mb: number } | null;
   queue: { running: QueueJob | null; waiting: QueueJob[] };
+  performance: { pilot: PilotMeasurement | null; recent_runs: RecentRunsPerformance | null };
+}
+
+/** The newest `manage.py pilot_generator` file: a pilot measurement, not a benchmark. */
+export interface PilotMeasurement {
+  file: string;
+  date: string | null;
+  model: string | null;
+  build: string | null;
+  attested: boolean;
+  calls: number | null;
+  errors: number | null;
+  json_valid_rate: number | null;
+  generated_tokens_per_second: number | null;
+  draft_latency_p50_ms: number | null;
+  draft_latency_p95_ms: number | null;
+  peak_vram_mb: number | null;
+  /** Proposal §8.1–8.2 ranges, [low, high]. */
+  estimate_tokens_per_second: [number, number] | null;
+  estimate_vram_gb: [number, number] | null;
+}
+
+/** End-to-end figures of the latest successful real-pipeline runs (mock runs excluded). */
+export interface RecentRunsPerformance {
+  n: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  tokens_per_second: number | null;
+  peak_vram_mb: number | null;
 }
 
 /** Live progress of a review campaign (GET annotation-tasks/{id}/live-progress/). */

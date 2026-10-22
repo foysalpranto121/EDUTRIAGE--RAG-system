@@ -13,12 +13,12 @@ from apps.accounts.models import User
 from apps.common.permissions import role_required
 
 from .heartbeat import worker_status
+from .performance import latest_pilot, recent_real_runs
 from .queue import queue_status
 from .serializers import SystemHealthSerializer
 
 DB_SIZE_CACHE_SECONDS = 60
 GPU_CACHE_SECONDS = 60
-RECENT_RUNS = 20
 
 
 def home(request):
@@ -50,22 +50,24 @@ def database_health() -> dict:
     return {"status": "ok", "engine": f"PostgreSQL {version}", "latency_ms": latency_ms, "size_mb": size_mb}
 
 
-def llm_server_health() -> dict:
+def llm_server_health(recent_runs: dict | None) -> dict:
     """The generator server's state.
 
     The reachability comes from the server itself, and the throughput comes
-    from the runs the app already made, so the numbers on the health page are
-    measured rather than estimated.
+    from the real runs the app already made, so the numbers on the health
+    page are measured rather than estimated. Mock runs report a scripted
+    token count, so they never count.
 
     While the app runs on the mock pipeline there is no generator to talk to,
     and the page says so instead of probing a server that nobody needs.
     """
+    tokens_per_second = recent_runs["tokens_per_second"] if recent_runs else None
     if str(getattr(settings, "PIPELINE_MODE", "mock")) != "real":
         return {
             "status": "not_started",
             "model": None,
             "base_url": settings.LLM_SERVER_URL,
-            "tokens_per_second": _measured_tokens_per_second(),
+            "tokens_per_second": tokens_per_second,
         }
 
     from pipeline_adapter.runtime import generator_status
@@ -75,27 +77,8 @@ def llm_server_health() -> dict:
         "status": status["status"],
         "model": status["model"],
         "base_url": status["base_url"],
-        "tokens_per_second": _measured_tokens_per_second(),
+        "tokens_per_second": tokens_per_second,
     }
-
-
-def _measured_tokens_per_second() -> float | None:
-    """The mean generation speed of the most recent runs."""
-    from apps.tutor.models import PipelineRun
-
-    runs = list(
-        PipelineRun.objects.filter(status=PipelineRun.Status.SUCCEEDED)
-        .exclude(latency_ms=0)
-        .order_by("-finished_at")[:RECENT_RUNS]
-        .values("tokens_out", "latency_ms")
-    )
-    if not runs:
-        return None
-    total_tokens = sum(run["tokens_out"] or 0 for run in runs)
-    total_ms = sum(run["latency_ms"] or 0 for run in runs)
-    if total_ms <= 0:
-        return None
-    return round(total_tokens / (total_ms / 1000.0), 2)
 
 
 def _read_gpu() -> dict | None:
@@ -137,12 +120,13 @@ def _read_gpu() -> dict | None:
 
 
 class HealthView(APIView):
-    """Database, worker heartbeat, queue and LLM server status."""
+    """Database, worker heartbeat, queue, LLM server status and measured generator performance."""
 
     permission_classes = [role_required(User.Role.RESEARCHER)]
 
     @extend_schema(responses=SystemHealthSerializer)
     def get(self, request):
+        recent_runs = recent_real_runs()
         return Response(
             {
                 # "mock" tells the frontend the values are simulated (its in-browser mock API).
@@ -150,8 +134,9 @@ class HealthView(APIView):
                 "mock": False,
                 "database": database_health(),
                 "worker": worker_status(),
-                "llm_server": llm_server_health(),
+                "llm_server": llm_server_health(recent_runs),
                 "gpu": _read_gpu(),
                 "queue": queue_status(),
+                "performance": {"pilot": latest_pilot(), "recent_runs": recent_runs},
             }
         )

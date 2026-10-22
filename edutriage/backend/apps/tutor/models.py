@@ -94,6 +94,8 @@ class PipelineRun(models.Model):
         ordering = ["-queued_at", "-id"]
         indexes = [
             models.Index(fields=["status", "queued_at"]),
+            # The health page's 5 s poll reads the latest finished runs (plan Phase 9 hot spot).
+            models.Index(fields=["status", "finished_at"]),
         ]
 
     def __str__(self):

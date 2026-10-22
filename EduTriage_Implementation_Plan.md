@@ -748,17 +748,19 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 - [x] Repair actions and the control loop with budget B; the ten §7.2 ablations are registered systems
 - [x] Baselines B1–B9 in `edutriage_core/baselines`, each passing the contract test (against the stub server)
 - [ ] Switch the pipeline mode setting to `real`; real signals appear in the inspector — needs the GPU server running
-- [ ] Measure tokens/s, VRAM and latency on the laptop and show them on the health page — measured by `pilot_generator` on 22 Oct 2026 (about 54 tokens/s, 1.8 s per draft, 2.5 GB VRAM); not yet shown on the health page
+- [x] Measure tokens/s, VRAM and latency on the laptop and show them on the health page — measured by `pilot_generator` on 22 Oct 2026 (about 54 tokens/s, 1.8 s per draft, 2.5 GB VRAM); the health page's "Measured performance" panel shows the newest pilot next to the proposal's estimates, plus the last 20 real runs (Phase 9 guide)
 
 **Done when:** a student question runs through the real EduTriage pipeline on the GPU, and the inspector shows real signals, triage decisions and the gate score.
 
 ### Phase 9 — Experiments, hardening and demo (research weeks 7–12)
 
-- [ ] Run the main experiments, ablations and scale study (from the UI or with `run_experiment` overnight)
-- [ ] Nightly `pg_dump` backups (plus one before every major run) and CSV exports of finished experiments
-- [ ] Fix performance hot spots (indexes on result filters, trimming trace payloads)
-- [ ] Human evaluation in the annotation tool (response rating, judge validation)
-- [ ] Demo polish: seed data, a 2–3 minute demo video, screenshots of the inspector and compare pages for the paper
+The build work and the run order are in [`edutriage/docs/phase-9-implementation-guide.md`](edutriage/docs/phase-9-implementation-guide.md).
+
+- [ ] Run the main experiments, ablations and scale study (from the UI or with `run_experiment` overnight) — the run order (stages 0–10) is in the Phase 9 guide; it waits for the review campaign and the research-ready gate
+- [x] Nightly `pg_dump` backups (plus one before every major run) and CSV exports of finished experiments — `run_experiment --research` backs up first and refuses to run without a dump; `scripts\nightly_archive.cmd` (backup + `archive_experiments`) is registered with `register_nightly_archive.ps1`; `export_research_report --csv-dir` writes the paper's tables as CSV with experiment UUIDs on every row
+- [x] Fix performance hot spots (indexes on result filters, trimming trace payloads) — the N+1 queries on the polled experiment list and queue are gone, polled endpoints no longer load the ~10 KB runtime provenance, and the health page's run query has an index. Stored trace payloads are kept: calibration and the human study read them (decision in the guide)
+- [ ] Human evaluation in the annotation tool (response rating, judge validation) — the tool is built (`prepare_human_study`, α/κ in the report); the ratings wait for the TEST runs
+- [ ] ~~Demo polish: seed data, a 2–3 minute demo video, screenshots of the inspector and compare pages for the paper~~ — dropped on 22 Oct 2026: Phase 9 targets the real research system only
 
 **Done when:** every number in the paper can be traced to an experiment in the app and exported as CSV.
 

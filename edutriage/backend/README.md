@@ -233,7 +233,10 @@ The NLI/LLM judge is a Phase 8 decision; until then the rule-based judge keeps t
 | --- | --- |
 | `seed_demo` | Demo users, textbooks, corpus versions, systems, datasets |
 | `run_huey` | The queue worker (one thread) with a heartbeat |
-| `run_experiment` | Run an experiment by id, or by system key + dataset, with resume support |
+| `run_experiment` | Run an experiment by id, or by system key + dataset, with resume support; `--research` runs back up the database first (`--no-backup` skips it) |
+| `archive_experiments` | Write every succeeded experiment's `results.csv`, `metrics.json` and `experiment.json` to `data\exports\experiments\` (never rewrites) |
+
+The research commands (collection, training, calibration, evaluation, reports) are documented in [`docs/research-ready-runbook.md`](../docs/research-ready-runbook.md); their order is in [`docs/phase-9-implementation-guide.md`](../docs/phase-9-implementation-guide.md).
 
 ## Conventions
 
@@ -293,7 +296,13 @@ npx playwright test
 powershell -ExecutionPolicy Bypass -File ..\scripts\backup_db.ps1
 ```
 
-Schedule it nightly in Windows Task Scheduler, and run it by hand before every major experiment.
+`..\scripts\nightly_archive.cmd` runs this backup and then `manage.py archive_experiments`, logging to `data\backups\nightly.log`. Register it once with Task Scheduler (daily at 02:30; `-At 03:00` to change, `-Remove` to undo):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ..\scripts\register_nightly_archive.ps1
+```
+
+`run_experiment --research` takes its own dump before it writes anything (`data\backups\pre-run\`, never pruned by the nightly rotation) and refuses to start if `pg_dump` fails; the dump's name goes into the experiment's notes. It finds `pg_dump.exe` through `PG_BIN` in `.env`.
 
 To restore, check the result in a scratch database first, then restore over the live one:
 

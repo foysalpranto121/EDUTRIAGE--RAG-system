@@ -144,7 +144,8 @@ def test_the_health_payload_has_the_frontend_shape(client_for):
 
     body = client.get("/api/v1/system/health/").json()
 
-    assert set(body) == {"mock", "database", "worker", "llm_server", "gpu", "queue"}
+    assert set(body) == {"mock", "database", "worker", "llm_server", "gpu", "queue", "performance"}
+    assert set(body["performance"]) == {"pilot", "recent_runs"}
     assert set(body["database"]) == {"status", "engine", "latency_ms", "size_mb"}
     assert set(body["worker"]) == {"status", "last_heartbeat", "concurrency"}
     assert set(body["llm_server"]) == {"status", "model", "base_url", "tokens_per_second"}

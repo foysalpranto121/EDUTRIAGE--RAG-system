@@ -29,7 +29,10 @@ def queue_status() -> dict:
     running = None
     waiting: list[dict] = []
 
-    run = PipelineRun.objects.filter(status=PipelineRun.Status.RUNNING).order_by("queued_at").first()
+    # The health page polls every 5 s: read the question text with the run, and leave the
+    # ~10 KB runtime provenance of each run on disk.
+    runs = PipelineRun.objects.select_related("question").defer("runtime_provenance")
+    run = runs.filter(status=PipelineRun.Status.RUNNING).order_by("queued_at").first()
     if run is not None:
         kind = "question" if run.question_id else "experiment_batch"
         label = (run.question.text if run.question_id else run.system_name) or "Pipeline run"
@@ -39,9 +42,7 @@ def queue_status() -> dict:
     if running is None and experiment is not None:
         running = _job(experiment.id, "experiment_batch", experiment.name, experiment.created_at)
 
-    for queued_run in PipelineRun.objects.filter(status=PipelineRun.Status.QUEUED).order_by("queued_at")[
-        :MAX_WAITING
-    ]:
+    for queued_run in runs.filter(status=PipelineRun.Status.QUEUED).order_by("queued_at")[:MAX_WAITING]:
         kind = "question" if queued_run.question_id else "experiment_batch"
         label = (
             queued_run.question.text if queued_run.question_id else queued_run.system_name

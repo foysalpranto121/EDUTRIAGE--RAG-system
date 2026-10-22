@@ -1,11 +1,11 @@
-import { Cpu, Database, ListOrdered, Server, Workflow } from "lucide-react";
+import { Cpu, Database, Gauge, ListOrdered, Server, Workflow } from "lucide-react";
 import { useHealth } from "@/api/queries";
-import type { QueueJob } from "@/api/types";
+import type { PilotMeasurement, QueueJob, RecentRunsPerformance } from "@/api/types";
 import { usePageMeta } from "@/app/page-meta";
 import { PageContainer } from "@/app/layout";
 import { Badge } from "@/components/ui/badge";
 import { Callout, EmptyState, KeyValue, PageHeader, Progress, Skeleton, StatusDot } from "@/components/ui/misc";
-import { cn, formatNumber, timeAgo } from "@/lib/utils";
+import { cn, formatMs, formatNumber, formatPercent, timeAgo } from "@/lib/utils";
 
 function Panel({ icon: Icon, title, status, children }: { icon: typeof Cpu; title: string; status: { tone: "green" | "amber" | "red" | "gray"; label: string }; children: React.ReactNode }) {
   return (
@@ -45,6 +45,75 @@ function JobRow({ job, running }: { job: QueueJob; running?: boolean }) {
       </div>
       <Badge tone={job.priority === "high" ? "blue" : "gray"}>{job.priority === "high" ? "High priority" : "Normal"}</Badge>
     </li>
+  );
+}
+
+function range(values: [number, number] | null, unit: string) {
+  return values ? `proposal ${values[0]}–${values[1]} ${unit}` : null;
+}
+
+function Measured({ value, note }: { value: string; note?: string | null }) {
+  return (
+    <span className="tabular">
+      {value}
+      {note && <span className="ml-2 text-xs font-normal text-muted-foreground">{note}</span>}
+    </span>
+  );
+}
+
+function PilotFigures({ pilot }: { pilot: PilotMeasurement | null }) {
+  if (!pilot) {
+    return (
+      <p className="text-[13px] text-muted-foreground">
+        No pilot yet. With the generator server running, run <span className="font-mono text-xs">manage.py pilot_generator --rounds 3 --attest</span>.
+      </p>
+    );
+  }
+  const vramGb = pilot.peak_vram_mb != null ? pilot.peak_vram_mb / 1024 : null;
+  return (
+    <div className="grid gap-3">
+      <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
+        {pilot.model ?? "Unknown model"}
+        <Badge tone={pilot.attested ? "green" : "amber"}>{pilot.attested ? "Weights attested" : "Not attested"}</Badge>
+      </p>
+      <KeyValue
+        items={[
+          {
+            label: "Generated tokens/s",
+            value: <Measured value={formatNumber(pilot.generated_tokens_per_second, 1)} note={range(pilot.estimate_tokens_per_second, "tokens/s")} />,
+          },
+          { label: "Draft latency p50 · p95", value: <Measured value={`${formatMs(pilot.draft_latency_p50_ms)} · ${formatMs(pilot.draft_latency_p95_ms)}`} /> },
+          {
+            label: "Peak VRAM (device)",
+            value: <Measured value={vramGb != null ? `${formatNumber(vramGb, 2)} GB` : "—"} note={range(pilot.estimate_vram_gb, "GB")} />,
+          },
+          { label: "Calls", value: <Measured value={`${formatNumber(pilot.calls)} · ${formatNumber(pilot.errors)} errors · ${formatPercent(pilot.json_valid_rate, 0)} valid JSON`} /> },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground">
+        {pilot.date ?? "Undated"} · llama.cpp {pilot.build ?? "unknown build"} · <span className="font-mono">{pilot.file}</span>. A pilot measurement, not a benchmark result.
+      </p>
+    </div>
+  );
+}
+
+function RecentRunFigures({ runs }: { runs: RecentRunsPerformance | null }) {
+  if (!runs) {
+    return <p className="text-[13px] text-muted-foreground">No real-pipeline runs yet. Mock runs are not counted.</p>;
+  }
+  return (
+    <div className="grid gap-3">
+      <KeyValue
+        items={[
+          { label: "Latency p50 · p95", value: <Measured value={`${formatMs(runs.latency_p50_ms)} · ${formatMs(runs.latency_p95_ms)}`} /> },
+          { label: "Throughput", value: <Measured value={runs.tokens_per_second != null ? `${formatNumber(runs.tokens_per_second, 1)} tokens/s` : "—"} /> },
+          { label: "Peak VRAM (device)", value: <Measured value={runs.peak_vram_mb != null ? `${formatNumber(runs.peak_vram_mb)} MB` : "Not measured"} /> },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground">
+        The last {runs.n} successful real runs, end to end: retrieval, verifiers and repairs included, so throughput is below the generator's own speed.
+      </p>
+    </div>
   );
 }
 
@@ -103,7 +172,7 @@ export default function SystemHealthPage() {
                 items={[
                   { label: "Endpoint", value: <span className="font-mono text-xs">{data.llm_server.base_url}</span> },
                   { label: "Model", value: data.llm_server.model ?? "—" },
-                  { label: "Throughput", value: data.llm_server.tokens_per_second ? `${data.llm_server.tokens_per_second} tokens/s` : "—" },
+                  { label: "Throughput (real runs)", value: data.llm_server.tokens_per_second ? `${data.llm_server.tokens_per_second} tokens/s` : "—" },
                 ]}
               />
               {data.llm_server.status === "not_started" && (
@@ -124,6 +193,22 @@ export default function SystemHealthPage() {
               )}
             </Panel>
           </div>
+          <section className="mt-4 rounded-lg border border-border bg-background p-5 shadow-sm" aria-labelledby="measured-performance">
+            <h2 id="measured-performance" className="mb-4 flex items-center gap-2 text-[15px] font-semibold">
+              <Gauge className="size-4 text-muted-foreground" />
+              Measured performance
+            </h2>
+            <div className="grid gap-6 md:grid-cols-2">
+              <div>
+                <h3 className="mb-3 text-[13px] font-semibold text-muted-foreground">Generator pilot</h3>
+                <PilotFigures pilot={data.performance?.pilot ?? null} />
+              </div>
+              <div>
+                <h3 className="mb-3 text-[13px] font-semibold text-muted-foreground">Recent real runs</h3>
+                <RecentRunFigures runs={data.performance?.recent_runs ?? null} />
+              </div>
+            </div>
+          </section>
           <section className="mt-4 rounded-lg border border-border bg-background p-5 shadow-sm">
             <h2 className="mb-2 flex items-center gap-2 text-[15px] font-semibold">
               <ListOrdered className="size-4 text-muted-foreground" />

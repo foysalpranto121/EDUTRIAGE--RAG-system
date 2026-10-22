@@ -8,6 +8,10 @@ Runs in the foreground, so no worker is needed:
 With --staged-evaluation the run only generates; score it afterwards with
 evaluate_experiment (judge stage, then score stage), so the generator, the
 offline judge and the evaluators never need to be loaded together.
+
+A --research run first backs up the database (plan §7.7: one dump before
+every major run) and refuses to start if the backup fails; --no-backup
+skips it deliberately.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.research.models import Dataset, Experiment, SystemConfig
+from apps.system.backup import BackupError, backup_database
 from pipeline_adapter.experiment_runner import run_experiment
 
 
@@ -52,9 +57,24 @@ class Command(BaseCommand):
         parser.add_argument(
             "--generator", help="Recorded generator model; defaults to configured real model."
         )
+        parser.add_argument(
+            "--no-backup", action="store_true", help="Skip the database backup a --research run takes first."
+        )
 
     def handle(self, *args, **options):
         experiment_id = options.get("experiment")
+        # Back up before anything is written, so a failed backup leaves no draft experiment behind.
+        backup = None
+        if options["research"] and not options["no_backup"]:
+            subject = options.get("system") or f"experiment-{str(experiment_id or '')[:8]}"
+            try:
+                backup = backup_database(f"before-{subject}-{options['purpose']}")
+            except BackupError as exc:
+                raise CommandError(
+                    f"{exc}. A research run starts only after a database backup: check PG_BIN in "
+                    "backend\\.env, or pass --no-backup to run without one."
+                ) from exc
+            self.stdout.write(f"Backup written: {backup}")
         if experiment_id:
             try:
                 experiment = Experiment.objects.get(pk=uuid.UUID(str(experiment_id)))
@@ -101,6 +121,10 @@ class Command(BaseCommand):
             if options.get("corpus"):
                 experiment.corpus_version_id = int(options["corpus"])
             experiment.save()
+
+        if backup is not None:
+            experiment.notes = f"{experiment.notes}\nPre-run backup: {backup.name}".strip()
+            experiment.save(update_fields=["notes"])
 
         if options.get("reset"):
             experiment.item_results.all().delete()

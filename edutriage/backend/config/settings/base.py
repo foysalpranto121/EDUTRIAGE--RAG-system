@@ -95,6 +95,8 @@ DATABASES = {
     }
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# Folder holding pg_dump.exe for the pre-run research backups (plan §7.7); empty means it is on PATH.
+PG_BIN = env("PG_BIN", default="")
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [

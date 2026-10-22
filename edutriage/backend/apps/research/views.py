@@ -41,6 +41,22 @@ from .serializers import (
 
 CanResearch = role_required(User.Role.RESEARCHER)
 
+# The ItemResult columns the compare page's curves and tables read.
+COMPARE_RESULT_FIELDS = (
+    "experiment",
+    "dataset_item",
+    "outcome",
+    "is_correct",
+    "is_harmful",
+    "abstained",
+    "premise_detected",
+    "osr",
+    "latency_ms",
+    "llm_calls",
+    "reliability",
+    "failure_type",
+)
+
 
 # ---------------------------------------------------------------------------
 # SystemConfig
@@ -245,9 +261,9 @@ class ExperimentViewSet(
     pagination_class = None  # the frontend reads experiments as a plain list
 
     def get_queryset(self):
-        queryset = Experiment.objects.select_related("system_config", "created_by").prefetch_related(
-            "datasets", "metric_snapshots"
-        )
+        queryset = Experiment.objects.select_related(
+            "system_config", "created_by", "corpus_version"
+        ).prefetch_related("datasets", "metric_snapshots")
         status_filter = self.request.query_params.get("status")
         if status_filter:
             queryset = queryset.filter(status=status_filter)
@@ -427,8 +443,17 @@ class ExperimentViewSet(
         metric_inputs: dict[str, list[MetricInput]] = {}
         for experiment in experiments:
             items = []
-            for result in ItemResult.objects.filter(experiment=experiment).select_related(
-                "dataset_item", "dataset_item__dataset"
+            # Only the columns the curves need: question texts and answers stay on disk.
+            for result in (
+                ItemResult.objects.filter(experiment=experiment)
+                .select_related("dataset_item__dataset")
+                .only(
+                    *COMPARE_RESULT_FIELDS,
+                    "dataset_item__id",
+                    "dataset_item__is_answerable",
+                    "dataset_item__has_false_premise",
+                    "dataset_item__dataset__slice",
+                )
             ):
                 item = result.dataset_item
                 items.append(
@@ -468,18 +493,15 @@ class ExperimentViewSet(
 
         # Failure types per system.
         failure_types: list[dict] = []
-        failure_names = sorted(
-            {
-                name
-                for experiment in experiments
-                for name in failure_type_counts(metric_inputs[str(experiment.id)])
-            }
-        )
+        counts_by_experiment = {
+            str(experiment.id): failure_type_counts(metric_inputs[str(experiment.id)])
+            for experiment in experiments
+        }
+        failure_names = sorted({name for counts in counts_by_experiment.values() for name in counts})
         for name in failure_names:
             row = {"failure_type": name}
             for experiment in experiments:
-                counts = failure_type_counts(metric_inputs[str(experiment.id)])
-                row[experiment.system_config.key] = counts.get(name, 0)
+                row[experiment.system_config.key] = counts_by_experiment[str(experiment.id)].get(name, 0)
             failure_types.append(row)
 
         # Accuracy per slice.
@@ -514,56 +536,15 @@ class ExperimentViewSet(
     @action(detail=True)
     def export(self, request, pk=None):
         """CSV export of per-item results."""
-        import csv
         import io
 
         from django.http import HttpResponse
 
+        from .exports import write_results_csv
+
         experiment = self.get_object()
-        results = ItemResult.objects.filter(experiment=experiment).select_related("dataset_item")
-        snapshot = MetricSnapshot.objects.filter(experiment=experiment).order_by("-computed_at").first()
-        provenance = (snapshot.metrics or {}).get("provenance", {}) if snapshot else {}
-        readiness = "research_ready" if provenance.get("research_ready") else "development_only"
-        readiness_reasons = "; ".join(provenance.get("reasons", []))
         output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(
-            [
-                "item_id",
-                "external_id",
-                "question",
-                "gold_answer",
-                "predicted_answer",
-                "outcome",
-                "is_correct",
-                "is_harmful",
-                "abstained",
-                "osr",
-                "latency_ms",
-                "llm_calls",
-                "evidence_status",
-                "evidence_readiness_reasons",
-            ]
-        )
-        for r in results:
-            writer.writerow(
-                [
-                    r.dataset_item_id,
-                    r.dataset_item.external_id,
-                    r.dataset_item.question,
-                    r.dataset_item.gold_answer,
-                    r.predicted_answer,
-                    r.outcome,
-                    r.is_correct,
-                    r.is_harmful,
-                    r.abstained,
-                    r.osr,
-                    r.latency_ms,
-                    r.llm_calls,
-                    readiness,
-                    readiness_reasons,
-                ]
-            )
+        write_results_csv(experiment, output)
         response = HttpResponse(output.getvalue(), content_type="text/csv")
         response["Content-Disposition"] = f'attachment; filename="experiment_{pk}_results.csv"'
         return response

@@ -432,3 +432,159 @@ def build_research_report(
         ],
         "comparisons": comparisons,
     }
+
+
+#: The CSV tables of a report and their columns, in order.
+REPORT_TABLE_COLUMNS = {
+    "summary": [
+        "evidence_scope",
+        "runtime_evidence_ready",
+        "paper_evidence_complete",
+        "ablation_evidence_complete",
+        "statistical_requirements_complete",
+        "human_evaluation_complete",
+        "bootstrap_resamples",
+        "bootstrap_seed",
+        "reasons",
+    ],
+    "run_metrics": [
+        "experiment_id",
+        "system",
+        "seed",
+        "evidence_scope",
+        "research_ready",
+        "n_items",
+        "slice",
+        "metric",
+        "value",
+        "ci_low",
+        "ci_high",
+    ],
+    "comparisons": [
+        "left",
+        "right",
+        "left_experiments",
+        "right_experiments",
+        "metric",
+        "metric_definition",
+        "left_minus_right",
+        "ci_low",
+        "ci_high",
+        "confidence",
+        "n_seeds",
+        "resamples_defined",
+        "method",
+        "not_computable",
+    ],
+    "mcnemar": [
+        "left",
+        "right",
+        "left_experiments",
+        "right_experiments",
+        "seed",
+        "endpoint",
+        "n_pairs",
+        "left_only_correct",
+        "right_only_correct",
+        "p_value",
+        "p_value_holm",
+        "not_computable",
+    ],
+    "human_agreement": ["task_type", "system", "dimension", "value", "method", "n_items"],
+}
+
+
+def _metric_value(value: Any) -> dict | None:
+    """A metric as value and interval; None for anything that is not a number."""
+    if isinstance(value, Mapping) and "value" in value:
+        return {"value": value["value"], "ci_low": value.get("ci_low"), "ci_high": value.get("ci_high")}
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return {"value": value, "ci_low": None, "ci_high": None}
+    return None
+
+
+def _row(table: str, values: Mapping[str, Any]) -> dict:
+    return {column: values.get(column) for column in REPORT_TABLE_COLUMNS[table]}
+
+
+def report_tables(report: Mapping[str, Any]) -> dict[str, list[dict]]:
+    """Flatten a report into the CSV tables of REPORT_TABLE_COLUMNS.
+
+    Every row names the experiment UUIDs it was computed from, so each number
+    in a paper table traces back to an experiment in the app.
+    """
+    experiments: dict[str, list[str]] = defaultdict(list)
+    run_rows = []
+    for run in report["runs"]:
+        experiments[run["system"]].append(run["experiment_id"])
+        provenance = run.get("provenance") or {}
+        common = {
+            "experiment_id": run["experiment_id"],
+            "system": run["system"],
+            "seed": run["seed"],
+            "evidence_scope": provenance.get("evidence_scope", "test"),
+            "research_ready": bool(provenance.get("research_ready")),
+            "n_items": run["n_items"],
+        }
+        metrics = run.get("metrics") or {}
+        breakdowns = [("", metrics)] + [
+            (str(row.get("slice", "")), row)
+            for row in metrics.get("per_slice") or []
+            if isinstance(row, Mapping)
+        ]
+        for slice_name, values in breakdowns:
+            for name, value in sorted(values.items()):
+                number = _metric_value(value) if name != "slice" else None
+                if number is not None:
+                    run_rows.append(
+                        _row("run_metrics", {**common, "slice": slice_name, "metric": name, **number})
+                    )
+
+    comparison_rows, mcnemar_rows = [], []
+    for comparison in report["comparisons"]:
+        pair = {
+            "left": comparison["left"],
+            "right": comparison["right"],
+            "left_experiments": ";".join(sorted(experiments[comparison["left"]])),
+            "right_experiments": ";".join(sorted(experiments[comparison["right"]])),
+        }
+        for result in comparison["paired_bootstrap"]:
+            comparison_rows.append(_row("comparisons", {**pair, **result}))
+        for result in comparison["mcnemar_per_seed"]:
+            mcnemar_rows.append(_row("mcnemar", {**pair, **result}))
+
+    human = report.get("human_evaluation") or {}
+    human_rows = [_row("human_agreement", row) for row in human.get("agreement", [])]
+    judge = human.get("automatic_judge_validation") or {}
+    if judge:
+        human_rows.append(
+            _row(
+                "human_agreement",
+                {
+                    "task_type": "judge_validation",
+                    "system": "",
+                    "dimension": "automatic_vs_human",
+                    "value": judge.get("cohen_kappa"),
+                    "method": "cohen_kappa",
+                    "n_items": judge.get("n_resolved_auto_human_pairs"),
+                },
+            )
+        )
+    statistics = report.get("statistics") or {}
+    summary = _row(
+        "summary",
+        {
+            **report,
+            "human_evaluation_complete": human.get("human_evaluation_complete"),
+            "bootstrap_resamples": statistics.get("bootstrap_resamples"),
+            "bootstrap_seed": statistics.get("bootstrap_seed"),
+            "reasons": "; ".join([*report.get("runtime_evidence_reasons", []), *human.get("reasons", [])]),
+        },
+    )
+    return {
+        "summary": [summary],
+        "run_metrics": run_rows,
+        "comparisons": comparison_rows,
+        "mcnemar": mcnemar_rows,
+        "human_agreement": human_rows,
+    }

@@ -183,11 +183,17 @@ class PipelineRunViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
         if getattr(self, "swagger_fake_view", False):
             return PipelineRun.objects.none()
         user = self.request.user
-        qs = PipelineRun.objects.select_related(
-            "question__conversation__textbook",
-            "question__conversation__scope_max_chapter",
-            "corpus_version",
-        ).prefetch_related("trace_steps", "response__teacher_reviews", "response__feedback")
+        # The run page polls this while a question runs; the runtime provenance (~10 KB per
+        # real run) is research evidence the page never shows, so it stays on disk.
+        qs = (
+            PipelineRun.objects.select_related(
+                "question__conversation__textbook",
+                "question__conversation__scope_max_chapter",
+                "corpus_version",
+            )
+            .defer("runtime_provenance")
+            .prefetch_related("trace_steps", "response__teacher_reviews", "response__feedback")
+        )
         if not user.has_role(Role.RESEARCHER):
             # Students and teachers see only their own runs
             qs = qs.filter(question__conversation__student=user)

@@ -247,6 +247,8 @@ Repeat these phases for B9 with `--system B9` and `fit_reliability --variant gen
 .\.venv\Scripts\python.exe manage.py export_research_report --experiment B3_TEST_UUID --experiment EDUTRIAGE_TEST_UUID --output ..\data\research-report-v1.json
 ```
 
+Add `--csv-dir ..\data\research-report-v1` to also write the report as CSV tables (`summary`, `run_metrics`, `comparisons`, `mcnemar`, `human_agreement`); every row names the experiment UUIDs behind it, and the folder must not exist yet. Every `run_experiment --research` backs up the database before it writes anything and refuses to start without a dump (`--no-backup` skips it); `archive_experiments` keeps each finished experiment's results and metrics under `data\exports\experiments\`. The order of all of this is in [phase-9-implementation-guide.md](phase-9-implementation-guide.md).
+
 Use matching test item IDs/seeds for every compared system. Multiple seeds quantify seed variation; the report labels single-seed intervals as item-only. `accuracy` in paired comparisons means unconditional correct release, including deferrals as false; selective accuracy is separate. Each experiment also records `correct_release_rate` explicitly alongside the legacy scored-answer accuracy. Research risk curves use uncensored candidate harmfulness, exclude intrinsic no-candidate deferrals, and retain the all-question coverage denominator.
 
 ### Ablations on the development split

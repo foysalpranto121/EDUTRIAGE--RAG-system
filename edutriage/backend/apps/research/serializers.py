@@ -228,7 +228,9 @@ class ExperimentSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.DictField(allow_null=True))
     def get_metrics(self, obj):
-        snapshot = obj.metric_snapshots.order_by("-computed_at").first()
+        # .all() reads the list view's prefetch; .order_by() would query once per experiment.
+        snapshots = list(obj.metric_snapshots.all())
+        snapshot = max(snapshots, key=lambda row: (row.computed_at, row.id), default=None)
         return snapshot.metrics if snapshot else None
 
     @extend_schema_field(serializers.IntegerField(allow_null=True))
