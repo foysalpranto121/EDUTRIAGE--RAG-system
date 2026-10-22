@@ -112,6 +112,7 @@ def _align_identity(artifacts):
         ),
         "package_versions": {name: version(name) for name in ("torch", "transformers", "nltk")},
         "batch_size": getattr(settings, "EVALUATION_ALIGN_BATCH_SIZE", 1),
+        "device": str(getattr(settings, "EVALUATION_ALIGN_DEVICE", "cpu")),
     }
 
 

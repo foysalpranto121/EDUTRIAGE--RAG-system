@@ -6,10 +6,14 @@ export that ``manage.py validate_evaluator`` compares against the local adapter.
 
 Execution notes recorded in the export:
 
-* The checkpoint is read with ``torch.load(mmap=True)`` instead of Lightning's
-  buffered read of the same file: the 4.9 GB file (weights plus optimizer
-  state) does not fit in this laptop's memory otherwise. The loaded tensors
-  are identical; only how the bytes reach memory changes.
+* Lightning loads a weights-only copy of the official checkpoint
+  (slim_checkpoint.py: state dict, hyper-parameters and Lightning version;
+  the 4.9 GB official file also holds optimizer state) through
+  ``torch.load(mmap=True)``: with two RoBERTa-large copies built while the
+  checkpoint is mapped, the official file exceeds this laptop's memory. The
+  export refuses to run unless every loaded tensor has the digest the copy's
+  sidecar recorded from the official file, and it records the official
+  file's SHA-256 as the checkpoint identity.
 * Upstream builds the network from pretrained RoBERTa weights and then loads
   the checkpoint's state dict over them, so the hub weights are only an
   initialisation. The tokenizer and config come from a hub snapshot whose
@@ -79,7 +83,10 @@ def main():
         "--upstream", type=Path, required=True, help="The cloned yuh-zha/AlignScore repository."
     )
     parser.add_argument("--cases", type=Path, required=True)
-    parser.add_argument("--checkpoint", type=Path, required=True, help="AlignScore-large.ckpt")
+    parser.add_argument("--checkpoint", type=Path, required=True, help="The official AlignScore-large.ckpt")
+    parser.add_argument(
+        "--weights-only", type=Path, required=True, help="slim_checkpoint.py's copy (with its .json sidecar)."
+    )
     parser.add_argument("--base-model", type=Path, required=True, help="The local roberta-large directory.")
     parser.add_argument(
         "--hub-snapshot", type=Path, required=True, help="Hub roberta-large snapshot passed to upstream."
@@ -116,11 +123,23 @@ def main():
     import pytorch_lightning.core.saving as saving
     from alignscore import AlignScore
 
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # this folder's slim_checkpoint (run with -I)
+    from slim_checkpoint import state_dict_sha256
+
+    sidecar = json.loads(options.weights_only.with_suffix(".json").read_text(encoding="utf-8"))
+    official_sha256 = file_sha256(options.checkpoint)
+    if sidecar["source_sha256"] != official_sha256:
+        raise SystemExit("The weights-only copy was not made from this official checkpoint")
+    if file_sha256(options.weights_only) != sidecar["weights_only_sha256"]:
+        raise SystemExit("The weights-only copy changed after it was written")
     loads = []
 
     def mmap_load(path_or_url, map_location=None):
         loads.append(str(path_or_url))
-        return torch.load(str(path_or_url), map_location=map_location, mmap=True)
+        checkpoint = torch.load(str(path_or_url), map_location=map_location, mmap=True)
+        if state_dict_sha256(checkpoint["state_dict"]) != sidecar["state_dict_sha256"]:
+            raise SystemExit("Loaded tensors differ from the official checkpoint's tensors")
+        return checkpoint
 
     saving.pl_load = mmap_load
 
@@ -129,11 +148,11 @@ def main():
         model=str(options.hub_snapshot),
         batch_size=options.batch_size,
         device="cpu",
-        ckpt_path=str(options.checkpoint),
+        ckpt_path=str(options.weights_only),
         evaluation_mode="nli_sp",
         verbose=False,
     )
-    if loads != [str(options.checkpoint)]:
+    if loads != [str(options.weights_only)]:
         raise SystemExit(f"Expected one memory-mapped checkpoint load, saw {loads}")
     scores = scorer.score(
         contexts=[case["context"] for case in cases], claims=[case["claim"] for case in cases]
@@ -158,7 +177,14 @@ def main():
             "source_revision": git(options.upstream, "rev-parse", "HEAD"),
             "source_code_sha256": source_digest.hexdigest(),
             "source_files_sha256": {path.name: file_sha256(path) for path in source_files},
-            "checkpoint_sha256": file_sha256(options.checkpoint),
+            "checkpoint_sha256": official_sha256,
+            "checkpoint_as_loaded": {
+                "weights_only_sha256": sidecar["weights_only_sha256"],
+                "state_dict_sha256": sidecar["state_dict_sha256"],
+                "state_dict_tensors": sidecar["state_dict_tensors"],
+                "dropped_keys": sidecar["dropped_keys"],
+                "verified": "every loaded tensor matched the official checkpoint's digest",
+            },
             "base_model_sha256": directory_fingerprint(options.base_model),
             "base_model_files_verified_identical": list(TOKENIZER_FILES),
             "pretrained_initialisation": {
@@ -167,7 +193,7 @@ def main():
                 "note": "Initial RoBERTa weights; upstream loads the checkpoint state dict over them.",
             },
             "sentence_tokenizer_sha256": directory_fingerprint(punkt),
-            "checkpoint_loading": "torch.load(mmap=True) in place of Lightning's buffered read of the same file",
+            "checkpoint_loading": "weights-only copy via torch.load(mmap=True) in place of Lightning's read",
             "package_versions": {name: version(name) for name in PACKAGES},
             "runtime": {
                 "python": platform.python_version(),

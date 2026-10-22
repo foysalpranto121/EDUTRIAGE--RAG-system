@@ -40,6 +40,7 @@ from edutriage_core.verification.checks import build_verifier
 logger = logging.getLogger(__name__)
 
 _client: LlamaClient | None = None
+_client_signature: tuple | None = None
 _verifier: Any = None
 _policy: TriagePolicy | None = None
 _policy_signature: tuple | None = None
@@ -48,9 +49,11 @@ _policies: dict = {}
 
 
 def get_client() -> LlamaClient:
-    """The shared llama-server client."""
-    global _client
-    if _client is None:
+    """The shared llama-server client, rebuilt when its settings change."""
+    global _client, _client_signature
+    signature = (settings.LLM_SERVER_URL, settings.LLM_MODEL, settings.LLM_TIMEOUT, settings.LLM_API_KEY)
+    if _client is None or signature != _client_signature:
+        _client_signature = signature
         _client = LlamaClient(
             base_url=settings.LLM_SERVER_URL,
             model=settings.LLM_MODEL,
@@ -572,8 +575,8 @@ def generator_status() -> dict[str, Any]:
 
 def reset_cache() -> None:
     """Forget the cached client, verifier and policy (used by the tests)."""
-    global _client, _verifier, _policy, _policy_signature, _verifier_signature
-    _client = None
+    global _client, _client_signature, _verifier, _policy, _policy_signature, _verifier_signature
+    _client = _client_signature = None
     _verifier = None
     _policy = None
     _policy_signature = _verifier_signature = None

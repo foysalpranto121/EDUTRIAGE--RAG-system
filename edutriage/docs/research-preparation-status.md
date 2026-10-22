@@ -11,11 +11,18 @@ Implementation and preparation are verified below. This is **not a paper-ready r
 | Ablations (§7.2) | All ten registered and runnable; `dev` research purpose; inherit the full method's policy/calibrator/certified λ̂; dev evidence kept apart from test evidence | Run on the 600-question dev subset after training and calibration |
 | B7 / B9 | Separate training paths (unchanged) | Real supervision, trained artifacts, B9 Platt and CRC |
 | Generation | Qwen2.5-3B-Instruct Q4_K_M GGUF hash-verified; llama.cpp b11493 (Windows CUDA 13.4, release digests checked); `scripts\start_llama_server.cmd`; week-1 pilot run on the RTX 3050 Ti (below) | Pilot with full-length retrieval prompts during the first real runs |
-| Verification/evaluation | All verifier and evaluator weights downloaded and hash-checked; internal NLI, MiniCheck claim support and the semantic scope check execute on the GPU in fp16 (fp16 NLI matches fp32 to three decimals); ordinal Krippendorff's α for 1–5 ratings; official AlignScore reference harness (`scripts/alignscore_reference`) | Official AlignScore reference export and validation; evaluator end-to-end check with the 7B judge |
+| Verification/evaluation | All verifier and evaluator weights downloaded and hash-checked; internal NLI, MiniCheck claim support and the semantic scope check execute on the GPU in fp16 (fp16 NLI matches fp32 to three decimals); ordinal Krippendorff's α for 1–5 ratings; official AlignScore reference harness (`scripts/alignscore_reference`) | — (official AlignScore parity validated: max error 7.5 × 10⁻⁷ on 11 cases; evaluation NLI and the 7B judge checked end to end; staged evaluation rehearsed) |
 | Integrity | All-shard GGUF hashing; source/protocol binding; strict attestation; ablation family identity | Retain exact artifacts alongside every experiment |
 | Human study | Blinded task preparation (test evidence only) | Eligible real TEST runs and actual overlapping ratings |
 
 ## Executed checks
+
+Third update (22 October 2026, evening):
+
+- Backend regression suite passed in full, including new tests for the scope index (indexed check equals the on-the-fly check), bounded generator schemas, staged evaluation (staged and inline results identical), staged collection (identical labels), stored judge verdicts, the correctness protocol and the bounded evidence pool. Frontend: TypeScript check, 42 unit tests and the production build passed. Ruff lint and format pass; no missing migrations (`research.0007_staged_evaluation` applied to the live database).
+- `research_preflight` with the research settings lists only research outputs as missing: trained triage policies, reliability calibrators, the B7 router, certified gates and the frozen reviewed release.
+
+Earlier:
 
 - Backend regression suite passed in full (isolated test database), including new tests for the ablations, schema-2 normalization, the shared open book, S3/S4 candidates, review quotas, complete-syllabus freezing, ordinal α and the generator pilot.
 - Frontend: TypeScript check, 37 unit tests and the production build passed.

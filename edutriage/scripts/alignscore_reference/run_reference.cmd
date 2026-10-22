@@ -33,12 +33,17 @@ exit /b 0
 :export
 for /f "usebackq delims=" %%R in ("%HF_HOME%\hub\models--roberta-large\refs\main") do set "SNAPSHOT=%HF_HOME%\hub\models--roberta-large\snapshots\%%R"
 if not defined SNAPSHOT (echo Run "run_reference.cmd setup" first. & exit /b 1)
+set "OFFICIAL=%ROOT%\data\evaluation\alignscore\AlignScore-large.ckpt"
+set "SLIM=%UP%\AlignScore-large.weights-only.ckpt"
+if not exist "%SLIM%" "%ENV%\python.exe" -I "%~dp0slim_checkpoint.py" --checkpoint "%OFFICIAL%" --output "%SLIM%" || exit /b 1
 "%ENV%\python.exe" -I "%~dp0export_reference.py" --upstream "%UP%\AlignScore" --cases "%~dp0cases.json" ^
-  --checkpoint "%ROOT%\data\evaluation\alignscore\AlignScore-large.ckpt" --base-model "%ROOT%\data\evaluation\roberta-large" ^
+  --checkpoint "%OFFICIAL%" --weights-only "%SLIM%" --base-model "%ROOT%\data\evaluation\roberta-large" ^
   --hub-snapshot "%SNAPSHOT%" --nltk-data "%ROOT%\data\evaluation\nltk_data" --output "%EXPORT%"
 exit /b %ERRORLEVEL%
 
 :validate
+rem Validate on the device research scoring uses (part of the evaluator identity).
+if not defined EVALUATION_ALIGN_DEVICE set "EVALUATION_ALIGN_DEVICE=cuda"
 cd /d "%ROOT%\backend"
 ".venv\Scripts\python.exe" manage.py validate_evaluator --reference "%EXPORT%" --output "%ROOT%\data\evaluation\alignscore-validation.json"
 exit /b %ERRORLEVEL%

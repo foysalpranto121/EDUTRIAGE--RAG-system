@@ -75,7 +75,11 @@ REPAIR_SCHEMA: dict[str, Any] = {
     "properties": {
         "short_answer": _TEXT,
         "explanation": {"type": "array", "items": _SENTENCE_SCHEMA, "maxItems": MAX_SENTENCES},
-        "removed_sentence_indexes": {"type": "array", "items": {"type": "integer"}, "maxItems": MAX_SENTENCES},
+        "removed_sentence_indexes": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "maxItems": MAX_SENTENCES,
+        },
     },
     "required": ["short_answer", "explanation"],
     "additionalProperties": False,
@@ -100,7 +104,11 @@ SELF_VERIFY_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "answer_correct": {"type": "boolean"},
-        "unsupported_sentence_indexes": {"type": "array", "items": {"type": "integer"}, "maxItems": MAX_SENTENCES},
+        "unsupported_sentence_indexes": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "maxItems": MAX_SENTENCES,
+        },
         "reason": _REASON,
     },
     "required": ["answer_correct", "unsupported_sentence_indexes"],
