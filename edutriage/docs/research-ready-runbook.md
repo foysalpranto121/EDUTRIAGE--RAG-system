@@ -33,7 +33,7 @@ The observed laptop has approximately 7.4 GiB RAM and a 4 GiB GPU; available RAM
 
 Optional dependencies are in `requirements-research.txt`. Install an appropriate CPU/CUDA PyTorch build for the machine, then the remaining requirements. Record the resolved versions and each model's upstream revision/license; the ranges in the requirements file are not a reproducibility lock. Never enable `trust_remote_code` for unreviewed weights. Runtime model adapters load local files only.
 
-Keep the existing demo `.env` unchanged until real prerequisites are available. `scripts\start_research.cmd` sets the settings below (variables already set in the shell win), starts the generator server if it is not running, then the backend, worker and app in their own windows, and prints the preflight; `start_research.cmd noapp` skips the React app. To set them yourself, use a dedicated research shell/config:
+Keep the existing demo `.env` unchanged until real prerequisites are available. `scripts\start_research.cmd` sets the settings below (variables already set in the shell win), starts the generator server if it is not running, then the backend, worker and app in their own windows, and prints the preflight; `start_research.cmd noapp` skips the React app. With `PIPELINE_MODE=real`, students' questions in the app are answered by EduTriage (with `mock`, by the scripted mock), so the Huey worker must be running; a textbook without a ready corpus searches its newest draft corpus, whose precomputed indexes keep a warm answer to about 5–30 s. To set them yourself, use a dedicated research shell/config:
 
 ```text
 PIPELINE_MODE=real

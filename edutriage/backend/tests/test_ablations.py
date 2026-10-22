@@ -9,7 +9,6 @@ the ablation inherits the full method's parameters, policy and gate.
 from __future__ import annotations
 
 import pytest
-
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.generation import prompts
 from edutriage_core.generation.client import LlamaClient
@@ -343,9 +342,9 @@ def test_a_budget_ablation_overrides_only_the_budget(systems):
 
 @pytest.mark.django_db
 def test_triage_ablations_swap_the_policy(systems):
-    from pipeline_adapter.runtime import build_runtime
-
     from edutriage_core.triage.llm import LlmTriagePolicy
+
+    from pipeline_adapter.runtime import build_runtime
 
     rules = build_runtime(system_key="abl_rules_triage", params={})
     assert rules.policy.provenance()["name"] == "rule_based"
@@ -359,7 +358,6 @@ def test_triage_ablations_swap_the_policy(systems):
 def test_an_ablation_uses_the_full_method_release_threshold(systems):
     from apps.research.models import GateCalibration, SystemConfig
     from pipeline_adapter.runtime import build_runtime
-
     from tests.factories import DatasetFactory
 
     GateCalibration.objects.create(
@@ -441,7 +439,6 @@ def _ablation_run(key, *, split="dev", purpose="dev", checks=None, ran_policy=No
     from apps.curriculum.models import CorpusVersion
     from apps.research.models import ItemResult, SystemConfig
     from apps.tutor.models import PipelineRun
-
     from tests.factories import DatasetFactory, DatasetItemFactory, ExperimentFactory
 
     dataset = DatasetFactory(content_sha256="a" * 64, split=split)
@@ -584,7 +581,6 @@ def test_a_report_refuses_to_mix_dev_and_test_evidence():
 def test_the_corpus_hash_is_cached_until_the_corpus_changes(monkeypatch):
     from apps.curriculum.models import CorpusVersion
     from pipeline_adapter import runtime
-
     from tests.factories import ChunkFactory
 
     chunk = ChunkFactory(text="Plants make sugar.")

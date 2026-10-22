@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from edutriage_core.contract.schemas import PipelineInput, PipelineScope, PipelineSystem
 from edutriage_core.generation.client import Completion, LLMError
 from edutriage_core.generation.schemas import ALL_SCHEMAS
