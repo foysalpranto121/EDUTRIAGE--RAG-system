@@ -205,6 +205,8 @@ def test_archive_writes_results_metrics_and_identity(settings, tmp_path, finishe
     metrics = json.loads((folder / "metrics.json").read_text(encoding="utf-8"))
     assert metrics["metrics"]["accuracy"]["value"] == 1.0
     assert metrics["snapshot_id"] == snapshot.id
+    assert metrics["evidence_status"] == "development_only"
+    assert metrics["evidence_readiness_reasons"] == ["mock_pipeline"]
     identity = json.loads((folder / "experiment.json").read_text(encoding="utf-8"))
     assert identity["id"] == str(finished_experiment.id)
     assert identity["system"]["key"] == "B5"
@@ -225,6 +227,22 @@ def test_archive_never_rewrites_and_keeps_every_rescoring(settings, tmp_path, fi
         p.name for p in (tmp_path / "exports" / "experiments" / str(finished_experiment.id)).iterdir()
     )
     assert len(folders) == 2
+
+
+def test_a_crashed_archive_is_redone_not_mistaken_for_a_finished_one(settings, tmp_path, finished_experiment):
+    snapshot = finished_experiment.metric_snapshots.get()
+    experiment_folder = tmp_path / "exports" / "experiments" / str(finished_experiment.id)
+    leftover = experiment_folder / f"snapshot-{snapshot.id}.partial"
+    leftover.mkdir(parents=True)
+    (leftover / "results.csv").write_text("half a file", encoding="utf-8")
+
+    call_command("archive_experiments", stdout=io.StringIO())
+
+    assert sorted(p.name for p in experiment_folder.iterdir()) == [f"snapshot-{snapshot.id}"]
+    rows = list(
+        csv.DictReader((experiment_folder / f"snapshot-{snapshot.id}" / "results.csv").open(encoding="utf-8"))
+    )
+    assert len(rows) == 2
 
 
 def test_archive_skips_unfinished_experiments(settings, tmp_path, finished_experiment):

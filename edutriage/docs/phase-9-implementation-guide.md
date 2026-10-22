@@ -127,5 +127,6 @@ Exit: the paper-ready export succeeds, and every number in the paper's tables is
 - [x] Report CSV tables naming the experiments behind each number
 - [x] Performance hot spots fixed (list and queue N+1, provenance kept off polled endpoints, compare page, run index)
 - [x] Laptop measurements on the health page (Phase 8 leftover)
-- [ ] Nightly task registered on the research laptop (stage 0)
-- [ ] Stages 1–10 executed (team and GPU)
+- [x] Stage 0 (22 Oct 2026): migration `tutor 0004` applied; "EduTriage nightly archive" registered (daily 02:30) and test-run through Task Scheduler (result 0, 16.9 MB dump); preflight with the research settings reports only the gaps stages 1–4 produce: frozen datasets, trained triage (full, generic), reliability calibrators (full, generic), B7 router, certified gates (EduTriage, B9)
+- [ ] Stage 1 — blocked on people: review tasks 5 and 6 are drafts with no assignments; the two annotator accounts are `@edutriage.dev` demo accounts, not reviewers
+- [ ] Stages 2–10 (team and GPU), each after the one before

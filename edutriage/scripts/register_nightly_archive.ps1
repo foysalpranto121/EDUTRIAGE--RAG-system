@@ -29,7 +29,8 @@ if ($Remove) {
 $script = Join-Path $PSScriptRoot "nightly_archive.cmd"
 if (-not (Test-Path $script)) { throw "Missing $script" }
 
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$script`""
+# Run the .cmd directly: no cmd.exe /c quoting, so any folder name works.
+$action = New-ScheduledTaskAction -Execute $script -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)

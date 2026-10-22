@@ -152,10 +152,15 @@ def archive_experiment(experiment: Experiment, root: Path) -> Path | None:
     partial.mkdir(parents=True)
     with (partial / "results.csv").open("x", encoding="utf-8", newline="") as handle:
         rows = write_results_csv(experiment, handle, snapshot)
+    provenance = (snapshot.metrics or {}).get("provenance", {})
     metrics = {
         "experiment_id": str(experiment.id),
         "snapshot_id": snapshot.id,
         "computed_at": snapshot.computed_at.isoformat(),
+        # Said up front so a development run can never be mistaken for paper evidence.
+        "evidence_status": "research_ready" if provenance.get("research_ready") else "development_only",
+        "evidence_readiness_reasons": provenance.get("reasons", []),
+        # results.csv is the item results as stored when this archive was written.
         "n_result_rows": rows,
         "metrics": snapshot.metrics,
     }
