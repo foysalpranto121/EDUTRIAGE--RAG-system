@@ -23,6 +23,21 @@ Implementation and preparation are verified below. This is **not a paper-ready r
 - The pending live migration `annotation.0004_dataset_review` was applied (dataset review was unusable on the live database before).
 - `research_preflight` still reports `research_ready: false`, as expected before training, calibration and frozen datasets.
 
+## Review phase set up (22 October 2026)
+
+Decisions: S3/S4 reviewed in full; S1/S2 keep upstream gold with a 100-per-slice audit (release only at ≤10% audit error); S3 222 and S4 204 test questions accepted; answer options hidden; far set from MMLU.
+
+| Item | State |
+| --- | --- |
+| Review campaign | **Task 6**, draft: 1,576 questions to review (S3 632, S4 744, S1/S2 audit 200); release pool 3,097 S1/S2 questions fixed in the protocol |
+| Far out-of-syllabus | 100 MMLU non-science candidates (15 subjects, pinned revision, MIT); draft check **task 5** (two unanimous "Out of syllabus" labels to enter) |
+| Release assembly | `build_edurel_release`: reviewed S3/S4 + audited pool + checked far set → `import_edurel` input; refuses incomplete reviews or a failed audit |
+| Answer options | Hidden by default (`GENERATION_SHOW_ANSWER_OPTIONS=false`), recorded in the configuration identity |
+| Semantic index | `build_semantic_index`: one embedding per chunk text, scope filtered at query time; strict runs require it. Without it each question re-embedded its whole scope (median 3,448 TQA / 6,986 SciQ chunks at about 20–25 chunks/s on this CPU) |
+| End-to-end check | `smoke_real_pipeline` runs one test question per source/slice through a real system |
+
+**Next human step:** create reviewer accounts, assign two reviewers to tasks 5 and 6, activate them. The research runs (training, calibration, experiments) start after the release is imported.
+
 ## Week-1 pilot (generator only)
 
 `data/evaluation/pilot-generator-20261022.json`: 18 calls of the real presupposition and draft prompts under their JSON schemas, served model attested against the hashed GGUF. Pilot measurements, not benchmark results.

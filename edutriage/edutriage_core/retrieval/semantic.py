@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -183,15 +182,42 @@ def reciprocal_rank_fusion(
     return sorted(combined.items(), key=lambda pair: (-pair[1], pair[0]))
 
 
-# Small immutable cache shared by retrievers. It is keyed by the actual model
-# digest and all document content/scope metadata, so same-length edits cannot
-# reuse stale vectors. Per-run execution records remain on each retriever.
-_vector_cache: OrderedDict[tuple[str, str], tuple[tuple[float, ...], ...]] = OrderedDict()
-_CACHE_LIMIT = 8
+# An embedding depends only on the model and the text, so vectors are cached
+# per (model digest, text digest): a chunk shared by many learner scopes is
+# encoded once.  A precomputed corpus index fills the same cache, so strict
+# runs never depend on which question happened to encode a chunk first.
+# Per-run execution records remain on each retriever.
+_text_vectors: dict[tuple[str, str], Any] = {}
 
 
 def clear_semantic_cache() -> None:
-    _vector_cache.clear()
+    _text_vectors.clear()
+
+
+def text_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _numpy():
+    try:
+        import numpy
+    except ImportError:  # pragma: no cover - the semantic stack installs numpy
+        return None
+    return numpy
+
+
+def _store(vector: tuple[float, ...]) -> Any:
+    """Keep a normalised vector compactly: a float64 array when numpy is available."""
+    numpy = _numpy()
+    return numpy.asarray(vector, dtype=numpy.float64) if numpy is not None else vector
+
+
+def preload_vectors(model_sha256: str, text_hashes: list[str], vectors: Any) -> int:
+    """Load normalised vectors computed elsewhere (a precomputed corpus index)."""
+    rows = normalise_vectors(vectors, expected_count=len(text_hashes))
+    for digest, vector in zip(text_hashes, rows, strict=True):
+        _text_vectors[(model_sha256, digest)] = _store(vector)
+    return len(rows)
 
 
 class SemanticRetriever:
@@ -214,6 +240,8 @@ class SemanticRetriever:
         max_chapter: int | None = None,
         textbook_id: int | None = None,
         held_out_lesson_ids: set[int] | None = None,
+        require_precomputed: bool = False,
+        precomputed_index: dict[str, Any] | None = None,
     ) -> None:
         if candidate_k < 1 or rrf_k < 1:
             raise ValueError("Candidate count and RRF constant must be positive")
@@ -243,31 +271,59 @@ class SemanticRetriever:
         self.fusion_executed = False
         self.reranker_executed = False
         self.fallbacks: list[str] = []
-        self._vectors: tuple[tuple[float, ...], ...] | None = None
+        self.require_precomputed = require_precomputed
+        self.precomputed_index = precomputed_index
+        self.vectors_encoded_on_demand = 0
+        self._vectors: list[Any] | None = None
+        self._matrix: Any = None
 
     def __len__(self) -> int:
         return len(self.documents)
 
-    def _document_vectors(self) -> tuple[tuple[float, ...], ...]:
+    def _document_vectors(self) -> list[Any]:
         if self._vectors is not None:
             return self._vectors
         identity = getattr(self.embedder, "model_sha256", None)
-        # Unattested/fake encoders are never shared globally between instances.
-        key = (str(identity), self.content_sha256) if identity else None
-        if key is not None and key in _vector_cache:
-            _vector_cache.move_to_end(key)
-            self._vectors = _vector_cache[key]
+        if not identity:
+            # Unattested/fake encoders are never shared globally between instances.
+            self._vectors = list(
+                normalise_vectors(
+                    self.embedder.encode([doc.text for doc in self.documents]),
+                    expected_count=len(self.documents),
+                )
+            )
             return self._vectors
-        self._vectors = normalise_vectors(
-            self.embedder.encode([doc.text for doc in self.documents]),
-            expected_count=len(self.documents),
-        )
-        if key is not None:
-            _vector_cache[key] = self._vectors
-            _vector_cache.move_to_end(key)
-            while len(_vector_cache) > _CACHE_LIMIT:
-                _vector_cache.popitem(last=False)
+        keys = [(str(identity), text_sha256(doc.text)) for doc in self.documents]
+        missing: dict[tuple[str, str], str] = {}
+        for key, doc in zip(keys, self.documents, strict=True):
+            if key not in _text_vectors and key not in missing:
+                missing[key] = doc.text
+        if missing and self.require_precomputed:
+            raise SemanticBackendUnavailable(
+                f"{len(missing)} in-scope chunks have no precomputed vector; build the semantic index "
+                "for this corpus (manage.py build_semantic_index) before a research run"
+            )
+        if missing:
+            texts = list(missing.values())
+            encoded = normalise_vectors(self.embedder.encode(texts), expected_count=len(texts))
+            for key, vector in zip(missing, encoded, strict=True):
+                _text_vectors[key] = _store(vector)
+            self.vectors_encoded_on_demand += len(missing)
+        self._vectors = [_text_vectors[key] for key in keys]
         return self._vectors
+
+    def _dense_scores(self, query_vector: tuple[float, ...]) -> list[float]:
+        """Cosine similarity of the query with every in-scope chunk (vectors are unit length)."""
+        vectors = self._document_vectors()
+        numpy = _numpy()
+        if numpy is None or not vectors or not isinstance(vectors[0], numpy.ndarray):
+            return [cosine(query_vector, vector) for vector in vectors]
+        if self._matrix is None:
+            self._matrix = numpy.vstack(vectors)
+        if self._matrix.shape[1] != len(query_vector):
+            raise SemanticBackendUnavailable("Query and document vector dimensions differ")
+        scores = self._matrix @ numpy.asarray(query_vector, dtype=numpy.float64)
+        return [max(-1.0, min(1.0, float(score))) for score in scores]
 
     def rank_documents(
         self,
@@ -286,8 +342,8 @@ class SemanticRetriever:
             query_vector = normalise_vectors(self.embedder.encode([query], query=True), expected_count=1)[0]
             dense = sorted(
                 (
-                    (doc.chunk_id, cosine(query_vector, vector))
-                    for doc, vector in zip(self.documents, self._document_vectors(), strict=True)
+                    (doc.chunk_id, score)
+                    for doc, score in zip(self.documents, self._dense_scores(query_vector), strict=True)
                 ),
                 key=lambda pair: (-pair[1], pair[0]),
             )
@@ -368,6 +424,9 @@ class SemanticRetriever:
             "semantic_executed": self.executed,
             "rrf_executed": self.fusion_executed,
             "reranker_executed": self.reranker_executed,
+            "precomputed_index": self.precomputed_index,
+            "require_precomputed": self.require_precomputed,
+            "vectors_encoded_on_demand": self.vectors_encoded_on_demand,
             "fallbacks": list(self.fallbacks),
         }
 

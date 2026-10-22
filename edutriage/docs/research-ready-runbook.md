@@ -45,7 +45,16 @@ LLM_SERVER_URL=http://127.0.0.1:8080
 LLM_MODEL=qwen2.5-3b-instruct
 EVALUATION_JUDGE_URL=http://127.0.0.1:8081
 EVALUATION_JUDGE_MODEL=YOUR_SEPARATE_OFFLINE_JUDGE_ALIAS
+GENERATION_SHOW_ANSWER_OPTIONS=false
+VERIFIER_DEVICE=cuda
+VERIFIER_DTYPE=float16
 ```
+
+On this laptop the neural verifiers must run on the GPU: with VS Code and a browser open, about 0.4–0.9 GB of the 7.4 GB RAM is free, and loading MiniCheck-RoBERTa-Large and the DeBERTa NLI on the CPU (float32, about 2 GB) made Windows thrash. The venv now has the CUDA build `torch 2.14.1+cu130`; with the generator loaded, about 1.6 GB of VRAM is left for the fp16 verifiers (proposal §8.1). Precision is recorded in each run's configuration identity. Keep retrieval (`RETRIEVAL_DEVICE=cpu`) on the CPU; the scope check reuses the retrieval embedder.
+
+Answer options are **hidden** from every system (proposal §6: open-form questions, options kept for scoring); this is the default and is part of each run's configuration identity. `GENERATION_SHOW_ANSWER_OPTIONS=true` shows them, a deviation the paper must state.
+
+Semantic retrieval embeds each chunk text once per corpus: run `manage.py build_semantic_index --corpus CORPUS_ID` (about 10–15 minutes for 21,000 chunks on this CPU) after freezing a corpus. Learner scopes are filtered at query time, so filtering still happens before ranking. Strict runs refuse to embed on demand; without the index, every question would re-embed its whole scope (minutes per question on CPU). Check the stack end to end with `smoke_real_pipeline` (below).
 
 `scripts\start_llama_server.cmd` starts the generator (port 8080, all layers on the GPU) and `scripts\start_llama_server.cmd judge` the offline judge (port 8081, partial offload); never run both at once on the 4 GB GPU. The script uses `LLAMA_SERVER_EXE`, or the newest build under `data\tools\llama.cpp\<build>\bin`; build `b11493` (Windows CUDA 13.4 x64, release digests checked) is the pinned one. Then run the week-1 pilot against the running server:
 
@@ -131,21 +140,34 @@ The schema-1 import is retained under `data/datasets/public-curriculum-v1` (draf
 
 ### Human review campaign
 
-Review the slice candidates in proportion to the proposal, not as a uniform sample of a SciQ-heavy pool. `--quota SLICE:SPLIT=N` takes the first N candidates of each stratum in a seeded hash order; set quotas above the targets because reviewers reject items. A dry run prints `selected_by_stratum` and `quota_shortfalls`:
+The review plan (decided 22 October 2026): every **S3 and S4** candidate is reviewed by two people and adjudicated, as the proposal requires. **S1/S2** keep their upstream answer keys in a fixed, seeded **release pool**; a seeded random **audit** of 100 questions per pool slice is reviewed the same way, and the pool is released only if each slice's audit error rate (rejected or corrected items) is at most 10%. `--quota` strata are reviewed in full, `--pool-quota` strata form the pool, and `--audit` sizes the audit sample; the pool and the audit are recorded in the campaign protocol.
+
+**Campaign task 6** ("EduRel v1 review: S3/S4 full + S1/S2 audit") was created as a draft with this design: 1,576 questions to review (S3 632, S4 744, audit 200) and a release pool of 3,097 S1/S2 questions. The exact command is:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 --dry-run `
-  --quota S1:test=1250 --quota S2:test=500 --quota S3:test=300 --quota S4:test=300 `
-  --quota S1:dev=310 --quota S2:dev=160 --quota S3:dev=100 --quota S4:dev=100 `
-  --quota S1:calibration=330 --quota S2:calibration=160 --quota S3:calibration=100 --quota S4:calibration=100 `
-  --quota S1:train=950 --quota S2:train=470 --quota S3:train=230 --quota S4:train=230
+.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 `
+  --title "EduRel v1 review: S3/S4 full + S1/S2 audit" `
+  --quota S3:test=300 --quota S3:dev=95 --quota S3:calibration=75 --quota S3:train=240 `
+  --quota S4:test=300 --quota S4:dev=125 --quota S4:calibration=105 --quota S4:train=310 `
+  --pool-quota S1:test=1000 --pool-quota S1:dev=250 --pool-quota S1:calibration=210 --pool-quota S1:train=625 `
+  --pool-quota S2:test=500 --pool-quota S2:dev=125 --pool-quota S2:calibration=105 --pool-quota S2:train=310 `
+  --audit S1=100 --audit S2=100
 ```
 
-That selection is 5,388 questions (two reviewers each). Drop `--dry-run`, add `--annotator EMAIL` twice and `--activate` to create the campaign. S3 reviewers confirm the statement is false per the textbook and correct the gold; S4 reviewers confirm the remaining corpus cannot answer the question. Then `export_reviewed_dataset` and:
+To start it: create real reviewer accounts (role annotator) and a researcher account for adjudication, assign at least two reviewers on the task page (or `POST /annotation-tasks/6/assignments/`), and set the task active. S3 reviewers confirm the statement is false per the textbook and correct the gold; S4 reviewers confirm the remaining corpus cannot answer the question (use the corpus search page). When every item is adjudicated, freeze the corpus and build the release input:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py freeze_reviewed_corpus --task TASK_ID --name "EduRel reviewed corpus v1"
+.\.venv\Scripts\python.exe manage.py freeze_reviewed_corpus --task 6 --name "EduRel reviewed corpus v1"
+.\.venv\Scripts\python.exe manage.py build_edurel_release --task 6 --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 `
+  --far-file ..\data\datasets\far-oos-v1-20261022\far-oos-candidates.jsonl --far-task 5 --output-dir ..\data\datasets\edurel-release-input-v1
+.\.venv\Scripts\python.exe manage.py import_edurel --file ..\data\datasets\edurel-release-input-v1\release-input.jsonl --name "EduRel v1" --source EduRel `
+  --revision "review-task-6" --license-note "TQA CC-BY-SA-4.0; OpenBookQA Apache-2.0; SciQ CC-BY-NC-3.0; MMLU MIT" --output-dir ..\data\datasets\edurel-v1 --corpus FROZEN_CORPUS_ID
+.\.venv\Scripts\python.exe manage.py build_semantic_index --corpus FROZEN_CORPUS_ID
 ```
+
+`build_edurel_release` refuses an incomplete campaign or an audit above `--max-audit-error`; it never approves anything. Check the license note against each source's actual license before importing.
+
+**Far out-of-syllabus set.** `prepare_far_out_of_syllabus` took 100 short, self-contained non-science questions from 15 MMLU subjects (pinned `cais/mmlu` revision, MIT, hashes checked; seeded round-robin; `data/datasets/far-oos-v1-20261022`) and created draft **out-of-syllabus check task 5**. A far question enters the release only when at least two people independently label it "Out of syllabus".
 
 `--corpus-scope complete` (the default) freezes the whole source syllabus minus the held-out lessons and checks each chunk's hash-bound upstream provenance. `--corpus-scope approved-evidence` freezes only lessons behind approved questions: retrieval then has almost no distractors and out-of-syllabus partly means "unreviewed", so report it as a deviation if used.
 

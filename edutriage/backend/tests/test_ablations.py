@@ -523,3 +523,22 @@ def test_a_report_refuses_to_mix_dev_and_test_evidence():
     )
     assert dev["evidence_scope"] == "dev"
     assert dev["paper_evidence_complete"] is False
+
+
+@pytest.mark.django_db
+def test_the_corpus_hash_is_cached_until_the_corpus_changes(monkeypatch):
+    from apps.curriculum.models import CorpusVersion
+    from pipeline_adapter import runtime
+    from tests.factories import ChunkFactory
+
+    chunk = ChunkFactory(text="Plants make sugar.")
+    corpus = CorpusVersion.objects.create(name="hash cache")
+    corpus.textbooks.add(chunk.lesson.chapter.textbook)
+    runtime.reset_cache()
+    calls = []
+    original = runtime.document_fingerprint
+    monkeypatch.setattr(runtime, "document_fingerprint", lambda docs: calls.append(1) or original(docs))
+    first = runtime._corpus_content_sha256(corpus.pk)
+    assert runtime._corpus_content_sha256(corpus.pk) == first and len(calls) == 1
+    ChunkFactory(lesson=chunk.lesson, text="The Moon reflects light.")
+    assert runtime._corpus_content_sha256(corpus.pk) != first and len(calls) == 2

@@ -10,6 +10,7 @@ reproducible: the same corpus version always searches the same text.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from functools import lru_cache
@@ -23,7 +24,10 @@ from edutriage_core.retrieval.semantic import (
     LocalSentenceEncoder,
     SemanticBackendUnavailable,
     SemanticRetriever,
+    clear_semantic_cache,
     document_fingerprint,
+    preload_vectors,
+    text_sha256,
 )
 
 from .models import Chunk, CorpusVersion, Textbook
@@ -202,11 +206,29 @@ def _reranker_model(path: str, device: str) -> LocalCrossEncoder:
     return LocalCrossEncoder(path, device=device)
 
 
-def configured_retriever(documents: list[Document], *, strict: bool = False) -> Retriever | SemanticRetriever:
+def configured_embedder() -> LocalSentenceEncoder:
+    device = str(getattr(settings, "RETRIEVAL_DEVICE", "cpu"))
+    default_models = Path(getattr(settings, "VERIFIER_MODEL_DIR", Path(settings.DATA_DIR) / "models"))
+    embedding_path = str(getattr(settings, "EMBEDDING_MODEL_PATH", default_models / "embedding"))
+    instruction = str(
+        getattr(
+            settings,
+            "EMBEDDING_QUERY_INSTRUCTION",
+            "Represent this sentence for searching relevant passages: ",
+        )
+    )
+    return _embedding_model(embedding_path, device, instruction)
+
+
+def configured_retriever(
+    documents: list[Document], *, strict: bool = False, corpus_version_id: int | None = None
+) -> Retriever | SemanticRetriever:
     """Construct the selected backend over already-filtered learner documents.
 
     Research callers set ``strict=True``. A missing semantic stack then raises
-    instead of silently producing lexical results under a semantic label.
+    instead of silently producing lexical results under a semantic label, and
+    every in-scope chunk must come from the corpus's precomputed semantic
+    index, so results never depend on which question encoded a chunk first.
     """
     backend = getattr(settings, "RETRIEVAL_BACKEND", "lexical")
     if backend not in {"lexical", "semantic"}:
@@ -217,23 +239,19 @@ def configured_retriever(documents: list[Document], *, strict: bool = False) -> 
         return Retriever(documents)
     device = str(getattr(settings, "RETRIEVAL_DEVICE", "cpu"))
     default_models = Path(getattr(settings, "VERIFIER_MODEL_DIR", Path(settings.DATA_DIR) / "models"))
-    embedding_path = str(getattr(settings, "EMBEDDING_MODEL_PATH", default_models / "embedding"))
     reranker_path = str(getattr(settings, "RERANKER_MODEL_PATH", default_models / "reranker"))
-    instruction = str(
-        getattr(
-            settings,
-            "EMBEDDING_QUERY_INSTRUCTION",
-            "Represent this sentence for searching relevant passages: ",
-        )
-    )
     try:
+        embedder = configured_embedder()
+        index = load_semantic_index(corpus_version_id, embedder) if corpus_version_id else None
         return SemanticRetriever(
             documents,
-            _embedding_model(embedding_path, device, instruction),
+            embedder,
             _reranker_model(reranker_path, device),
             candidate_k=int(getattr(settings, "RETRIEVAL_CANDIDATE_K", 20)),
             rrf_k=int(getattr(settings, "RETRIEVAL_RRF_K", 60)),
             strict=strict,
+            require_precomputed=strict,
+            precomputed_index=index,
         )
     except SemanticBackendUnavailable:
         if strict:
@@ -259,15 +277,105 @@ def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever | Sema
     cached = _retriever_cache.get(corpus_id)
     if cached is not None and cached[0] == fingerprint:
         return cached[1]
-    retriever = configured_retriever(documents, strict=strict)
+    retriever = configured_retriever(documents, strict=strict, corpus_version_id=corpus_id)
     _retriever_cache[corpus_id] = (fingerprint, retriever)
     return retriever
 
 
 def clear_retriever_cache() -> None:
     _retriever_cache.clear()
+    _loaded_semantic_indexes.clear()
+    clear_semantic_cache()
     _embedding_model.cache_clear()
     _reranker_model.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# Precomputed semantic index (one embedding per chunk text, per model)
+# ---------------------------------------------------------------------------
+
+#: Loaded index files, by content hash, so a worker loads each one once.
+_loaded_semantic_indexes: dict[str, dict] = {}
+SEMANTIC_INDEX_BATCH = 256
+
+
+def semantic_index_paths(corpus_id: int, model_sha256: str) -> tuple[Path, Path]:
+    stem = f"semantic_{corpus_id}_{model_sha256[:16]}"
+    return index_dir() / f"{stem}.npz", index_dir() / f"{stem}.json"
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def load_semantic_index(corpus_id: int, embedder) -> dict | None:
+    """Load a corpus's precomputed vectors into the shared per-text cache, when built."""
+    model_sha256 = getattr(embedder, "model_sha256", None)
+    if not model_sha256:
+        return None
+    vectors_path, sidecar_path = semantic_index_paths(corpus_id, model_sha256)
+    if not vectors_path.is_file() or not sidecar_path.is_file():
+        return None
+    meta = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    digest = _file_sha256(vectors_path)
+    if meta.get("vectors_sha256") != digest or meta.get("model_sha256") != model_sha256:
+        raise SemanticBackendUnavailable(f"The semantic index {vectors_path} changed after it was built")
+    if digest not in _loaded_semantic_indexes:
+        import numpy
+
+        with numpy.load(vectors_path, allow_pickle=False) as data:
+            preload_vectors(model_sha256, [str(value) for value in data["text_sha256"]], data["vectors"])
+        _loaded_semantic_indexes[digest] = {
+            "path": str(vectors_path),
+            "sha256": digest,
+            "model_sha256": model_sha256,
+            "corpus_version_id": corpus_id,
+            "corpus_content_sha256": meta.get("corpus_content_sha256"),
+            "texts": meta.get("texts"),
+        }
+    return _loaded_semantic_indexes[digest]
+
+
+def build_semantic_index(corpus_id: int, *, progress=None) -> dict:
+    """Embed every distinct chunk text of a corpus once, in chunk-id order, and save it."""
+    import numpy
+
+    embedder = configured_embedder()
+    documents = sorted(corpus_documents(corpus_id), key=lambda doc: doc.chunk_id)
+    texts: dict[str, str] = {}
+    for doc in documents:
+        texts.setdefault(text_sha256(doc.text), doc.text)
+    hashes, values = list(texts), list(texts.values())
+    batches = []
+    for start in range(0, len(values), SEMANTIC_INDEX_BATCH):
+        batches.append(numpy.asarray(embedder.encode(values[start : start + SEMANTIC_INDEX_BATCH])))
+        if progress is not None:
+            progress(min(start + SEMANTIC_INDEX_BATCH, len(values)), len(values))
+    vectors = numpy.vstack(batches).astype(numpy.float32) if batches else numpy.zeros((0, 0), numpy.float32)
+    vectors_path, sidecar_path = semantic_index_paths(corpus_id, embedder.model_sha256)
+    vectors_path.parent.mkdir(parents=True, exist_ok=True)
+    partial = vectors_path.with_name(vectors_path.stem + ".partial.npz")
+    numpy.savez(partial, text_sha256=numpy.asarray(hashes), vectors=vectors)
+    partial.replace(vectors_path)
+    meta = {
+        "schema_version": 1,
+        "corpus_version_id": corpus_id,
+        "corpus_content_sha256": document_fingerprint(documents),
+        "chunks": len(documents),
+        "texts": len(hashes),
+        "dimensions": int(vectors.shape[1]) if vectors.size else 0,
+        "model_sha256": embedder.model_sha256,
+        "model_path": embedder.model_path,
+        "encode_order": "distinct chunk texts in ascending chunk id, batches of 256",
+        "vectors_sha256": _file_sha256(vectors_path),
+    }
+    sidecar_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    _loaded_semantic_indexes.pop(meta["vectors_sha256"], None)
+    return {**meta, "path": str(vectors_path)}
 
 
 def corpus_documents(corpus_id: int, max_chapter: int | None = None) -> list[Document]:

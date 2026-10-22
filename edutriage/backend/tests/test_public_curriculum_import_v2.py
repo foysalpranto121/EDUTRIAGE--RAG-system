@@ -75,3 +75,43 @@ def test_review_quotas_select_each_slice_and_split(tmp_path):
     assert result["selected_by_stratum"] == {"S1:train": 2, "S2:test": 1}
     assert result["quota_shortfalls"] == {"S3:test": {"quota": 5, "available": 0}}
     assert result["review_protocol"]["selection_method"] == "sha256_seed_stratified_slice_split_quota_v1"
+
+
+def test_an_audited_release_pool_is_fixed_and_sampled_into_the_campaign(tmp_path):
+    from apps.annotation.review_preparation import prepare_dataset_review
+
+    (bundle, _), output = make_bundle(tmp_path), tmp_path / "linked"
+    import_public_curriculum(bundle, output, prefix="fixture-public-v2-pool")
+    result = prepare_dataset_review(
+        output,
+        normalized_directory=bundle,
+        dry_run=True,
+        quotas={"S2:test": 1},
+        pool_quotas={"S1:train": 3},
+        audit={"S1": 2},
+    )
+    pool = result["review_protocol"]["release_pool"]
+    assert result["release_pool_count"] == 3 and len(pool["record_keys"]) == 3
+    assert result["audit_by_slice"] == {"S1": 2}
+    assert {tuple(key) for key in pool["audit_record_keys"]} <= {tuple(key) for key in pool["record_keys"]}
+    # The campaign reviews the full stratum plus the audit sample, never the rest of the pool.
+    assert result["selected_count"] == 3
+    assert result["selected_by_stratum"] == {"S1:train": 2, "S2:test": 1}
+
+
+def test_a_pool_needs_an_audit_and_disjoint_strata(tmp_path):
+    from apps.annotation.review_preparation import prepare_dataset_review
+
+    (bundle, _), output = make_bundle(tmp_path), tmp_path / "linked"
+    import_public_curriculum(bundle, output, prefix="fixture-public-v2-pool-guard")
+    with pytest.raises(ValueError, match="audit size"):
+        prepare_dataset_review(output, normalized_directory=bundle, dry_run=True, pool_quotas={"S1:train": 3})
+    with pytest.raises(ValueError, match="not both"):
+        prepare_dataset_review(
+            output,
+            normalized_directory=bundle,
+            dry_run=True,
+            quotas={"S1:train": 1},
+            pool_quotas={"S1:train": 3},
+            audit={"S1": 1},
+        )

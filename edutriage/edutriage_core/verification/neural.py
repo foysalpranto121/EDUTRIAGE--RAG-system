@@ -31,6 +31,16 @@ from edutriage_core.verification.types import (  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
+
+def _torch_dtype(name: str):
+    """The torch dtype for a configured precision; float32 keeps transformers' default."""
+    if name == "float32":
+        return None
+    import torch
+
+    return getattr(torch, name)
+
+
 _scope_vector_cache: OrderedDict[tuple[str, str], tuple[tuple[float, ...], ...]] = OrderedDict()
 
 
@@ -63,11 +73,17 @@ class NeuralVerifier:
         claim_support_label_index: int | None = None,
         claim_support_input_format: str = "pair",
         claim_support_sentence_tokenizer_path: str | None = None,
+        dtype: str = "float32",
     ) -> None:
         if claim_support_input_format not in {"pair", "minicheck"}:
             raise ValueError("claim_support_input_format must be pair or minicheck")
+        if dtype not in {"float32", "float16", "bfloat16"}:
+            raise ValueError("dtype must be float32, float16 or bfloat16")
         self.model_dir = model_dir
         self.device = device
+        # fp16 on a 4 GB GPU is the proposal's plan (§8.1); precision changes scores slightly,
+        # so it is recorded in the provenance and the frozen configuration identity.
+        self.dtype = dtype
         self.strict = strict
         self.scope_threshold = scope_threshold
         self.claim_support_input_format = claim_support_input_format
@@ -107,7 +123,7 @@ class NeuralVerifier:
 
                 self._nli_tokenizer = AutoTokenizer.from_pretrained(nli_path, local_files_only=True)
                 self._nli_model = AutoModelForSequenceClassification.from_pretrained(
-                    nli_path, local_files_only=True, trust_remote_code=False
+                    nli_path, local_files_only=True, trust_remote_code=False, torch_dtype=_torch_dtype(dtype)
                 ).to(device)
                 self._nli_model.eval()
                 self._nli_entailment_index = _label_index(self._nli_model.config, "entail")
@@ -144,7 +160,10 @@ class NeuralVerifier:
                     **({"use_fast": True} if claim_support_input_format == "minicheck" else {}),
                 )
                 self._claim_model = AutoModelForSequenceClassification.from_pretrained(
-                    claim_path, local_files_only=True, trust_remote_code=False
+                    claim_path,
+                    local_files_only=True,
+                    trust_remote_code=False,
+                    torch_dtype=_torch_dtype(dtype),
                 ).to(device)
                 self._claim_model.eval()
                 self._claim_support_index = (
@@ -339,6 +358,8 @@ class NeuralVerifier:
         encoder_info = encoder.provenance() if callable(getattr(encoder, "provenance", None)) else None
         return {
             "backend": self.backend_name,
+            "device": getattr(self, "device", "cpu"),
+            "dtype": getattr(self, "dtype", "float32"),
             "available_checks": list(self.active_checks),
             "executed_checks": sorted(getattr(self, "executed_checks", ())),
             "neural_inference_checks": sorted(getattr(self, "neural_inference_checks", ())),

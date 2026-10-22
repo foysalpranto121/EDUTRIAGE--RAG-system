@@ -32,6 +32,7 @@ from edutriage_core.pipeline.ablations import (
     method_family,
 )
 from edutriage_core.pipeline.common import Runtime
+from edutriage_core.retrieval.semantic import document_fingerprint
 from edutriage_core.triage.llm import LlmTriagePolicy
 from edutriage_core.triage.policy import TriagePolicy
 from edutriage_core.verification.checks import build_verifier
@@ -72,8 +73,19 @@ def get_verifier(strict: bool = False) -> tuple[Any, str]:
         settings.CLAIM_SUPPORT_LABEL_INDEX,
         str(settings.CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH),
         settings.SCOPE_SIMILARITY_THRESHOLD,
+        settings.VERIFIER_DEVICE,
+        settings.VERIFIER_DTYPE,
     )
     if _verifier is None or signature != _verifier_signature:
+        scope_encoder = None
+        if settings.VERIFIER_BACKEND == "neural" and settings.RETRIEVAL_BACKEND == "semantic":
+            from apps.curriculum.retrieval import configured_embedder
+
+            # The scope check uses the same embedding model as retrieval; share one loaded copy.
+            try:
+                scope_encoder = configured_embedder()
+            except Exception:  # the verifier loads (or refuses) its own encoder below
+                scope_encoder = None
         _verifier, backend = build_verifier(
             settings.VERIFIER_BACKEND,
             model_dir=str(settings.VERIFIER_MODEL_DIR),
@@ -84,6 +96,9 @@ def get_verifier(strict: bool = False) -> tuple[Any, str]:
             claim_support_label_index=settings.CLAIM_SUPPORT_LABEL_INDEX,
             claim_support_input_format=settings.CLAIM_SUPPORT_INPUT_FORMAT,
             claim_support_sentence_tokenizer_path=str(settings.CLAIM_SUPPORT_SENTENCE_TOKENIZER_PATH),
+            device=settings.VERIFIER_DEVICE,
+            dtype=settings.VERIFIER_DTYPE,
+            scope_encoder=scope_encoder,
         )
         _verifier_signature = signature
         if settings.VERIFIER_BACKEND != backend:
@@ -221,6 +236,41 @@ _RUN_FLAGS = frozenset({"research_strict", "research_purpose"})
 RESEARCH_PURPOSES = frozenset({"train", "platt_fit", "gate_calibration", "dev", "test"})
 
 
+#: corpus id -> (change signature, content hash).  Hashing a corpus means loading every chunk
+#: (about 2 s for 21,000 chunks), which every question of every system would otherwise repeat.
+_corpus_hashes: dict[int, tuple[tuple, str]] = {}
+
+
+def _corpus_signature(corpus_version_id: int) -> tuple:
+    """Cheap signals that change whenever a corpus's documents can have changed."""
+    from apps.curriculum.models import Chunk, CorpusVersion
+    from apps.curriculum.retrieval import index_path_for
+
+    corpus = CorpusVersion.objects.get(pk=corpus_version_id)
+    artifact = index_path_for(corpus_version_id)
+    stat = artifact.stat() if artifact.is_file() else None
+    return (
+        corpus.status,
+        str(corpus.built_at),
+        corpus.held_out_lessons.count(),
+        tuple(sorted(corpus.textbooks.values_list("pk", flat=True))),
+        Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all()).count(),
+        (stat.st_size, stat.st_mtime_ns) if stat else None,
+    )
+
+
+def _corpus_content_sha256(corpus_version_id: int) -> str:
+    from apps.curriculum.retrieval import corpus_documents
+
+    signature = _corpus_signature(corpus_version_id)
+    cached = _corpus_hashes.get(corpus_version_id)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    digest = document_fingerprint(corpus_documents(corpus_version_id))
+    _corpus_hashes[corpus_version_id] = (signature, digest)
+    return digest
+
+
 def _system_params(system_key: str) -> dict[str, Any]:
     """A system configuration's stored parameters."""
     try:
@@ -328,14 +378,16 @@ def build_runtime(
             raise ResearchConfigurationError("A fitted reliability calibrator is required")
     from apps.curriculum.retrieval import configured_retriever
 
-    retriever = configured_retriever(documents, strict=strict) if system_key != "B1" else None
-    from edutriage_core.retrieval.semantic import document_fingerprint
-
+    retriever = (
+        configured_retriever(documents, strict=strict, corpus_version_id=corpus_version_id)
+        if system_key != "B1"
+        else None
+    )
     corpus_hash = document_fingerprint(documents)
     if corpus_version_id:
-        from apps.curriculum.retrieval import corpus_documents, read_index_artifact
+        from apps.curriculum.retrieval import read_index_artifact
 
-        corpus_hash = document_fingerprint(corpus_documents(corpus_version_id))
+        corpus_hash = _corpus_content_sha256(corpus_version_id)
         artifact = read_index_artifact(corpus_version_id)
         if strict and (not artifact or artifact.get("content_sha256") != corpus_hash):
             raise ResearchConfigurationError("Freeze/rebuild the corpus index before a research run")
@@ -373,12 +425,14 @@ def build_runtime(
             "calibrator_sha256": calibrator_artifact.get("sha256"),
             "verifier_artifacts": verifier_info.get("model_artifacts", {}),
             "claim_support_protocol": verifier_info.get("claim_support", {}),
+            "verifier_precision": verifier_info.get("dtype"),
             "pipeline_implementation_sha256": implementation_sha256,
             "embedding_sha256": (retrieval_info.get("embedding") or {}).get("model_sha256"),
             "reranker_sha256": (retrieval_info.get("reranker") or {}).get("model_sha256"),
             "scope_threshold": settings.SCOPE_SIMILARITY_THRESHOLD,
             "top_k": int(run_params.get("top_k", settings.PIPELINE_TOP_K)),
             "budget": int(run_params.get("budget", settings.REPAIR_BUDGET)),
+            "answer_options_shown": settings.GENERATION_SHOW_ANSWER_OPTIONS,
             "candidate_k": settings.RETRIEVAL_CANDIDATE_K,
             "rrf_k": settings.RETRIEVAL_RRF_K,
             "algorithm_params": {
@@ -438,6 +492,7 @@ def build_runtime(
         client=client,
         verifier=verifier,
         policy=policy,
+        show_answer_options=settings.GENERATION_SHOW_ANSWER_OPTIONS,
         lambda_hat=threshold,
         alpha=alpha,
         budget=int(params.get("budget", settings.REPAIR_BUDGET)),
@@ -517,3 +572,4 @@ def reset_cache() -> None:
     _policy = None
     _policy_signature = _verifier_signature = None
     _policies.clear()
+    _corpus_hashes.clear()

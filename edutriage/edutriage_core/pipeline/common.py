@@ -127,6 +127,9 @@ class Runtime:
     provenance: dict[str, Any] = field(default_factory=dict)
     router: Any = None
     generation_options: tuple[str, ...] = ()
+    #: Proposal §6: systems answer open-form questions; the options are kept for
+    #: scoring only.  True shows them to the generator (a declared deviation).
+    show_answer_options: bool = False
 
     def __post_init__(self) -> None:
         if self.client is None:
@@ -152,9 +155,13 @@ def runtime_for_input(pipeline_input: PipelineInput, runtime: Runtime | None = N
 
     Only generation consumes this field: retrieval, router and verifier inputs
     retain the original question. Shared model/client objects are not copied.
+    Unless the runtime shows answer options, the generator never sees them.
     """
     bound = copy(runtime or Runtime())
-    bound.generation_options = prompts.answer_options(getattr(pipeline_input, "options", None))
+    options = (
+        getattr(pipeline_input, "options", None) if getattr(bound, "show_answer_options", False) else None
+    )
+    bound.generation_options = prompts.answer_options(options)
     return bound
 
 

@@ -241,3 +241,94 @@ def test_equal_length_database_edit_invalidates_stored_artifact():
     chunk.save(update_fields=["text"])
 
     assert corpus_documents(corpus.id)[0].text == "Sunlights"
+
+
+# ---------------------------------------------------------------------------
+# The per-text vector cache and the precomputed corpus index
+# ---------------------------------------------------------------------------
+
+
+def _docs(*texts, chapter=1):
+    return [
+        Document(
+            chunk_id=index + 1, text=text, lesson_id=index + 1, chapter_number=chapter + index, textbook_id=1
+        )
+        for index, text in enumerate(texts)
+    ]
+
+
+def test_a_chunk_shared_by_two_learner_scopes_is_encoded_once():
+    from edutriage_core.retrieval.semantic import SemanticRetriever
+
+    encoder = Encoder({"q": [1, 0], "moon": [1, 0], "star": [0, 1], "sun": [1, 1]}, identity="model-sha")
+    docs = _docs("moon", "star", "sun")
+    SemanticRetriever(docs[:2], encoder, strict=False).rank_documents("q", rerank=False)
+    SemanticRetriever(docs, encoder, strict=False).rank_documents("q", rerank=False)
+    encoded = [text for texts, query in encoder.calls if not query for text in texts]
+    assert sorted(encoded) == ["moon", "star", "sun"]
+
+
+def test_strict_retrieval_requires_precomputed_vectors():
+    from edutriage_core.retrieval.semantic import (
+        SemanticBackendUnavailable,
+        SemanticRetriever,
+        preload_vectors,
+        text_sha256,
+    )
+
+    encoder = Encoder({"q": [1, 0], "moon": [1, 0], "star": [0, 1]}, identity="model-sha")
+    docs = _docs("moon", "star")
+    strict = SemanticRetriever(docs, encoder, Reranker({"moon": 1.0, "star": 0.0}), require_precomputed=True)
+    with pytest.raises(SemanticBackendUnavailable, match="no precomputed vector"):
+        strict.rank_documents("q")
+    preload_vectors("model-sha", [text_sha256("moon"), text_sha256("star")], [[1, 0], [0, 1]])
+    rows = SemanticRetriever(
+        docs, encoder, Reranker({"moon": 1.0, "star": 0.0}), require_precomputed=True
+    ).rank_documents("q")
+    assert rows[0]["text"] == "moon"
+    assert all(query for _, query in encoder.calls)
+
+
+def test_vectorised_scores_match_the_reference_cosine():
+    from edutriage_core.retrieval.semantic import SemanticRetriever, cosine, normalise_vectors
+
+    vectors = {"q": [0.3, 0.9, 0.1], "a": [0.5, 0.1, 0.2], "b": [0.1, 0.8, 0.3], "c": [0.9, 0.05, 0.4]}
+    retriever = SemanticRetriever(_docs("a", "b", "c"), Encoder(vectors, identity="m"), strict=False)
+    query = normalise_vectors([vectors["q"]], expected_count=1)[0]
+    reference = [cosine(query, normalise_vectors([vectors[t]], expected_count=1)[0]) for t in "abc"]
+    assert retriever._dense_scores(query) == pytest.approx(reference, abs=1e-12)
+
+
+@pytest.mark.django_db
+def test_a_built_index_serves_every_scope_without_encoding(settings, tmp_path, monkeypatch):
+    from apps.curriculum import retrieval
+    from tests.factories import ChunkFactory
+
+    settings.DATA_DIR = tmp_path
+    chunks = [ChunkFactory(text=text) for text in ("plants make sugar", "the moon reflects light")]
+    corpus = retrieval.CorpusVersion.objects.create(name="indexed")
+    corpus.textbooks.set({chunk.lesson.chapter.textbook for chunk in chunks})
+    vectors = {"plants make sugar": [1, 0], "the moon reflects light": [0, 1], "moon": [0, 1]}
+    encoder = Encoder(vectors, identity="model-sha")
+    encoder.model_path = "fixture"
+    monkeypatch.setattr(retrieval, "configured_embedder", lambda: encoder)
+    meta = retrieval.build_semantic_index(corpus.pk)
+    assert meta["texts"] == 2 and meta["model_sha256"] == "model-sha"
+    retrieval.clear_semantic_cache()
+    encoder.calls.clear()
+    index = retrieval.load_semantic_index(corpus.pk, encoder)
+    assert index["sha256"] == meta["vectors_sha256"]
+    from edutriage_core.retrieval.semantic import SemanticRetriever
+
+    docs = retrieval.corpus_documents(corpus.pk)
+    rows = SemanticRetriever(docs, encoder, require_precomputed=True, strict=False).rank_documents(
+        "moon", rerank=False
+    )
+    assert rows[0]["text"] == "the moon reflects light"
+    assert all(query for _, query in encoder.calls)
+    # A changed vector file is refused, never silently used.
+    path = retrieval.semantic_index_paths(corpus.pk, "model-sha")[0]
+    path.write_bytes(path.read_bytes() + b"\0")
+    retrieval._loaded_semantic_indexes.clear()
+    with pytest.raises(SemanticBackendUnavailable, match="changed after it was built"):
+        retrieval.load_semantic_index(corpus.pk, encoder)

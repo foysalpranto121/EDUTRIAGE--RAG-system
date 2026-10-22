@@ -29,6 +29,20 @@ class Command(BaseCommand):
             metavar="SLICE:SPLIT=N",
             help="Review N candidates of one slice and split, e.g. --quota S3:test=300. Repeatable.",
         )
+        parser.add_argument(
+            "--pool-quota",
+            action="append",
+            default=[],
+            metavar="SLICE:SPLIT=N",
+            help="Release N candidates with their upstream gold, checked by an audit, e.g. S1:test=1000.",
+        )
+        parser.add_argument(
+            "--audit",
+            action="append",
+            default=[],
+            metavar="SLICE=N",
+            help="Put a seeded random N questions of each pool slice into the campaign, e.g. S1=100.",
+        )
 
     def handle(self, *args, **options):
         creator = None
@@ -36,12 +50,11 @@ class Command(BaseCommand):
             creator = get_user_model().objects.filter(email__iexact=options["created_by"]).first()
             if creator is None:
                 raise CommandError("The campaign creator account does not exist")
-        quotas = {}
-        for value in options["quota"]:
-            key, _, count = value.partition("=")
-            if not count.isdigit() or key in quotas:
-                raise CommandError(f"Use distinct quotas like S1:test=1300, not {value!r}")
-            quotas[key] = int(count)
+        quotas, pool_quotas, audit = (
+            self._counts(options["quota"]),
+            self._counts(options["pool_quota"]),
+            self._counts(options["audit"]),
+        )
         try:
             result = prepare_dataset_review(
                 options["bundle"],
@@ -54,7 +67,19 @@ class Command(BaseCommand):
                 dry_run=options["dry_run"],
                 created_by=creator,
                 quotas=quotas,
+                pool_quotas=pool_quotas,
+                audit=audit,
             )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise CommandError(str(exc)) from exc
         self.stdout.write(json.dumps(result, indent=2, allow_nan=False))
+
+    @staticmethod
+    def _counts(values) -> dict[str, int]:
+        counts = {}
+        for value in values:
+            key, _, count = value.partition("=")
+            if not count.isdigit() or key in counts:
+                raise CommandError(f"Use distinct KEY=N values like S1:test=1300 or S1=100, not {value!r}")
+            counts[key] = int(count)
+        return counts

@@ -173,6 +173,9 @@ PIPELINE_MODE = env("PIPELINE_MODE", default="mock")
 # IPv4 loopback, like the frontend's dev proxy: llama-server listens on 127.0.0.1, and on Windows
 # "localhost" tries ::1 first, which costs about two seconds per generator request before falling back.
 LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://127.0.0.1:8080")
+# Proposal §6: the generator answers open-form questions; options are kept for scoring only.
+# True shows public answer choices to every system, a deviation the paper must declare.
+GENERATION_SHOW_ANSWER_OPTIONS = env.bool("GENERATION_SHOW_ANSWER_OPTIONS", default=False)
 LLM_MODEL = env("LLM_MODEL", default="qwen2.5-3b-instruct")
 LLM_API_KEY = env("LLM_API_KEY", default="")
 LLM_TIMEOUT = env.float("LLM_TIMEOUT", default=120.0)
@@ -188,6 +191,10 @@ RESEARCH_MEASURE_GPU = env.bool("RESEARCH_MEASURE_GPU", default=False)
 ADAPTIVE_ROUTER_PATH = env_path("ADAPTIVE_ROUTER_PATH", default=DATA_DIR / "models" / "adaptive_router.json")
 RETRIEVAL_BACKEND = env("RETRIEVAL_BACKEND", default="lexical")
 RETRIEVAL_DEVICE = env("RETRIEVAL_DEVICE", default="cpu")
+# Proposal §8.1: put the NLI and claim-support verifiers on the GPU in fp16 when about 1 GB of VRAM is
+# free beside the generator (needs a CUDA build of PyTorch); on CPU they stay float32.
+VERIFIER_DEVICE = env("VERIFIER_DEVICE", default="cpu")
+VERIFIER_DTYPE = env("VERIFIER_DTYPE", default="float32")
 EMBEDDING_MODEL_PATH = env_path("EMBEDDING_MODEL_PATH", default=VERIFIER_MODEL_DIR / "embedding")
 RERANKER_MODEL_PATH = env_path("RERANKER_MODEL_PATH", default=VERIFIER_MODEL_DIR / "reranker")
 RETRIEVAL_CANDIDATE_K = env.int("RETRIEVAL_CANDIDATE_K", default=20)

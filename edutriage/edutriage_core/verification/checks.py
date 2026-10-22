@@ -32,11 +32,16 @@ def build_verifier(
     claim_support_label_index: int | None = None,
     claim_support_input_format: str = "pair",
     claim_support_sentence_tokenizer_path: str | None = None,
+    device: str = "cpu",
+    dtype: str = "float32",
+    scope_encoder=None,
 ) -> tuple[LexicalVerifier | NeuralVerifier, str]:
     """Return (verifier, backend_name_actually_used).
 
     backend is "lexical" or "neural".
     For "neural": if the packages/weights are missing, fall back to lexical and return "lexical".
+    ``device``/``dtype`` place the NLI and claim-support models (e.g. ``cuda``/``float16``);
+    ``scope_encoder`` reuses an already loaded sentence encoder instead of a second copy.
     """
     if backend == "neural":
         if model_dir is None:
@@ -55,6 +60,9 @@ def build_verifier(
                 claim_support_label_index=claim_support_label_index,
                 claim_support_input_format=claim_support_input_format,
                 claim_support_sentence_tokenizer_path=claim_support_sentence_tokenizer_path,
+                device=device,
+                dtype=dtype,
+                scope_encoder=scope_encoder,
             )
             # Use the passed vocab/glossary if needed
             if hasattr(verifier, "_lexical"):

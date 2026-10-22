@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from edutriage_core.verification.neural import NeuralVerifier, _label_index, _support_label_index
 
 
@@ -37,3 +38,14 @@ def test_active_checks_reports_only_real_model_backed_checks():
     }
 
     assert verifier.active_checks == ("claim_support", "premise_check")
+
+
+def test_verifier_precision_is_validated_and_mapped():
+    import torch
+    from edutriage_core.verification.neural import NeuralVerifier, _torch_dtype
+
+    assert _torch_dtype("float32") is None
+    assert _torch_dtype("float16") is torch.float16
+    assert _torch_dtype("bfloat16") is torch.bfloat16
+    with pytest.raises(ValueError, match="dtype must be"):
+        NeuralVerifier(model_dir="unused", dtype="int8")

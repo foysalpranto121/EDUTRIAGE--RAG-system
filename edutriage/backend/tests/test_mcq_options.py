@@ -62,13 +62,42 @@ def make_input(key="edutriage"):
     return value
 
 
-def make_runtime():
+def make_runtime(show_answer_options=True):
+    # These tests cover the declared "options shown" mode; research runs hide options.
     return Runtime(
         client=RecordingClient(),
         policy=TriagePolicy.rule_based(),
         lambda_hat=0.0,
         retriever=Retriever(),
+        show_answer_options=show_answer_options,
     )
+
+
+@pytest.mark.parametrize("key", [*sorted(BASELINES), "edutriage"])
+def test_by_default_no_system_sees_the_answer_options(key):
+    runtime = Runtime(
+        client=RecordingClient(), policy=TriagePolicy.rule_based(), lambda_hat=0.0, retriever=Retriever()
+    )
+    entry = run_edu_pipeline if key == "edutriage" else BASELINES[key]
+    output = entry(make_input(key), runtime=runtime)
+    assert output.error is None
+    assert runtime.client.messages
+    for messages in runtime.client.messages:
+        prompt = "\n".join(message["content"] for message in messages)
+        assert "Public answer choices" not in prompt
+        assert not any(choice in prompt for choice in CHOICES)
+
+
+def test_research_runtimes_hide_options_unless_configured(settings, db):
+    from pipeline_adapter.runtime import build_runtime
+
+    assert build_runtime(system_key="B3", params={}).show_answer_options is False
+    assert (
+        build_runtime(system_key="B3", params={}).provenance["configuration_identity"]["answer_options_shown"]
+        is False
+    )
+    settings.GENERATION_SHOW_ANSWER_OPTIONS = True
+    assert build_runtime(system_key="B3", params={}).show_answer_options is True
 
 
 def assert_public_choices_only(runtime):

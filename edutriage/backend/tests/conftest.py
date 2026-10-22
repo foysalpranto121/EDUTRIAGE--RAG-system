@@ -14,12 +14,21 @@ def isolated_data_dir(settings, tmp_path):
     """
     settings.DATA_DIR = tmp_path
     settings.MEDIA_ROOT = tmp_path / "media"
+    # Evaluator paths are computed from the real DATA_DIR at startup; never let a test pick up
+    # evaluator weights a developer has downloaded. Tests that need one set it explicitly.
+    settings.EVALUATION_NLI_MODEL_DIR = tmp_path / "evaluation" / "nli"
+    settings.EVALUATION_ALIGN_CHECKPOINT = tmp_path / "evaluation" / "alignscore" / "AlignScore-large.ckpt"
+    settings.EVALUATION_ALIGN_BASE_MODEL = tmp_path / "evaluation" / "roberta-large"
+    settings.EVALUATION_JUDGE_MODEL_PATH = tmp_path / "evaluation" / "judge" / "judge.gguf"
 
     from apps.curriculum.retrieval import clear_retriever_cache
+    from pipeline_adapter.nli import reset_cache as reset_nli_cache
 
     clear_retriever_cache()
+    reset_nli_cache()
     yield
     clear_retriever_cache()
+    reset_nli_cache()
 
 
 @pytest.fixture
