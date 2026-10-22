@@ -100,9 +100,17 @@ class VerifierFacade:
         method = getattr(self._verifier, "provenance", None)
         return method() if callable(method) else {"backend": self._name, "fallback_checks": []}
 
-    def for_scope(self, documents: list[str]) -> VerifierFacade:
+    def for_scope(self, documents: list[str], scope_index=None) -> VerifierFacade:
         method = getattr(self._verifier, "for_scope", None)
-        return VerifierFacade(method(documents) if callable(method) else self._verifier, self._name)
+        if not callable(method):
+            return VerifierFacade(self._verifier, self._name)
+        scoped = method(documents, scope_index=scope_index) if scope_index is not None else method(documents)
+        return VerifierFacade(scoped, self._name)
+
+    @property
+    def scope_models(self) -> tuple[str | None, str | None]:
+        """The (embedding, spaCy) model digests a scope index must have been built with."""
+        return getattr(self._verifier, "scope_models", (None, None))
 
     def claim_support(self, sentence: str, chunk_text: str, chunk_id: int, sentence_index: int) -> ClaimScore:
         return self._verifier.claim_support(sentence, chunk_text, chunk_id, sentence_index)

@@ -91,6 +91,17 @@ def run_edu_pipeline(
     runtime = runtime_for_input(pipeline_input, runtime)
     variant = variant or Variant()
     run_id = pipeline_input.run_id
+    # When a stage fails, its step reports the time since the previous step.
+    last_step = [time.perf_counter()]
+    outer_sink = trace_sink
+
+    def trace_sink(run_id_: str, step) -> None:
+        last_step[0] = time.perf_counter()
+        outer_sink(run_id_, step)
+
+    def since_last_step() -> int:
+        return int((time.perf_counter() - last_step[0]) * 1000)
+
     question = pipeline_input.question
     params = pipeline_input.system.params or {}
 
@@ -357,6 +368,7 @@ def run_edu_pipeline(
                 )
                 break
 
+            action_started = time.perf_counter()
             outcome = apply_action(
                 decision.chosen,
                 question=question,
@@ -377,7 +389,7 @@ def run_edu_pipeline(
                 order,
                 "action",
                 outcome.summary,
-                10,
+                int((time.perf_counter() - action_started) * 1000),
                 round_=round_ - 1,
                 action=decision.chosen,
                 payload={"sub_questions": outcome.extra.get("sub_questions")} if outcome.extra else None,
@@ -515,7 +527,7 @@ def run_edu_pipeline(
             order,
             "output",
             "The generator is not reachable.",
-            5,
+            since_last_step(),
             signals={"error": "llm_unavailable"},
         )
         return PipelineOutput(
@@ -532,8 +544,9 @@ def run_edu_pipeline(
             order,
             "output",
             "The generator returned an unusable answer.",
-            5,
+            since_last_step(),
             signals={"error": "llm_error"},
+            payload={"message": exc.message},
         )
         return PipelineOutput(
             outcome="deferred",

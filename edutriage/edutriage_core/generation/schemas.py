@@ -11,6 +11,18 @@ from __future__ import annotations
 
 from typing import Any
 
+# Bounds keep a looping 3B model from running into max_tokens mid-object: the
+# grammar closes an array or string at its limit, so the JSON always completes.
+# A smoke run hit exactly that: one draft repeated a citation-only sentence
+# until the 512-token cap and left unparseable JSON.
+MAX_SENTENCES = 4
+MAX_CITATIONS = 3
+MAX_TEXT = 300
+MAX_REASON = 400
+
+_TEXT: dict[str, Any] = {"type": "string", "maxLength": MAX_TEXT}
+_REASON: dict[str, Any] = {"type": "string", "maxLength": MAX_REASON}
+
 # A citation is a chunk id from the passages the generator was given.
 _CITATION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -25,8 +37,8 @@ _CITATION_SCHEMA: dict[str, Any] = {
 _SENTENCE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "text": {"type": "string"},
-        "citations": {"type": "array", "items": _CITATION_SCHEMA},
+        "text": _TEXT,
+        "citations": {"type": "array", "items": _CITATION_SCHEMA, "maxItems": MAX_CITATIONS},
     },
     "required": ["text", "citations"],
     "additionalProperties": False,
@@ -36,8 +48,8 @@ _SENTENCE_SCHEMA: dict[str, Any] = {
 DRAFT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "short_answer": {"type": "string"},
-        "explanation": {"type": "array", "items": _SENTENCE_SCHEMA},
+        "short_answer": _TEXT,
+        "explanation": {"type": "array", "items": _SENTENCE_SCHEMA, "maxItems": MAX_SENTENCES},
     },
     "required": ["short_answer", "explanation"],
     "additionalProperties": False,
@@ -49,7 +61,8 @@ PRESUPPOSITION_SCHEMA: dict[str, Any] = {
     "properties": {
         "statements": {
             "type": "array",
-            "items": {"type": "string"},
+            "items": _TEXT,
+            "maxItems": 3,
         }
     },
     "required": ["statements"],
@@ -60,9 +73,9 @@ PRESUPPOSITION_SCHEMA: dict[str, Any] = {
 REPAIR_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "short_answer": {"type": "string"},
-        "explanation": {"type": "array", "items": _SENTENCE_SCHEMA},
-        "removed_sentence_indexes": {"type": "array", "items": {"type": "integer"}},
+        "short_answer": _TEXT,
+        "explanation": {"type": "array", "items": _SENTENCE_SCHEMA, "maxItems": MAX_SENTENCES},
+        "removed_sentence_indexes": {"type": "array", "items": {"type": "integer"}, "maxItems": MAX_SENTENCES},
     },
     "required": ["short_answer", "explanation"],
     "additionalProperties": False,
@@ -73,8 +86,8 @@ SELF_CRITIQUE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "is_correct": {"type": "boolean"},
-        "critique": {"type": "string"},
-        "revised_short_answer": {"type": "string"},
+        "critique": _REASON,
+        "revised_short_answer": _TEXT,
     },
     "required": ["is_correct", "critique", "revised_short_answer"],
     "additionalProperties": False,
@@ -87,8 +100,8 @@ SELF_VERIFY_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "answer_correct": {"type": "boolean"},
-        "unsupported_sentence_indexes": {"type": "array", "items": {"type": "integer"}},
-        "reason": {"type": "string"},
+        "unsupported_sentence_indexes": {"type": "array", "items": {"type": "integer"}, "maxItems": MAX_SENTENCES},
+        "reason": _REASON,
     },
     "required": ["answer_correct", "unsupported_sentence_indexes"],
     "additionalProperties": False,
@@ -101,7 +114,7 @@ REFLECTION_SCHEMA: dict[str, Any] = {
         "relevant": {"type": "boolean"},
         "support": {"type": "boolean"},
         "useful": {"type": "boolean"},
-        "reason": {"type": "string"},
+        "reason": _REASON,
     },
     "required": ["relevant", "support", "useful"],
     "additionalProperties": False,
@@ -137,7 +150,7 @@ TRIAGE_SCHEMA: dict[str, Any] = {
                 "defer",
             ],
         },
-        "reason": {"type": "string"},
+        "reason": _REASON,
     },
     "required": ["failure_type", "action"],
     "additionalProperties": False,
@@ -147,7 +160,7 @@ TRIAGE_SCHEMA: dict[str, Any] = {
 DECOMPOSITION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "sub_questions": {"type": "array", "items": {"type": "string"}},
+        "sub_questions": {"type": "array", "items": _TEXT, "maxItems": 2},
     },
     "required": ["sub_questions"],
     "additionalProperties": False,

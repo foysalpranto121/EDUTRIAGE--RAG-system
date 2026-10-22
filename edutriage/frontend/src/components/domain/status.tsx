@@ -73,6 +73,7 @@ export function ExperimentStatusBadge({ status }: { status: ExperimentStatus }) 
     draft: { tone: "gray", label: "Draft" },
     queued: { tone: "gray", label: "Queued" },
     running: { tone: "blue", label: "Running", pulse: true },
+    awaiting_evaluation: { tone: "blue", label: "Awaiting evaluation" },
     succeeded: { tone: "green", label: "Completed" },
     failed: { tone: "red", label: "Failed" },
     cancelled: { tone: "amber", label: "Cancelled" },

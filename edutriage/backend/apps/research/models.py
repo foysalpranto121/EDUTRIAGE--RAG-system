@@ -131,6 +131,8 @@ class Experiment(models.Model):
         DRAFT = "draft", "Draft"
         QUEUED = "queued", "Queued"
         RUNNING = "running", "Running"
+        # Generated with staged evaluation; evaluate_experiment scores it.
+        AWAITING_EVALUATION = "awaiting_evaluation", "Awaiting evaluation"
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
         CANCELLED = "cancelled", "Cancelled"
@@ -209,6 +211,35 @@ class ItemResult(models.Model):
 
     def __str__(self):
         return f"Result for item {self.dataset_item_id} in experiment {self.experiment_id}"
+
+
+class JudgeVerdict(models.Model):
+    """One offline-judge adjudication, stored so evaluation can run in stages.
+
+    The 7B judge and the generator cannot share the 4 GB GPU, so the judge
+    stage settles every disagreement first and the scoring stage reads the
+    stored verdict. A verdict is keyed by the judge's GGUF digest, the judging
+    protocol and the exact (reference, answer) pair.
+    """
+
+    judge_sha256 = models.CharField(max_length=64)
+    protocol = models.CharField(max_length=60)
+    input_sha256 = models.CharField(max_length=64)
+    reference = models.TextField()
+    predicted = models.TextField()
+    correct = models.BooleanField()
+    evidence = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["judge_sha256", "protocol", "input_sha256"], name="research_judgeverdict_unique"
+            )
+        ]
+
+    def __str__(self):
+        return f"Judge verdict {self.input_sha256[:12]}: {self.correct}"
 
 
 class MetricSnapshot(models.Model):

@@ -251,12 +251,13 @@ def generate(
     messages: list[dict[str, str]],
     schema: dict[str, Any],
     *,
-    max_tokens: int = 512,
+    max_tokens: int = 768,
 ) -> tuple[dict[str, Any], Completion]:
     """One generator call with a constrained JSON schema.
 
     Returns the parsed object and the raw completion, so the caller can count
-    the tokens and read the mean log-probability.
+    the tokens and read the mean log-probability.  The schemas bound every
+    array and string, so a complete object fits well inside ``max_tokens``.
     """
     completion = runtime.client.chat(
         prompts.with_answer_options(messages, getattr(runtime, "generation_options", ())),
@@ -267,8 +268,12 @@ def generate(
     )
     data = completion.data
     if data is None:
+        choices = (completion.raw or {}).get("choices") or [{}]
+        truncated = choices[0].get("finish_reason") == "length"
         raise LLMError(
-            "The generator did not return a JSON object.",
+            f"The generator's answer was cut off at {max_tokens} tokens."
+            if truncated
+            else "The generator did not return a JSON object.",
             detail=(completion.text or "")[:200],
         )
     short_answer = data.get("short_answer")

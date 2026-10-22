@@ -363,7 +363,14 @@ export interface DatasetItem {
   false_premise_statement: string | null;
 }
 
-export type ExperimentStatus = "draft" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type ExperimentStatus =
+  | "draft"
+  | "queued"
+  | "running"
+  | "awaiting_evaluation"
+  | "succeeded"
+  | "failed"
+  | "cancelled";
 
 export interface MetricValue {
   value: number | null;

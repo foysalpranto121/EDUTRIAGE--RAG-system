@@ -1,4 +1,4 @@
-# Research preparation status — 22 October 2026 (second update)
+# Research preparation status — 22 October 2026 (third update)
 
 Implementation and preparation are verified below. This is **not a paper-ready result or a completed research study**: no research experiment has run, no model has been trained, no gate certified and no human label collected. The demo configuration (`PIPELINE_MODE=mock`) is unchanged.
 
@@ -11,7 +11,7 @@ Implementation and preparation are verified below. This is **not a paper-ready r
 | Ablations (§7.2) | All ten registered and runnable; `dev` research purpose; inherit the full method's policy/calibrator/certified λ̂; dev evidence kept apart from test evidence | Run on the 600-question dev subset after training and calibration |
 | B7 / B9 | Separate training paths (unchanged) | Real supervision, trained artifacts, B9 Platt and CRC |
 | Generation | Qwen2.5-3B-Instruct Q4_K_M GGUF hash-verified; llama.cpp b11493 (Windows CUDA 13.4, release digests checked); `scripts\start_llama_server.cmd`; week-1 pilot run on the RTX 3050 Ti (below) | Pilot with full-length retrieval prompts during the first real runs |
-| Verification/evaluation | Internal NLI downloaded; claim-support, evaluation NLI, AlignScore and 7B judge downloads in progress; ordinal Krippendorff's α for 1–5 ratings | Remaining weights, official AlignScore reference validation, independent judge |
+| Verification/evaluation | All verifier and evaluator weights downloaded and hash-checked; internal NLI, MiniCheck claim support and the semantic scope check execute on the GPU in fp16 (fp16 NLI matches fp32 to three decimals); ordinal Krippendorff's α for 1–5 ratings; official AlignScore reference harness (`scripts/alignscore_reference`) | Official AlignScore reference export and validation; evaluator end-to-end check with the 7B judge |
 | Integrity | All-shard GGUF hashing; source/protocol binding; strict attestation; ablation family identity | Retain exact artifacts alongside every experiment |
 | Human study | Blinded task preparation (test evidence only) | Eligible real TEST runs and actual overlapping ratings |
 
@@ -33,8 +33,31 @@ Decisions: S3/S4 reviewed in full; S1/S2 keep upstream gold with a 100-per-slice
 | Far out-of-syllabus | 100 MMLU non-science candidates (15 subjects, pinned revision, MIT); draft check **task 5** (two unanimous "Out of syllabus" labels to enter) |
 | Release assembly | `build_edurel_release`: reviewed S3/S4 + audited pool + checked far set → `import_edurel` input; refuses incomplete reviews or a failed audit |
 | Answer options | Hidden by default (`GENERATION_SHOW_ANSWER_OPTIONS=false`), recorded in the configuration identity |
-| Semantic index | `build_semantic_index`: one embedding per chunk text, scope filtered at query time; strict runs require it. Without it each question re-embedded its whole scope (median 3,448 TQA / 6,986 SciQ chunks at about 20–25 chunks/s on this CPU) |
+| Semantic and scope indexes | `build_semantic_index`: one embedding per chunk text, scope filtered at query time; plus the scope index (noun phrases per chunk, lemma and embedding per reference string; corpus 6: 94,754 strings, 5 minutes). Strict runs require both. Without them each question re-embedded and re-parsed its whole scope (median 3,448 TQA / 6,986 SciQ chunks) |
 | End-to-end check | `smoke_real_pipeline` runs one test question per source/slice through a real system |
+
+## Full pipeline on the GPU (third update)
+
+`data/evaluation/smoke-real-edutriage-neural-gpu-20261022.json`: one question per source and slice (TQA S1/S3/S4, SciQ S1, OpenBookQA S2, MMLU far) through the real EduTriage system: semantic retrieval on the CPU, neural verifiers on the GPU in fp16, Qwen2.5-3B on llama.cpp. Untrained rule triage and the default λ = 0.5 gate, so the outcomes are not research decisions.
+
+| Measure | Value |
+| --- | --- |
+| Time per question, warm | 5.1–20.3 s (median 13.6 s); verification 0.6–2.2 s of it |
+| First question | 57.5 s, of which 47 s is loading the models |
+| GPU-0 device total | about 3.6 GB of 4 GB with the generator resident |
+| Verifier fallbacks / on-demand embeddings | none / none |
+
+Fixed while getting there (each would have distorted or stalled the research runs):
+
+1. **Scope check took 100–370 s per verification.** It re-parsed every in-scope chunk with spaCy on every check. The precomputed scope index gives the same result (tested for equality) in about 1 s.
+2. **The index never reached the verifier.** The runtime asked the raw verifier for its model digests, which only the facade exposed, so non-strict runs silently used the slow path (strict runs would have refused). Fixed, with a runtime-level test.
+3. **NLTK 3.10 refused the pinned Punkt files** (new path sandbox), so MiniCheck claim support fell back to the lexical check outside strict mode. The pinned directory is now registered before loading, for both MiniCheck and the AlignScore adapter.
+4. **A draft looped until the 512-token cap** (`{"text": "[chunk 37753]", "citations": []}` repeated), leaving unparseable JSON and a deferral. Schemas are now bounded (decision 5) and a cut-off answer is reported as such.
+5. **Evaluation could not run on this laptop.** Experiments and both collections graded each answer inline, calling the 7B judge on port 8081 while the generator held the GPU, which the 4 GB card cannot do. Evaluation is now staged (generate, judge, score; runbook "Staged evaluation"), with stored judge verdicts and tests that staged and inline results match.
+6. **Timing.** Repair actions record their measured time (they recorded a fixed 10 ms), and a failed stage's step reports the time since the previous step.
+7. **Retrieval must stay on the CPU.** With `RETRIEVAL_DEVICE=cuda` the device reached 3.87 GB and Windows paged the process (working set 0.14 of 5 GB); `scripts\start_research.cmd` sets the working configuration.
+
+**Observed, for the researchers to decide.** The premise check flagged three of the five questions that are not false-premise items (TQA S1, OpenBookQA S2, MMLU) as false premises at 0.99. The checkpoint labels are correct and fp16 matches fp32; the NLI model rates the generator's own guessed presuppositions (for example "The term 'genetic generation' refers to the parental generation") as contradicted by unrelated passages at 0.97, and the check takes the maximum over every statement-passage pair against a fixed 0.5. Measure its false-positive rate on the dev split before training triage, and decide whether to calibrate that threshold on dev or restrict the evidence pairs; this changes the method, so it is not changed here.
 
 **Next human step:** create reviewer accounts, assign two reviewers to tasks 5 and 6, activate them. The research runs (training, calibration, experiments) start after the release is imported.
 
@@ -57,6 +80,7 @@ Decisions: S3/S4 reviewed in full; S1/S2 keep upstream gold with a 100-per-slice
 1. **OpenBookQA splits.** Its open book is shared by every official split by design, so a shared fact is no longer leakage; questions are checked individually. Without this, S2 had 19 test questions.
 2. **Complete-syllabus corpus.** The frozen corpus defaults to the whole syllabus minus deliberate hold-outs, with hash-bound upstream provenance instead of a per-chunk human approval. The earlier policy (only lessons behind approved questions) remains as `--corpus-scope approved-evidence`; it makes retrieval much easier than the proposal's setting.
 3. **Targeted claim repair.** The repair prompt now names the unsupported sentences, which the proposal's "rewrite or delete only the unsupported sentences" requires and which makes the whole-regeneration ablation meaningful. This changes the pipeline identity; nothing was trained on the old prompt.
-4. **Answer options.** Options are shown to the generator (an earlier implementation choice); the proposal says they are hidden. Decide which one the paper reports.
+4. **Answer options.** Hidden from every system, as the proposal says (decided 22 October); `GENERATION_SHOW_ANSWER_OPTIONS=true` is a recorded deviation.
+5. **Bounded generator output.** Every schema now caps its arrays and strings (explanations at most 4 sentences, as the proposal's 2–4; citations at most 3; decomposition at most 2 sub-questions; text 300 characters) and `max_tokens` is 768. This changes the pipeline identity; nothing was trained before it.
 
 See [research-ready-runbook.md](research-ready-runbook.md) for the commands.

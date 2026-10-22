@@ -16,12 +16,17 @@ from edutriage_core.triage.signals import extract_signals
 from edutriage_core.triage.training import select_counterfactual_label
 
 
-def collect_counterfactual(pipeline_input, runtime, evaluate, *, variant="full"):
+def collect_counterfactual(pipeline_input, runtime, evaluate=None, *, variant="full"):
     """Replay every repair from the SAME original draft, never chain repairs.
 
-    ``evaluate(draft, passages, premise_corrected)`` must return independently
+    ``evaluate(draft, chunk_ids, premise_corrected)`` must return independently
     assessed boolean ``correct``/``harmful`` plus its judge provenance. This
     callback is deliberately not the runtime's internal verifier.
+
+    With ``evaluate=None`` nothing is evaluated: the record keeps every draft
+    and its evidence chunk ids, and :func:`label_counterfactual` evaluates it
+    later. A small machine cannot hold the generator and the independent
+    evaluators at once, so research collection runs in these two steps.
     """
     runtime = runtime_for_input(pipeline_input, runtime)
     allowed_actions, feature_names = schema_for_variant(variant)
@@ -53,9 +58,6 @@ def collect_counterfactual(pipeline_input, runtime, evaluate, *, variant="full")
         scope=scope,
         confidence=confidence,
     )
-    initial = evaluate(draft, passages, False)
-    if not initial.get("independent"):
-        raise ValueError("Counterfactual collection requires an independent draft evaluator")
     candidates = []
     for action in repairs:
         started = time.perf_counter()
@@ -79,9 +81,6 @@ def collect_counterfactual(pipeline_input, runtime, evaluate, *, variant="full")
                 runtime, prompts.build_draft_messages(pipeline_input.question, new_passages), DRAFT_SCHEMA
             )
         cost = (time.perf_counter() - started) * 1000
-        verdict = evaluate(new_draft, new_passages, action == "correct_premise" and outcome.changed)
-        if not verdict.get("independent"):
-            raise ValueError("Every counterfactual requires independent labels")
         candidates.append(
             {
                 "action": action,
@@ -91,29 +90,55 @@ def collect_counterfactual(pipeline_input, runtime, evaluate, *, variant="full")
                 "changed": outcome.changed,
                 "draft": new_draft,
                 "chunk_ids": [p["chunk_id"] for p in new_passages],
-                **verdict,
+                "premise_corrected": action == "correct_premise" and bool(outcome.changed),
             }
         )
-    label = select_counterfactual_label(
-        draft_correct=initial["correct"],
-        draft_harmful=initial["harmful"],
-        candidates=candidates,
-        variant=variant,
-    )
-    return {
+    record = {
         "signals": {name: signals.get(name) for name in feature_names},
-        "triage_action": label,
         "counterfactual": {
             "variant": variant,
-            "draft_correct": initial["correct"],
-            "draft_harmful": initial["harmful"],
             "draft": draft,
-            "draft_evaluation": initial,
+            "draft_chunk_ids": [p["chunk_id"] for p in passages],
             "candidates": candidates,
             "judge_source": "independent_protocol_and_alignscore",
             "configuration_identity": runtime.provenance.get("configuration_identity"),
             "collection_method": "same_draft_all_six_repairs_v1"
             if variant == "full"
             else "same_draft_all_four_generic_repairs_v1",
+        },
+    }
+    if evaluate is None:
+        return {**record, "pending_evaluation": True}
+    return label_counterfactual(record, evaluate)
+
+
+def label_counterfactual(record, evaluate):
+    """Evaluate a collected draft and each repair independently, then choose the label."""
+    counterfactual = record["counterfactual"]
+    initial = evaluate(counterfactual["draft"], counterfactual["draft_chunk_ids"], False)
+    if not initial.get("independent"):
+        raise ValueError("Counterfactual collection requires an independent draft evaluator")
+    candidates = []
+    for candidate in counterfactual["candidates"]:
+        verdict = evaluate(candidate["draft"], candidate["chunk_ids"], candidate["premise_corrected"])
+        if not verdict.get("independent"):
+            raise ValueError("Every counterfactual requires independent labels")
+        candidates.append({**candidate, **verdict})
+    label = select_counterfactual_label(
+        draft_correct=initial["correct"],
+        draft_harmful=initial["harmful"],
+        candidates=candidates,
+        variant=counterfactual["variant"],
+    )
+    labelled = {key: value for key, value in record.items() if key != "pending_evaluation"}
+    return {
+        **labelled,
+        "triage_action": label,
+        "counterfactual": {
+            **counterfactual,
+            "draft_correct": initial["correct"],
+            "draft_harmful": initial["harmful"],
+            "draft_evaluation": initial,
+            "candidates": candidates,
         },
     }

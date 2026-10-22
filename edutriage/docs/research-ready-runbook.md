@@ -33,7 +33,7 @@ The observed laptop has approximately 7.4 GiB RAM and a 4 GiB GPU; available RAM
 
 Optional dependencies are in `requirements-research.txt`. Install an appropriate CPU/CUDA PyTorch build for the machine, then the remaining requirements. Record the resolved versions and each model's upstream revision/license; the ranges in the requirements file are not a reproducibility lock. Never enable `trust_remote_code` for unreviewed weights. Runtime model adapters load local files only.
 
-Keep the existing demo `.env` unchanged until real prerequisites are available. Set these in a dedicated research shell/config:
+Keep the existing demo `.env` unchanged until real prerequisites are available. `scripts\start_research.cmd` sets the settings below (variables already set in the shell win), starts the generator server if it is not running, then the backend, worker and app in their own windows, and prints the preflight; `start_research.cmd noapp` skips the React app. To set them yourself, use a dedicated research shell/config:
 
 ```text
 PIPELINE_MODE=real
@@ -54,7 +54,7 @@ On this laptop the neural verifiers must run on the GPU: with VS Code and a brow
 
 Answer options are **hidden** from every system (proposal §6: open-form questions, options kept for scoring); this is the default and is part of each run's configuration identity. `GENERATION_SHOW_ANSWER_OPTIONS=true` shows them, a deviation the paper must state.
 
-Semantic retrieval embeds each chunk text once per corpus: run `manage.py build_semantic_index --corpus CORPUS_ID` (about 10–15 minutes for 21,000 chunks on this CPU) after freezing a corpus. Learner scopes are filtered at query time, so filtering still happens before ranking. Strict runs refuse to embed on demand; without the index, every question would re-embed its whole scope (minutes per question on CPU). Check the stack end to end with `smoke_real_pipeline` (below).
+Semantic retrieval embeds each chunk text once per corpus: run `manage.py build_semantic_index --corpus CORPUS_ID` after freezing a corpus. It builds two indexes (`--only retrieval` or `--only scope` builds one). The retrieval index holds the chunk embeddings (about 10–15 minutes for 21,000 chunks on this CPU). The scope index holds each chunk's noun phrases plus the lemma and embedding of every reference string the scope check compares against (corpus 6: 94,754 strings for 21,190 chunk texts, 5 minutes with `RETRIEVAL_DEVICE=cuda`). Without it, every scope check re-parsed and re-embedded the learner's whole scope, minutes per question. Strict runs refuse to check scope without it, and the index is tied to the embedding and spaCy model hashes. Learner scopes are filtered at query time, so filtering still happens before ranking. Strict runs refuse to embed on demand; without the index, every question would re-embed its whole scope (minutes per question on CPU). Check the stack end to end with `smoke_real_pipeline` (below).
 
 `scripts\start_llama_server.cmd` starts the generator (port 8080, all layers on the GPU) and `scripts\start_llama_server.cmd judge` the offline judge (port 8081, partial offload); never run both at once on the 4 GB GPU. The script uses `LLAMA_SERVER_EXE`, or the newest build under `data\tools\llama.cpp\<build>\bin`; build `b11493` (Windows CUDA 13.4 x64, release digests checked) is the pinned one. Then run the week-1 pilot against the running server:
 
@@ -98,11 +98,15 @@ Explicit setup commands (the model command plans by default; `--download` author
 
 Model plans pin immutable upstream revisions and retain license metadata. Acquisition verifies LFS SHA-256 or Git-blob identity and supports partial resume; changed existing artifacts are preserved and rejected. Install the official `en_core_web_sm` 3.8.0 wheel first if the spaCy package is absent. Setup is explicit; inference adapters do not download resources.
 
-Before using the local AlignScore adapter for strict labels, execute official upstream `AlignScore.score(..., evaluation_mode="nli_sp")` on fixed attributed cases, retain its exact code revision/checkpoint/tokenizer identities and scores, then run:
+Before using the local AlignScore adapter for strict labels, execute official upstream `AlignScore.score(..., evaluation_mode="nli_sp")` on fixed attributed cases, retain its exact code revision/checkpoint/tokenizer identities and scores, then validate the local adapter against them. `scripts\alignscore_reference\run_reference.cmd` does all three steps:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py validate_evaluator --reference ..\data\evaluation\official-reference.json --output ..\data\evaluation\alignscore-validation.json
+scripts\alignscore_reference\run_reference.cmd setup     # clone yuh-zha/AlignScore a0936d5, Python 3.9 env, roberta-large snapshot
+scripts\alignscore_reference\run_reference.cmd export    # official scores for scripts\alignscore_reference\cases.json
+scripts\alignscore_reference\run_reference.cmd validate  # manage.py validate_evaluator --reference ..\data\evaluation\official-reference.json --output ..\data\evaluation\alignscore-validation.json
 ```
+
+The 11 fixed cases (`cases.json`, generated by `build_cases.py` from original text written for this validation) cover short and long contexts (445 and 750 words: two and three context chunks), multi-sentence claims, contradictions and abbreviations. The export runs the unmodified upstream package on CPU and records two execution details. First, the 4.9 GB checkpoint (weights plus optimizer state) is read with `torch.load(mmap=True)` instead of Lightning's buffered read, which this laptop's memory cannot hold. Second, upstream's pretrained RoBERTa initialisation comes from a hub snapshot whose tokenizer and config files are checked to be byte-identical to `data/evaluation/roberta-large`; the checkpoint's state dict then replaces those weights. Upstream declares `torch<2`; the environment uses torch 2.1.2 for memory mapping, and every package version is in the export. Stop llama-server and other research processes before exporting (about 4 GB of RAM).
 
 The reference export must contain at least eight distinct real cases covering short/long contexts, multi-sentence claims, contradictions and abbreviations, with nonconstant support scores. Test-only fixtures cannot certify production. The predeclared absolute-error tolerance is at most 0.001 (an engineering policy, not a proposal theorem). Changing checkpoint, tokenizer, adapter, aggregation code, package versions or batch size invalidates the recorded identity. Fixed-case fidelity is not universal equivalence or human validity.
 
@@ -186,6 +190,18 @@ Prepare the common source format described in [research-data-and-analysis.md](re
 Within the calibration split, predeclare `metadata.calibration_role` as `platt_fit` or `gate_calibration`. Assign roles at the source-group level and preserve representative slices in both subsets. The importer makes separate Dataset rows for each role/slice and rejects a group appearing in both roles. Reserve enough CRC questions for the target alpha; even zero harmful releases need `1/(n+1) <= alpha`. Do not choose group assignments after seeing model results.
 
 Use `import_edurel --dry-run` to inspect the manifest, then import into a new release directory. Use the returned dataset IDs below. Never evaluate on training/development data and label it TEST evidence.
+
+### Staged evaluation (required on the 4 GB laptop)
+
+Independent evaluation needs the evaluation NLI, AlignScore-large and, for every answer the NLI accepts, the offline 7B judge (port 8081). The judge and the generator cannot share the 4 GB GPU, and RAM cannot hold the generator, verifiers and evaluators together. Every command that evaluates therefore runs in stages; the unstaged form (the default) remains for machines that can hold everything:
+
+| Step | Servers | Collection (triage) | Collection (B7 router) | Experiments |
+| --- | --- | --- | --- | --- |
+| 1. Generate | generator | `collect_counterfactuals ... --stage generate --output P.jsonl` | `train_router ... --collect --evaluation-stage generate --collection-output P.jsonl` | `run_experiment ... --staged-evaluation` |
+| 2. Judge | judge only | `--stage judge --input P.jsonl` | `--evaluation-stage judge --collection-input P.jsonl` | `evaluate_experiment --experiment ID --stage judge` |
+| 3. Score | none | `--stage score --input P.jsonl --output F.jsonl [--apply-metadata]` | `--evaluation-stage score --collection-input P.jsonl --collection-output F.jsonl` | `evaluate_experiment --experiment ID --stage score` |
+
+Stop the generator window before `start_llama_server.cmd judge`, and the judge before scoring. The judge stage stores every verdict (`JudgeVerdict`, keyed by the judge GGUF digest, the judging protocol and the exact answer/reference pair); the score stage runs the same evaluation code as unstaged runs, reads those verdicts and refuses to call a server. Tests check that staged and unstaged evaluation give identical results and labels. A staged experiment shows **Awaiting evaluation** in the app until its score stage computes the metrics. Repeat steps 2–3 safely: stored verdicts are reused, and only pending results are scored.
 
 ## 3. Collect and train
 

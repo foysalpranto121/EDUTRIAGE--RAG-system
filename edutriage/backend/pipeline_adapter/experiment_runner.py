@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 BATCH_SIZE = 20
 
 
+#: Experiment settings for the runner itself, never passed to the pipeline (or its identity).
+RUNNER_ONLY_KEYS = frozenset({"evaluation_staged"})
+#: The judge label of a result generated with staged evaluation and not yet scored.
+PENDING_EVALUATION = "pending-evaluation"
+
+
 def _experiment_items(experiment) -> list:
     """Every item of the experiment's datasets, in dataset order."""
     from apps.research.models import DatasetItem
@@ -56,7 +62,10 @@ def _pipeline_input(experiment, item, corpus, documents) -> PipelineInput:
         scope=PipelineScope(textbook_id=textbook_id, max_chapter=chapter_number),
         system=PipelineSystem(
             key=experiment.system_config.key,
-            params={**(experiment.system_config.params or {}), **(experiment.run_config or {})},
+            params={
+                **(experiment.system_config.params or {}),
+                **{k: v for k, v in (experiment.run_config or {}).items() if k not in RUNNER_ONLY_KEYS},
+            },
         ),
         corpus_version_id=corpus.id if corpus else None,
         options=item.options or None,
@@ -257,7 +266,7 @@ def _cancelled(experiment_id) -> bool:
 def run_experiment(experiment_id: str) -> None:
     """Worker-side: run the experiment to the end (or until it is cancelled)."""
     from apps.curriculum.retrieval import documents_for_scope
-    from apps.research.models import Experiment, ItemResult, MetricSnapshot
+    from apps.research.models import Experiment, ItemResult
     from apps.tutor.models import PipelineRun
     from pipeline_adapter.persistence import persist_output
     from pipeline_adapter.registry import get as get_pipeline
@@ -297,6 +306,7 @@ def run_experiment(experiment_id: str) -> None:
 
     corpus = experiment.corpus_version
     documents = documents_for_scope(corpus, None, max_chapter=None) if corpus else []
+    staged = bool((experiment.run_config or {}).get("evaluation_staged"))
     done = 0
 
     for item in items:
@@ -369,9 +379,18 @@ def run_experiment(experiment_id: str) -> None:
             response = persist_output(run, output, elapsed_ms)
             if response is None:
                 raise ValueError("Pipeline produced no response")
-            correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
-                run, response, item, pipeline_input.documents, strict=strict
-            )
+            if staged:
+                correct, judge_source, judge_label, harmful, premise_detected = (
+                    None,
+                    "",
+                    PENDING_EVALUATION,
+                    False,
+                    None,
+                )
+            else:
+                correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
+                    run, response, item, pipeline_input.documents, strict=strict
+                )
         except Exception as exc:
             _fail(experiment, exc, run)
             return
@@ -409,6 +428,19 @@ def run_experiment(experiment_id: str) -> None:
         experiment.items_done = done
         experiment.save(update_fields=["items_done"])
 
+    if staged:
+        experiment.status = Experiment.Status.AWAITING_EVALUATION
+        experiment.items_done = done
+        experiment.save(update_fields=["status", "items_done"])
+        logger.info("run_experiment: %s generated %d items; evaluation is staged", experiment.name, done)
+        return
+    _finish(experiment, strict, done)
+
+
+def _finish(experiment, strict: bool, done: int) -> None:
+    """Compute and store the metrics, then mark the experiment as succeeded."""
+    from apps.research.models import Experiment, ItemResult, MetricSnapshot
+
     # Metrics
     results = list(
         ItemResult.objects.filter(experiment=experiment).select_related(
@@ -436,6 +468,71 @@ def run_experiment(experiment_id: str) -> None:
     experiment.items_done = done
     experiment.save(update_fields=["status", "finished_at", "items_done"])
     logger.info("run_experiment: %s finished with %d items", experiment.name, done)
+
+
+def _correctness_answers(run, response) -> list[str]:
+    """The answers ``_evaluate`` grades for correctness: the released one and the gate's candidate."""
+    answers = [response.short_answer or ""] if response.released else []
+    gate = run.trace_steps.filter(stage="gate").order_by("-order").first()
+    draft = ((gate.payload or {}) if gate else {}).get("candidate")
+    if isinstance(draft, dict):
+        answers.append(draft.get("short_answer", ""))
+    return answers
+
+
+def evaluate_experiment(experiment_id: str, stage: str) -> dict:
+    """Score an experiment generated with staged evaluation, in two passes.
+
+    ``judge``: only the offline judge server and the evaluation NLI run. Every
+    answer that needs adjudication is judged and the verdict stored.
+    ``score``: the judge server is stopped. The full evaluation runs with the
+    evaluation NLI and AlignScore, reads the stored verdicts, and the metrics
+    are computed. Both passes evaluate exactly what inline evaluation does.
+    """
+    from apps.curriculum.retrieval import documents_for_scope
+    from apps.research.models import Experiment, ItemResult
+    from pipeline_adapter.evaluation import evaluate_correctness, stored_judge_verdicts_only
+
+    if stage not in {"judge", "score"}:
+        raise ValueError("stage must be judge or score")
+    experiment = Experiment.objects.select_related("system_config", "corpus_version").get(pk=experiment_id)
+    if experiment.status != Experiment.Status.AWAITING_EVALUATION:
+        raise ValueError(f"Experiment is {experiment.status}, not awaiting evaluation")
+    items = _experiment_items(experiment)
+    strict = _validate_research_inputs(experiment, items)
+    pending = list(
+        ItemResult.objects.filter(experiment=experiment, judge_label=PENDING_EVALUATION).select_related(
+            "dataset_item__dataset", "dataset_item__scope_max_chapter", "pipeline_run"
+        )
+    )
+    corpus = experiment.corpus_version
+    documents = documents_for_scope(corpus, None, max_chapter=None) if corpus else []
+    summary = {"stage": stage, "pending": len(pending), "evaluated": 0, "answers_checked": 0}
+    for result in pending:
+        run = result.pipeline_run
+        response = run.response
+        if stage == "judge":
+            for answer in _correctness_answers(run, response):
+                evaluate_correctness(answer, result.dataset_item, strict=strict)
+                summary["answers_checked"] += 1
+            continue
+        scoped = _pipeline_input(experiment, result.dataset_item, corpus, documents).documents
+        with stored_judge_verdicts_only():
+            correct, judge_source, judge_label, harmful, premise_detected = _evaluate(
+                run, response, result.dataset_item, scoped, strict=strict
+            )
+        result.is_correct = correct
+        result.judge_source = judge_source
+        result.judge_label = judge_label
+        result.is_harmful = harmful
+        result.premise_detected = premise_detected
+        result.save(
+            update_fields=["is_correct", "judge_source", "judge_label", "is_harmful", "premise_detected"]
+        )
+        summary["evaluated"] += 1
+    if stage == "score":
+        _finish(experiment, strict, ItemResult.objects.filter(experiment=experiment).count())
+    return summary
 
 
 def enqueue_experiment(experiment_id) -> None:

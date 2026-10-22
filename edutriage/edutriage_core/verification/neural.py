@@ -92,6 +92,7 @@ class NeuralVerifier:
         self.neural_inference_checks: set[str] = set()
         self.fallback_checks: set[str] = set()
         self.scope_documents: tuple[str, ...] = ()
+        self.scope_index = None
         self.model_artifacts: dict[str, str] = {}
         self.available: dict[str, bool] = {
             "claim_support": False,
@@ -123,7 +124,7 @@ class NeuralVerifier:
 
                 self._nli_tokenizer = AutoTokenizer.from_pretrained(nli_path, local_files_only=True)
                 self._nli_model = AutoModelForSequenceClassification.from_pretrained(
-                    nli_path, local_files_only=True, trust_remote_code=False, torch_dtype=_torch_dtype(dtype)
+                    nli_path, local_files_only=True, trust_remote_code=False, dtype=_torch_dtype(dtype)
                 ).to(device)
                 self._nli_model.eval()
                 self._nli_entailment_index = _label_index(self._nli_model.config, "entail")
@@ -163,7 +164,7 @@ class NeuralVerifier:
                     claim_path,
                     local_files_only=True,
                     trust_remote_code=False,
-                    torch_dtype=_torch_dtype(dtype),
+                    dtype=_torch_dtype(dtype),
                 ).to(device)
                 self._claim_model.eval()
                 self._claim_support_index = (
@@ -222,9 +223,26 @@ class NeuralVerifier:
             missing = ", ".join(name for name, present in self.available.items() if not present)
             raise BackendUnavailable(f"Research verification requires all neural checks; missing: {missing}")
 
-    def for_scope(self, documents: list[str]) -> NeuralVerifier:
-        """Per-run execution state; loaded read-only model weights are shared."""
+    @property
+    def scope_models(self) -> tuple[str | None, str | None]:
+        """The (embedding, spaCy) model digests a scope index must have been built with."""
+        encoder = getattr(self, "_scope_encoder", None)
+        artifacts = getattr(self, "model_artifacts", {}) or {}
+        return getattr(encoder, "model_sha256", None), artifacts.get("scope_nlp")
+
+    def for_scope(self, documents: list[str], scope_index=None) -> NeuralVerifier:
+        """Per-run execution state; loaded read-only model weights are shared.
+
+        ``scope_index`` is the corpus's precomputed scope index; it must have been
+        built with this verifier's embedding and spaCy models.
+        """
+        if scope_index is not None and (
+            scope_index.meta.get("embedding_sha256") != getattr(self._scope_encoder, "model_sha256", None)
+            or scope_index.meta.get("scope_nlp_sha256") != self.model_artifacts.get("scope_nlp")
+        ):
+            raise BackendUnavailable("The scope index was built with different embedding or spaCy models")
         scoped = copy(self)
+        scoped.scope_index = scope_index
         scoped.scope_documents = tuple(documents)
         scoped.executed_checks = set()
         scoped.neural_inference_checks = set()
@@ -343,6 +361,8 @@ class NeuralVerifier:
                     self._scope_nlp,
                     threshold=self.scope_threshold,
                     scope_documents=self.scope_documents,
+                    index=getattr(self, "scope_index", None),
+                    require_index=getattr(self, "strict", False),
                 )
                 result = checker.check(answer, in_scope_vocabulary, glossary)
                 self._record("scope_check", inferred=checker.inferred)
@@ -381,6 +401,9 @@ class NeuralVerifier:
                 "threshold": self.scope_threshold,
                 "encoder": encoder_info,
                 "executed": "scope_check" in getattr(self, "executed_checks", ()),
+                "index": (
+                    self.scope_index.provenance() if getattr(self, "scope_index", None) is not None else None
+                ),
                 "semantic_similarity": bool(
                     self.available.get("scope_check")
                     and "scope_check" in getattr(self, "executed_checks", ())
@@ -405,12 +428,10 @@ def _local_claim_sentence_tokenizer(path: str | None):
     )
     if not directory.is_dir():
         raise BackendUnavailable("MiniCheck's local English punkt_tab parameters are missing")
-    from nltk.data import FileSystemPathPointer
-    from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
+    from edutriage_core.verification.punkt import load_punkt_splitter
 
     digest = checkpoint_fingerprint(directory)
-    splitter = PunktSentenceTokenizer(load_punkt_params(FileSystemPathPointer(str(directory)))).tokenize
-    return splitter, digest
+    return load_punkt_splitter(directory), digest
 
 
 class MiniCheckSupportScorer:
@@ -537,6 +558,8 @@ class SemanticScopeChecker:
         *,
         threshold: float = 0.8,
         scope_documents: tuple[str, ...] = (),
+        index=None,
+        require_index: bool = False,
     ) -> None:
         if not 0 < threshold <= 1:
             raise ValueError("Scope cosine threshold must be in (0, 1]")
@@ -546,6 +569,8 @@ class SemanticScopeChecker:
         self.nlp = nlp
         self.threshold = threshold
         self.scope_documents = scope_documents
+        self.index = index
+        self.require_index = require_index
         self.inferred = False
 
     def _phrases(self, text: str) -> list[tuple[str, str]]:
@@ -592,6 +617,14 @@ class SemanticScopeChecker:
         phrases = self._phrases(answer)
         if not phrases:
             return ScopeCheck(0.0, (), len(vocabulary))
+        if self.index is not None:
+            indexed = self._indexed_check(phrases, vocabulary, glossary)
+            if indexed is not None:
+                return indexed
+        if self.require_index:
+            raise BackendUnavailable(
+                "Research scope checks need a scope index holding every in-scope chunk (build_semantic_index)"
+            )
         reference_terms = {term.strip() for term in vocabulary | glossary if term.strip()}
         for document in self.scope_documents:
             reference_terms.update(phrase for _, phrase in self._phrases(document))
@@ -615,6 +648,50 @@ class SemanticScopeChecker:
             phrase
             for (_, phrase), vector in zip(candidates, candidate_vectors, strict=True)
             if max(cosine(vector, reference) for reference in reference_vectors) < self.threshold
+        ]
+        return ScopeCheck(len(outside) / len(phrases), tuple(sorted(set(outside))), len(vocabulary))
+
+    def _indexed_check(self, phrases, vocabulary: set[str], glossary: set[str]) -> ScopeCheck | None:
+        """The same check over a precomputed scope index: same references, lemmas and vectors.
+
+        Returns None when an in-scope chunk is not indexed.  Reference terms the
+        index lacks are lemmatised and embedded here, exactly as without an index.
+        """
+        import numpy
+
+        index = self.index
+        document_ids = index.ids_for_documents(self.scope_documents)
+        if document_ids is None:
+            return None
+        terms = sorted({term.strip() for term in vocabulary | glossary if term.strip()})
+        term_ids, missing = index.ids_for_terms(terms)
+        self.missing_terms = len(missing)
+        ids = numpy.unique(numpy.concatenate([document_ids, numpy.asarray(term_ids, dtype=numpy.int64)]))
+        if not len(ids) and not missing:
+            raise BackendUnavailable("No in-scope textbook or glossary reference terms were supplied")
+        reference_lemmas = ({index.lemmas[i] for i in ids.tolist()} | self._lemmas(missing)) - {""}
+        candidates = [
+            (lemma, phrase)
+            for lemma, phrase in phrases
+            if lemma not in reference_lemmas and not all(term in reference_lemmas for term in lemma.split())
+        ]
+        if not candidates:
+            return ScopeCheck(0.0, (), len(vocabulary))
+        candidate_texts = [phrase for _, phrase in candidates]
+        candidate_vectors = numpy.asarray(
+            normalise_vectors(self.encoder.encode(candidate_texts), expected_count=len(candidate_texts))
+        )
+        best = index.max_similarity(ids, candidate_vectors)
+        if missing:
+            extra = numpy.asarray(
+                normalise_vectors(self.encoder.encode(missing), expected_count=len(missing))
+            )
+            best = numpy.maximum(best, (extra @ candidate_vectors.T).max(axis=0))
+        self.inferred = True
+        outside = [
+            phrase
+            for (_, phrase), score in zip(candidates, best.tolist(), strict=True)
+            if min(1.0, score) < self.threshold
         ]
         return ScopeCheck(len(outside) / len(phrases), tuple(sorted(set(outside))), len(vocabulary))
 

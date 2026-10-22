@@ -4,6 +4,10 @@ Runs in the foreground, so no worker is needed:
 
     python manage.py run_experiment --experiment <uuid>
     python manage.py run_experiment --system mock --dataset 3 --corpus 1
+
+With --staged-evaluation the run only generates; score it afterwards with
+evaluate_experiment (judge stage, then score stage), so the generator, the
+offline judge and the evaluators never need to be loaded together.
 """
 
 from __future__ import annotations
@@ -35,6 +39,11 @@ class Command(BaseCommand):
         )
         parser.add_argument("--seed", type=int, default=42)
         parser.add_argument(
+            "--staged-evaluation",
+            action="store_true",
+            help="Only generate now; evaluate later with evaluate_experiment (needed on a 4 GB GPU).",
+        )
+        parser.add_argument(
             "--generator", help="Recorded generator model; defaults to configured real model."
         )
 
@@ -47,6 +56,8 @@ class Command(BaseCommand):
                 raise CommandError(f"No experiment with id '{experiment_id}'.") from None
             if options["research"]:
                 requested = {"research_strict": True, "research_purpose": options["purpose"]}
+                if options["staged_evaluation"]:
+                    requested["evaluation_staged"] = True
                 if experiment.item_results.exists() and experiment.run_config != requested:
                     raise CommandError(
                         "Do not change the research purpose of an existing run; create a new experiment"
@@ -70,9 +81,14 @@ class Command(BaseCommand):
                 generator_model=options.get("generator")
                 or (settings.LLM_MODEL if settings.PIPELINE_MODE == "real" else "mock"),
                 seed=options["seed"],
-                run_config={"research_strict": True, "research_purpose": options["purpose"]}
-                if options["research"]
-                else {},
+                run_config={
+                    **(
+                        {"research_strict": True, "research_purpose": options["purpose"]}
+                        if options["research"]
+                        else {}
+                    ),
+                    **({"evaluation_staged": True} if options["staged_evaluation"] else {}),
+                },
                 notes="Run from the command line.",
             )
             experiment.datasets.set(datasets)
@@ -95,3 +111,10 @@ class Command(BaseCommand):
                 f"Done: status={experiment.status} items={experiment.items_done}/{experiment.items_total}"
             )
         )
+        if experiment.status == Experiment.Status.AWAITING_EVALUATION:
+            self.stdout.write(
+                "Next: stop the generator, start the judge (start_llama_server.cmd judge), then\n"
+                f"  manage.py evaluate_experiment --experiment {experiment.id} --stage judge\n"
+                "stop the judge, then\n"
+                f"  manage.py evaluate_experiment --experiment {experiment.id} --stage score"
+            )

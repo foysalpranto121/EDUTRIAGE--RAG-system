@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
 from importlib.metadata import version
@@ -29,13 +30,35 @@ from edutriage_core.research.evaluator_validation import (
     verify_validation_artifact,
 )
 from edutriage_core.retrieval.semantic import checkpoint_fingerprint
+from edutriage_core.verification.punkt import load_punkt_splitter
 
 _correctness_evidence = ContextVar("correctness_evidence", default=None)
+# "stored_only" while scoring a staged evaluation: the judge server is not running.
+_judge_access = ContextVar("judge_access", default="server")
+
+#: Changing the judge prompt or schema below needs a new protocol name.
+JUDGE_PROTOCOL = "offline_judge_semantic_correctness_v1"
+
+
+@contextmanager
+def stored_judge_verdicts_only():
+    """Read stored judge verdicts; refuse to call the judge server."""
+    token = _judge_access.set("stored_only")
+    try:
+        yield
+    finally:
+        _judge_access.reset(token)
 
 
 def _adjudicate_disagreement(predicted, reference):
-    """Offline-only judge; never included in the learner pipeline's call budget."""
+    """Offline-only judge; never included in the learner pipeline's call budget.
+
+    Every verdict is stored, so a staged evaluation settles disagreements with
+    only the judge loaded and scores later without it.
+    """
     from edutriage_core.generation.client import LlamaClient
+
+    from apps.research.models import JudgeVerdict
 
     artifact = artifact_identity(settings.EVALUATION_JUDGE_MODEL_PATH)
     if not settings.EVALUATION_JUDGE_URL or not settings.EVALUATION_JUDGE_MODEL or not artifact.get("sha256"):
@@ -44,6 +67,19 @@ def _adjudicate_disagreement(predicted, reference):
         )
     if artifact.get("sha256") == artifact_identity(settings.GENERATOR_MODEL_PATH).get("sha256"):
         raise ResearchConfigurationError("Use a separate offline evaluator, not the answer generator")
+    key = {
+        "judge_sha256": artifact["sha256"],
+        "protocol": JUDGE_PROTOCOL,
+        "input_sha256": canonical_sha256({"gold_reference": reference, "student_answer": predicted}),
+    }
+    stored = JudgeVerdict.objects.filter(**key).first()
+    if stored is not None:
+        _correctness_evidence.set({**stored.evidence, "stored_verdict_id": stored.pk})
+        return stored.correct
+    if _judge_access.get() == "stored_only":
+        raise ResearchConfigurationError(
+            "A disagreement has no stored judge verdict; run evaluate_experiment --stage judge first"
+        )
     client = LlamaClient(base_url=settings.EVALUATION_JUDGE_URL, model=settings.EVALUATION_JUDGE_MODEL)
     server = attest_local_server(client, settings.EVALUATION_JUDGE_MODEL_PATH)
     schema = {
@@ -76,19 +112,28 @@ def _adjudicate_disagreement(predicted, reference):
         or type((completion.data or {}).get("correct")) is not bool
     ):
         raise ResearchConfigurationError("The offline judge returned invalid evidence")
-    _correctness_evidence.set(
-        {
-            "backend": "offline_llm_disagreement_adjudication",
-            "independent": True,
-            "artifact": artifact,
-            "server": server,
-            "model_reported_by_server": completion.model,
-            "seed": 42,
-            "tokens_in": completion.tokens_in,
-            "tokens_out": completion.tokens_out,
-        }
+    evidence = {
+        "backend": "offline_llm_disagreement_adjudication",
+        "independent": True,
+        "protocol": JUDGE_PROTOCOL,
+        "artifact": artifact,
+        "server": server,
+        "model_reported_by_server": completion.model,
+        "seed": 42,
+        "tokens_in": completion.tokens_in,
+        "tokens_out": completion.tokens_out,
+    }
+    verdict, _ = JudgeVerdict.objects.get_or_create(
+        **key,
+        defaults={
+            "reference": reference,
+            "predicted": predicted,
+            "correct": completion.data["correct"],
+            "evidence": evidence,
+        },
     )
-    return completion.data["correct"]
+    _correctness_evidence.set({**verdict.evidence, "stored_verdict_id": verdict.pk})
+    return verdict.correct
 
 
 class LocalAlignScore:
@@ -105,8 +150,6 @@ class LocalAlignScore:
                 "Independent AlignScore checkpoint and local RoBERTa files are required"
             )
         import torch
-        from nltk.data import FileSystemPathPointer
-        from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
         from transformers import AutoConfig, AutoModel, AutoTokenizer
 
         self.torch = torch
@@ -192,9 +235,7 @@ class LocalAlignScore:
             )
         self.sentence_tokenizer_sha256 = checkpoint_fingerprint(params_path)
         try:
-            self.sentence_split = PunktSentenceTokenizer(
-                load_punkt_params(FileSystemPathPointer(str(params_path)))
-            ).tokenize
+            self.sentence_split = load_punkt_splitter(params_path)
         except (LookupError, OSError, ValueError) as exc:
             raise ResearchConfigurationError("The local English sentence tokenizer is incomplete") from exc
         self.packages = {name: version(name) for name in ("torch", "transformers", "nltk")}

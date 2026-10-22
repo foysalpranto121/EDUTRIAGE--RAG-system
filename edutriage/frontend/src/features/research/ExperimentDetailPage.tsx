@@ -266,6 +266,20 @@ export default function ExperimentDetailPage() {
         }
       />
 
+      {e.status === "awaiting_evaluation" && (
+        <div className="mt-6 rounded-lg border border-border bg-background p-4 text-[13px] shadow-sm">
+          <p className="font-medium">
+            Generated {formatNumber(e.items_done)} of {formatNumber(e.items_total)} items · evaluation is staged
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Stop the generator and start the judge, then run{" "}
+            <code className="font-mono text-foreground">manage.py evaluate_experiment --experiment {e.id} --stage judge</code>. Stop the
+            judge, then run the same command with <code className="font-mono text-foreground">--stage score</code>. Metrics appear after
+            the score stage.
+          </p>
+        </div>
+      )}
+
       {(e.status === "running" || e.status === "cancelled") && (
         <div className="mt-6 rounded-lg border border-border bg-background p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">

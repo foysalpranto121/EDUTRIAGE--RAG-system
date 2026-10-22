@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "short-supported",
+      "context": "Plants make their own food through photosynthesis. During photosynthesis, they use sunlight, water and carbon dioxide to make sugar and release oxygen.",
+      "claim": "Plants use sunlight to make their own food.",
+      "case_kinds": [
+        "short"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "short-contradiction",
+      "context": "Plants make their own food through photosynthesis. During photosynthesis, they use sunlight, water and carbon dioxide to make sugar and release oxygen.",
+      "claim": "Plants take in oxygen and release carbon dioxide during photosynthesis.",
+      "case_kinds": [
+        "short",
+        "contradiction"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "short-unrelated",
+      "context": "A magnet has a north pole and a south pole. Opposite poles attract each other, while like poles push each other away.",
+      "claim": "Volcanoes form where molten rock reaches the surface.",
+      "case_kinds": [
+        "short"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "short-number-contradiction",
+      "context": "The Moon orbits Earth about once every 27 days. As it moves, the part of its sunlit side that we can see changes, which causes the phases of the Moon.",
+      "claim": "It takes the Moon a full year to travel around Earth.",
+      "case_kinds": [
+        "short",
+        "contradiction"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "abbreviation-supported",
+      "context": "Dr. Rivera's class measured the boiling point of water at approx. 100 °C, i.e. the temperature at which water boils at sea level. The U.S. Geological Survey lists the same value. At higher altitudes, e.g. in the mountains, water boils at a lower temperature.",
+      "claim": "At sea level, water boils at about 100 °C.",
+      "case_kinds": [
+        "abbreviation",
+        "short"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "abbreviation-multi-sentence",
+      "context": "DNA, i.e. deoxyribonucleic acid, carries the genetic instructions of a cell. In plants and animals it is found mainly in the nucleus. Mr. Okafor's students extracted DNA from strawberries, e.g. by crushing the fruit with soap and salt.",
+      "claim": "DNA carries a cell's genetic instructions. In animals it is kept mainly in the cell membrane.",
+      "case_kinds": [
+        "abbreviation",
+        "multi_sentence_claim",
+        "contradiction"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "multi-sentence-supported",
+      "context": "Water on Earth is always moving in a process called the water cycle. The Sun heats water in oceans, lakes and rivers, and some of it changes into an invisible gas called water vapor. This change is called evaporation. Plants also release water vapor from tiny openings in their leaves, a process known as transpiration. As warm, moist air rises, it cools. Cool air cannot hold as much water vapor as warm air, so some of the vapor condenses into tiny droplets of liquid water. Billions of these droplets gather around specks of dust to form clouds. When the droplets join together and grow too heavy to stay in the air, they fall to the ground as precipitation. Precipitation can be rain, snow, sleet or hail, depending on the temperature of the air it falls through.",
+      "claim": "The Sun heats water so that it evaporates. The water vapor later cools and condenses into clouds. Heavy droplets fall to the ground as precipitation.",
+      "case_kinds": [
+        "multi_sentence_claim"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "long-supported",
+      "context": "An ecosystem is made up of all the living things in an area together with the nonliving parts of their environment, such as water, soil, air and sunlight. Living things in an ecosystem depend on one another and on their surroundings. Energy enters most ecosystems as sunlight. Green plants, algae and some bacteria capture this energy during photosynthesis and store it in sugar. Because they make their own food, these organisms are called producers. Animals cannot make their own food, so they must eat other organisms. They are called consumers. A rabbit that eats grass is a primary consumer. A fox that eats the rabbit is a secondary consumer. Some animals, such as bears, eat both plants and animals and are called omnivores. When plants and animals die, decomposers such as fungi, worms and many bacteria break down their remains. Decomposers return nutrients like nitrogen and phosphorus to the soil, where plants can use them again. Without decomposers, dead material would pile up and nutrients would stay locked away.\n\nA food chain shows one path that energy takes through an ecosystem. For example, energy passes from grass to a grasshopper, from the grasshopper to a frog, and from the frog to a snake. Most ecosystems contain many overlapping food chains. Together they form a food web. A food web gives a more complete picture, because most animals eat more than one kind of food and are eaten by more than one kind of predator.\n\nEach step in a food chain is called a trophic level. Only about ten percent of the energy at one trophic level is passed on to the next level. The rest is used for life processes such as movement, growth and keeping warm, and much of it is lost as heat. This is why food chains rarely have more than four or five levels. It also explains why there are far more plants than plant eaters in a healthy ecosystem, and far more plant eaters than meat eaters. Scientists often draw this pattern as an energy pyramid, with producers forming the wide base and top predators at the narrow tip.\n\nEcosystems can change over time. A forest fire, a flood or the arrival of a new species can upset the balance between populations. If wolves disappear from an area, for instance, the number of deer may grow quickly. The deer may then eat so many young trees that the forest begins to shrink. When wolves return, the deer population falls again and the forest can recover. Changes like these show how closely the members of an ecosystem are linked. Protecting one species often helps protect many others that share its home.",
+      "claim": "Decomposers return nutrients to the soil so plants can use them again.",
+      "case_kinds": [
+        "long_context"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "long-contradiction",
+      "context": "An ecosystem is made up of all the living things in an area together with the nonliving parts of their environment, such as water, soil, air and sunlight. Living things in an ecosystem depend on one another and on their surroundings. Energy enters most ecosystems as sunlight. Green plants, algae and some bacteria capture this energy during photosynthesis and store it in sugar. Because they make their own food, these organisms are called producers. Animals cannot make their own food, so they must eat other organisms. They are called consumers. A rabbit that eats grass is a primary consumer. A fox that eats the rabbit is a secondary consumer. Some animals, such as bears, eat both plants and animals and are called omnivores. When plants and animals die, decomposers such as fungi, worms and many bacteria break down their remains. Decomposers return nutrients like nitrogen and phosphorus to the soil, where plants can use them again. Without decomposers, dead material would pile up and nutrients would stay locked away.\n\nA food chain shows one path that energy takes through an ecosystem. For example, energy passes from grass to a grasshopper, from the grasshopper to a frog, and from the frog to a snake. Most ecosystems contain many overlapping food chains. Together they form a food web. A food web gives a more complete picture, because most animals eat more than one kind of food and are eaten by more than one kind of predator.\n\nEach step in a food chain is called a trophic level. Only about ten percent of the energy at one trophic level is passed on to the next level. The rest is used for life processes such as movement, growth and keeping warm, and much of it is lost as heat. This is why food chains rarely have more than four or five levels. It also explains why there are far more plants than plant eaters in a healthy ecosystem, and far more plant eaters than meat eaters. Scientists often draw this pattern as an energy pyramid, with producers forming the wide base and top predators at the narrow tip.\n\nEcosystems can change over time. A forest fire, a flood or the arrival of a new species can upset the balance between populations. If wolves disappear from an area, for instance, the number of deer may grow quickly. The deer may then eat so many young trees that the forest begins to shrink. When wolves return, the deer population falls again and the forest can recover. Changes like these show how closely the members of an ecosystem are linked. Protecting one species often helps protect many others that share its home.",
+      "claim": "About ninety percent of the energy at one trophic level is passed on to the next level.",
+      "case_kinds": [
+        "long_context",
+        "contradiction"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "long-three-chunks-multi-sentence",
+      "context": "An ecosystem is made up of all the living things in an area together with the nonliving parts of their environment, such as water, soil, air and sunlight. Living things in an ecosystem depend on one another and on their surroundings. Energy enters most ecosystems as sunlight. Green plants, algae and some bacteria capture this energy during photosynthesis and store it in sugar. Because they make their own food, these organisms are called producers. Animals cannot make their own food, so they must eat other organisms. They are called consumers. A rabbit that eats grass is a primary consumer. A fox that eats the rabbit is a secondary consumer. Some animals, such as bears, eat both plants and animals and are called omnivores. When plants and animals die, decomposers such as fungi, worms and many bacteria break down their remains. Decomposers return nutrients like nitrogen and phosphorus to the soil, where plants can use them again. Without decomposers, dead material would pile up and nutrients would stay locked away.\n\nA food chain shows one path that energy takes through an ecosystem. For example, energy passes from grass to a grasshopper, from the grasshopper to a frog, and from the frog to a snake. Most ecosystems contain many overlapping food chains. Together they form a food web. A food web gives a more complete picture, because most animals eat more than one kind of food and are eaten by more than one kind of predator.\n\nEach step in a food chain is called a trophic level. Only about ten percent of the energy at one trophic level is passed on to the next level. The rest is used for life processes such as movement, growth and keeping warm, and much of it is lost as heat. This is why food chains rarely have more than four or five levels. It also explains why there are far more plants than plant eaters in a healthy ecosystem, and far more plant eaters than meat eaters. Scientists often draw this pattern as an energy pyramid, with producers forming the wide base and top predators at the narrow tip.\n\nEcosystems can change over time. A forest fire, a flood or the arrival of a new species can upset the balance between populations. If wolves disappear from an area, for instance, the number of deer may grow quickly. The deer may then eat so many young trees that the forest begins to shrink. When wolves return, the deer population falls again and the forest can recover. Changes like these show how closely the members of an ecosystem are linked. Protecting one species often helps protect many others that share its home.\n\nWater on Earth is always moving in a process called the water cycle. The Sun heats water in oceans, lakes and rivers, and some of it changes into an invisible gas called water vapor. This change is called evaporation. Plants also release water vapor from tiny openings in their leaves, a process known as transpiration. As warm, moist air rises, it cools. Cool air cannot hold as much water vapor as warm air, so some of the vapor condenses into tiny droplets of liquid water. Billions of these droplets gather around specks of dust to form clouds. When the droplets join together and grow too heavy to stay in the air, they fall to the ground as precipitation. Precipitation can be rain, snow, sleet or hail, depending on the temperature of the air it falls through.\n\nAfter precipitation reaches the ground, it can follow several paths. Some water flows over the surface as runoff and collects in streams, rivers and eventually the ocean. Some soaks into the soil and moves down through cracks and spaces in rock, where it becomes groundwater. Groundwater can stay underground for thousands of years before it returns to the surface through springs or is pumped up through wells. In cold places, water can also be stored for a long time as ice in glaciers and ice sheets. About ninety-seven percent of Earth's water is salt water in the oceans. Most of the fresh water is frozen in ice, so only a small fraction is easy for people to use.\n\nThe water cycle has no beginning or end. The same water has been moving through it for billions of years. The cycle also moves heat around the planet, because evaporation absorbs energy and condensation releases it. In this way the water cycle helps shape weather and climate all over the world.",
+      "claim": "Most of Earth's fresh water is frozen in ice. Groundwater can stay underground for thousands of years.",
+      "case_kinds": [
+        "long_context",
+        "multi_sentence_claim"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    },
+    {
+      "id": "long-partly-supported",
+      "context": "An ecosystem is made up of all the living things in an area together with the nonliving parts of their environment, such as water, soil, air and sunlight. Living things in an ecosystem depend on one another and on their surroundings. Energy enters most ecosystems as sunlight. Green plants, algae and some bacteria capture this energy during photosynthesis and store it in sugar. Because they make their own food, these organisms are called producers. Animals cannot make their own food, so they must eat other organisms. They are called consumers. A rabbit that eats grass is a primary consumer. A fox that eats the rabbit is a secondary consumer. Some animals, such as bears, eat both plants and animals and are called omnivores. When plants and animals die, decomposers such as fungi, worms and many bacteria break down their remains. Decomposers return nutrients like nitrogen and phosphorus to the soil, where plants can use them again. Without decomposers, dead material would pile up and nutrients would stay locked away.\n\nA food chain shows one path that energy takes through an ecosystem. For example, energy passes from grass to a grasshopper, from the grasshopper to a frog, and from the frog to a snake. Most ecosystems contain many overlapping food chains. Together they form a food web. A food web gives a more complete picture, because most animals eat more than one kind of food and are eaten by more than one kind of predator.\n\nEach step in a food chain is called a trophic level. Only about ten percent of the energy at one trophic level is passed on to the next level. The rest is used for life processes such as movement, growth and keeping warm, and much of it is lost as heat. This is why food chains rarely have more than four or five levels. It also explains why there are far more plants than plant eaters in a healthy ecosystem, and far more plant eaters than meat eaters. Scientists often draw this pattern as an energy pyramid, with producers forming the wide base and top predators at the narrow tip.\n\nEcosystems can change over time. A forest fire, a flood or the arrival of a new species can upset the balance between populations. If wolves disappear from an area, for instance, the number of deer may grow quickly. The deer may then eat so many young trees that the forest begins to shrink. When wolves return, the deer population falls again and the forest can recover. Changes like these show how closely the members of an ecosystem are linked. Protecting one species often helps protect many others that share its home.",
+      "claim": "When wolves disappear, deer numbers may grow quickly. Wolves are the main producers in a forest ecosystem.",
+      "case_kinds": [
+        "long_context",
+        "multi_sentence_claim",
+        "contradiction"
+      ],
+      "source": "EduTriage AlignScore parity fixture: original text written for this validation (2026-10-22)"
+    }
+  ]
+}

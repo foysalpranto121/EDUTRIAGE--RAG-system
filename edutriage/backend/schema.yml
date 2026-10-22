@@ -3337,6 +3337,7 @@ components:
       - draft
       - queued
       - running
+      - awaiting_evaluation
       - succeeded
       - failed
       - cancelled
@@ -3345,6 +3346,7 @@ components:
         * `draft` - Draft
         * `queued` - Queued
         * `running` - Running
+        * `awaiting_evaluation` - Awaiting evaluation
         * `succeeded` - Succeeded
         * `failed` - Failed
         * `cancelled` - Cancelled

@@ -150,9 +150,16 @@ class Command(BaseCommand):
                     "precomputed_index": (retrieval.get("precomputed_index") or {}).get("sha256"),
                 }
             )
+            stages: dict[str, float] = {}
+            for step in steps:
+                stages[step.stage] = stages.get(step.stage, 0.0) + step.duration_ms / 1000
+            runs[-1]["stage_seconds"] = {stage: round(value, 2) for stage, value in stages.items()}
+            runs[-1]["untraced_seconds"] = round(wall - sum(stages.values()), 2)
             self.stderr.write(
                 f"{row['source']:10s} {row['slice']} {runs[-1]['outcome']:18s} {wall:6.1f}s "
-                f"{output_.cost.llm_calls} calls  {row['question'][:60]}"
+                f"{output_.cost.llm_calls} calls  {row['question'][:60]}\n    "
+                + " | ".join(f"{stage} {value:.1f}s" for stage, value in stages.items())
+                + f" | untraced {runs[-1]['untraced_seconds']:.1f}s"
             )
         result = {
             "schema_version": 1,
@@ -171,11 +178,15 @@ class Command(BaseCommand):
                     "LLM_MODEL",
                     "GENERATION_SHOW_ANSWER_OPTIONS",
                     "RESEARCH_MEASURE_GPU",
+                    "RETRIEVAL_DEVICE",
+                    "VERIFIER_DEVICE",
+                    "VERIFIER_DTYPE",
                 )
             },
             "notes": [
                 "Untrained rule-based triage and an uncalibrated default gate: not research decisions.",
                 "Answer options are hidden unless GENERATION_SHOW_ANSWER_OPTIONS is set.",
+                "untraced_seconds is wall time outside traced stages; the first run includes model loading.",
             ],
             "runs": runs,
         }

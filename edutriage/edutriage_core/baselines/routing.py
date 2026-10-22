@@ -355,11 +355,14 @@ class FixedRouter:
         }
 
 
-def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[dict]:
+def collect_router_outcomes(pipeline_input, runtime_factory, evaluate=None) -> list[dict]:
     """Replay each route using fresh per-route runtime state and independent evaluation.
 
     The factory must use identical frozen models, corpus and generation seed.
     Model/token measurements are kept separately from offline judge latency.
+    ``evaluate(outcome)`` receives each stored route outcome. With
+    ``evaluate=None`` the routes only run; :func:`label_router_outcomes`
+    evaluates the stored answers later (staged evaluation).
     """
     import time
 
@@ -375,7 +378,6 @@ def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[d
         elapsed_ms = (time.perf_counter() - started) * 1000
         if output.error or not output.released:
             raise ValueError("A failed routing execution must not become an unsuccessful silver label")
-        verdict = evaluate(output)
         candidate = {
             "route": route,
             "cost": elapsed_ms,
@@ -385,14 +387,21 @@ def collect_router_outcomes(pipeline_input, runtime_factory, evaluate) -> list[d
                 {"text": sentence.text, "citations": [citation.chunk_id for citation in sentence.citations]}
                 for sentence in output.explanation
             ],
+            "outcome": output.outcome,
+            "released": bool(output.released),
+            "premise_detected": output.premise is not None,
             "runtime": dict(runtime.provenance),
             "generator": runtime.client.provenance(),
-            **verdict,
         }
         outcomes.append(candidate)
-    # Validate even when no route succeeds, before any data is saved.
-    silver_label(outcomes)
     identities = {canonical_sha256(row["runtime"].get("configuration_identity", {})) for row in outcomes}
     if len(identities) != 1 or not all(row["runtime"].get("configuration_identity") for row in outcomes):
         raise ValueError("Routing outcomes must share one attested frozen runtime identity")
-    return outcomes
+    return label_router_outcomes(outcomes, evaluate) if evaluate is not None else outcomes
+
+
+def label_router_outcomes(outcomes: list[dict], evaluate) -> list[dict]:
+    """Add each stored route's independent verdict; validate before any data is saved."""
+    labelled = [{**outcome, **evaluate(outcome)} for outcome in outcomes]
+    silver_label(labelled)
+    return labelled

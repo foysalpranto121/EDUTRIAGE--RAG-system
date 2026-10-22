@@ -329,7 +329,13 @@ def build_runtime(
         verifier, backend = build_verifier("lexical")
     documents = documents or []
     if hasattr(verifier, "for_scope"):
-        verifier = verifier.for_scope([doc.text for doc in documents])
+        scope_index = None
+        embedding_sha, nlp_sha = getattr(verifier, "scope_models", (None, None))
+        if corpus_version_id and embedding_sha and nlp_sha:
+            from apps.curriculum.retrieval import load_scope_index
+
+            scope_index = load_scope_index(corpus_version_id, embedding_sha, nlp_sha)
+        verifier = verifier.for_scope([doc.text for doc in documents], scope_index=scope_index)
     client = MeasuredClient(get_client(), seed=seed)
     trained_policy = get_policy(base_key)
     trained_policy_info = (

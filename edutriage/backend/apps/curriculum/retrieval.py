@@ -285,6 +285,7 @@ def get_retriever(corpus_id: int, documents: list[Document]) -> Retriever | Sema
 def clear_retriever_cache() -> None:
     _retriever_cache.clear()
     _loaded_semantic_indexes.clear()
+    _loaded_scope_indexes.clear()
     clear_semantic_cache()
     _embedding_model.cache_clear()
     _reranker_model.cache_clear()
@@ -338,6 +339,78 @@ def load_semantic_index(corpus_id: int, embedder) -> dict | None:
             "texts": meta.get("texts"),
         }
     return _loaded_semantic_indexes[digest]
+
+
+#: Loaded scope indexes, by file stem.
+_loaded_scope_indexes: dict[str, object] = {}
+
+
+def scope_index_stem(corpus_id: int, embedding_sha256: str, nlp_sha256: str) -> str:
+    return f"scope_{corpus_id}_{embedding_sha256[:12]}_{nlp_sha256[:12]}"
+
+
+def load_scope_index(corpus_id: int, embedding_sha256: str, nlp_sha256: str):
+    """The corpus's precomputed scope index for these models, or None when not built."""
+    from edutriage_core.verification.scope_index import ScopeIndex
+
+    stem = scope_index_stem(corpus_id, embedding_sha256, nlp_sha256)
+    if stem not in _loaded_scope_indexes:
+        if not (index_dir() / f"{stem}.json").is_file():
+            return None
+        try:
+            _loaded_scope_indexes[stem] = ScopeIndex.load(index_dir(), stem)
+        except ValueError as exc:
+            raise SemanticBackendUnavailable(str(exc)) from exc
+    return _loaded_scope_indexes[stem]
+
+
+def build_scope_index(corpus_id: int, *, progress=None) -> dict:
+    """Parse, lemmatise and embed the scope check's references once for a corpus."""
+    import spacy
+    from edutriage_core.retrieval.semantic import checkpoint_fingerprint
+    from edutriage_core.retrieval.tokenize import tokenize
+    from edutriage_core.verification.scope_index import ScopeIndex
+
+    from .models import GlossaryTerm
+
+    corpus = CorpusVersion.objects.get(pk=corpus_id)
+    documents = sorted(corpus_documents(corpus_id), key=lambda doc: doc.chunk_id)
+    nlp_path = Path(settings.SCOPE_NLP_MODEL_PATH)
+    nlp = spacy.load(nlp_path, exclude=["ner"])
+    nlp_sha256 = checkpoint_fingerprint(nlp_path)
+    embedder = configured_embedder()
+    terms: set[str] = set()
+    for doc in documents:
+        terms.update(tokenize(doc.text))
+    terms.update(
+        GlossaryTerm.objects.filter(textbook__in=corpus.textbooks.all()).values_list("term", flat=True)
+    )
+    strings, lemmas, vectors, text_ids = ScopeIndex.build(
+        [doc.text for doc in documents],
+        nlp=nlp,
+        encode=lambda texts: embedder.encode(texts),
+        extra_terms=sorted(terms),
+        progress=progress,
+    )
+    stem = scope_index_stem(corpus_id, embedder.model_sha256, nlp_sha256)
+    _loaded_scope_indexes.pop(stem, None)
+    return ScopeIndex.save(
+        index_dir(),
+        stem,
+        strings=strings,
+        lemmas=lemmas,
+        vectors=vectors,
+        text_ids=text_ids,
+        meta={
+            "corpus_version_id": corpus_id,
+            "corpus_content_sha256": document_fingerprint(documents),
+            "embedding_sha256": embedder.model_sha256,
+            "scope_nlp_sha256": nlp_sha256,
+            "embedding_device": settings.RETRIEVAL_DEVICE,
+            "glossary_terms_included": True,
+            "corpus_tokens_included": True,
+        },
+    )
 
 
 def build_semantic_index(corpus_id: int, *, progress=None) -> dict:
