@@ -118,14 +118,17 @@ def read_jsonl(path):
 def test_normalization_preserves_gold_and_keeps_qa_out_of_curriculum(tmp_path):
     source, output = tmp_path / "source", tmp_path / "output"
     create_sources(source)
-    result = normalize_public_sources(source, output, calibration_fraction=0)
+    result = normalize_public_sources(source, output, calibration_fraction=0, held_out_fraction=0)
     assert result["retained_question_count"] == 9
     assert result["quarantined_question_count"] == 0
     questions = read_jsonl(output / "questions.jsonl")
     evidence = read_jsonl(output / "curriculum-evidence.jsonl")
     assert {row["source"] for row in questions} == {"TQA", "OpenBookQA", "SciQ"}
-    assert all(row["slice"] == "S5" and row["metadata"]["requires_slice_review"] for row in questions)
-    assert all("has_false_premise" not in row and "is_answerable" not in row for row in questions)
+    # Provisional slice candidates (proposal Table 3), every one still awaiting review.
+    assert all(row["metadata"]["requires_slice_review"] for row in questions)
+    assert {row["slice"] for row in questions if row["source"] == "OpenBookQA"} == {"S2"}
+    assert {row["slice"] for row in questions if row["source"] != "OpenBookQA"} == {"S1"}
+    assert all(row["is_answerable"] and not row["has_false_premise"] for row in questions)
     assert all(row["options"][ord(row["gold_option"]) - 65] == row["gold_answer"] for row in questions)
     for row in questions:
         assert row["metadata"]["official_split"] == row["split"]
@@ -225,7 +228,9 @@ def test_shared_evidence_across_sources_and_official_splits_is_quarantined(tmp_p
     result = normalize_public_sources(source, output)
     assert result["shared_evidence_split_conflict_count"] == 1
     assert result["quarantine_reason_counts"]["shared_evidence_spans_official_splits"] == 2
-    assert "shared" not in (output / "curriculum-evidence.jsonl").read_text().lower()
+    # The questions leave; the textbook text stays part of the syllabus.
+    texts = [row["text"] for row in read_jsonl(output / "curriculum-evidence.jsonl")]
+    assert "The shared textbook fact." in texts
 
 
 def test_member_hashes_and_new_output_directories_are_enforced(tmp_path):

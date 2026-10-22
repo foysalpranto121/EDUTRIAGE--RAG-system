@@ -19,6 +19,8 @@ type EvidenceReadiness = {
   researchReady: boolean;
   status: "research_ready" | "development_only" | "unknown";
   reasons: string[];
+  /** "dev" for the ablation study on the development split; never test evidence. */
+  scope: "test" | "dev";
 };
 
 const REASON_LABELS: Record<string, string> = {
@@ -57,6 +59,10 @@ const REASON_LABELS: Record<string, string> = {
   in_browser_mock_api: "the in-browser mock API generated the data",
   synthetic_metrics: "the metric values are synthetic",
   provenance_not_recorded: "this run predates provenance tracking",
+  dev_purpose_on_non_dev_split: "an ablation (dev) run used items outside the dev split",
+  ablation_configuration_not_attested: "the ablation configuration was not recorded",
+  ablation_triage_policy_not_attested: "the ablation did not run the triage policy it replaces the learned one with",
+  mixed_test_and_dev_evidence: "test and dev (ablation) evidence were mixed",
 };
 
 /**
@@ -70,12 +76,14 @@ export function evidenceReadiness(metrics: Metrics | null | undefined): Evidence
       researchReady: false,
       status: "unknown",
       reasons: ["provenance_not_recorded"],
+      scope: "test",
     };
   }
   return {
     researchReady: provenance.research_ready,
     status: provenance.status,
     reasons: provenance.reasons,
+    scope: provenance.evidence_scope === "dev" ? "dev" : "test",
   };
 }
 
@@ -85,6 +93,13 @@ function reasonLabel(reason: string) {
 
 export function EvidenceReadinessBadge({ metrics }: { metrics: Metrics | null | undefined }) {
   const readiness = evidenceReadiness(metrics);
+  if (readiness.researchReady && readiness.scope === "dev") {
+    return (
+      <Badge tone="blue" title="Passed the checks on the development split: ablation evidence, not a test result.">
+        Ablation ready (dev)
+      </Badge>
+    );
+  }
   if (readiness.researchReady) {
     return <Badge tone="green" title="The recorded configuration passed the research-readiness checks.">Research ready</Badge>;
   }
@@ -97,6 +112,14 @@ export function EvidenceReadinessBadge({ metrics }: { metrics: Metrics | null | 
 /** A visible, human-readable guardrail beside real backend metrics. */
 export function ResearchReadinessNotice({ metrics, className }: { metrics: Metrics | null | undefined; className?: string }) {
   const readiness = evidenceReadiness(metrics);
+  if (readiness.researchReady && readiness.scope === "dev") {
+    return (
+      <Callout tone="blue" icon={BadgeCheck} className={className} title="Ablation evidence (dev split)">
+        This run passed the recorded runtime checks on the development split. Report it in the ablation table only,
+        never as a test result. Keep its provenance with any reported number.
+      </Callout>
+    );
+  }
   if (readiness.researchReady) {
     return (
       <Callout tone="green" icon={BadgeCheck} className={className} title="Research-ready evidence">

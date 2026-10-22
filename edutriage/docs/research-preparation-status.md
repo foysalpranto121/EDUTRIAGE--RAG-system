@@ -1,39 +1,47 @@
-# Research preparation status — 22 October 2026
+# Research preparation status — 22 October 2026 (second update)
 
-Implementation and preparation are verified below. This is **not a paper-ready result or a completed research study**. The existing demo configuration remains unchanged.
+Implementation and preparation are verified below. This is **not a paper-ready result or a completed research study**: no research experiment has run, no model has been trained, no gate certified and no human label collected. The demo configuration (`PIPELINE_MODE=mock`) is unchanged.
 
 | Area | Implemented / verified | Still required |
 | --- | --- | --- |
 | Public sources | Attributed TQA text, OpenBookQA and SciQ downloads with source hashes/licenses | Observe source-specific license conditions |
-| Leakage-safe normalization | 25,616 retained questions; 20,280 quarantined records; upstream DEV/TEST preserved; original TRAIN groups reserved for separate Platt/CRC roles | Review curriculum scope, answerability, premise and S1–S6 slice labels |
-| Evidence-only curriculum | New draft corpus **5**, textbooks **6–8**, 16,798 evidence lessons, **20,057 chunks**; linked question output | Review mechanical chapter ordering and chunks, then freeze a new research release; all current rows remain unreviewed |
-| B7 | Question-only learned router, independent three-route TRAIN collection, grouped five-fold CV | Real supervision and a trained artifact; compact TF-IDF/logistic variant is **not** exact upstream T5/IRCoT |
-| B9 | Separate generic six-action / thirteen-feature training and reliability paths | Real generic supervision, trained policy, Platt fitting and CRC certificate |
-| Generation | Public MCQ options reach all systems and repairs; explicit labels normalize to option text without gold leakage | Real generator server and complete GGUF |
-| Verification/evaluation | Native MiniCheck format; sentence-based AlignScore `nli_sp`; real-reference validation gate | Remaining model weights, numerical comparison against pinned official inference, independent judge |
-| Integrity | All-shard GGUF hashing; pipeline-source and verifier-protocol binding; strict served-model attestation; partial-download recovery | Retain exact artifacts alongside every experiment |
-| Human study | Deterministic blinded paired-response and judge-validation task preparation, no fabricated ratings | Eligible real TEST runs and actual overlapping human ratings |
+| EduRel candidates (schema 2) | 31,125 retained questions; whole syllabus as evidence (1,076 TQA lessons, 1,326 OpenBookQA facts, all SciQ supports); OpenBookQA official splits restored; open-form TQA questions; S1/S2/S3/S4 slice candidates; seeded 10% TQA lesson hold-out | Human review of every research item; far out-of-syllabus set (100); decide whether to raise the hold-out for S4 test (204 of 300) and accept S3 test at 222 of 300 |
+| Curriculum | Draft corpus **6**, textbooks 9–11, 21,996 chunks, 437 held-out lesson records excluded from retrieval | Freeze after review (`freeze_reviewed_corpus`, complete-syllabus scope) |
+| Review campaign | Stratified `--quota SLICE:SPLIT=N` selection; proposal-shaped dry run selects 5,388 items | Two real reviewers per item, adjudication, export |
+| Ablations (§7.2) | All ten registered and runnable; `dev` research purpose; inherit the full method's policy/calibrator/certified λ̂; dev evidence kept apart from test evidence | Run on the 600-question dev subset after training and calibration |
+| B7 / B9 | Separate training paths (unchanged) | Real supervision, trained artifacts, B9 Platt and CRC |
+| Generation | Qwen2.5-3B-Instruct Q4_K_M GGUF hash-verified; llama.cpp b11493 (Windows CUDA 13.4, release digests checked); `scripts\start_llama_server.cmd`; week-1 pilot run on the RTX 3050 Ti (below) | Pilot with full-length retrieval prompts during the first real runs |
+| Verification/evaluation | Internal NLI downloaded; claim-support, evaluation NLI, AlignScore and 7B judge downloads in progress; ordinal Krippendorff's α for 1–5 ratings | Remaining weights, official AlignScore reference validation, independent judge |
+| Integrity | All-shard GGUF hashing; source/protocol binding; strict attestation; ablation family identity | Retain exact artifacts alongside every experiment |
+| Human study | Blinded task preparation (test evidence only) | Eligible real TEST runs and actual overlapping ratings |
 
 ## Executed checks
 
-- Backend regression suite: **539 passed** (isolated test database, including localhost integration tests).
-- Frontend unit tests: **28 passed**; TypeScript check passed; **1 browser student-flow test passed** (demo UI regression, not research evidence).
-- Backend and research-core Ruff lint and formatting checks passed.
-- Django system check, migration consistency and API schema validation passed.
-- Four pending additive live-database migrations were applied: research `0004–0006`, tutor `0003`.
-- Real sequential, local-only CPU smoke checks passed for embedding, reranking and the spaCy parser. These tiny checks are not benchmark scores.
+- Backend regression suite passed in full (isolated test database), including new tests for the ablations, schema-2 normalization, the shared open book, S3/S4 candidates, review quotas, complete-syllabus freezing, ordinal α and the generator pilot.
+- Frontend: TypeScript check, 37 unit tests and the production build passed.
+- Ruff lint and formatting passed for the backend and research core; no missing migrations.
+- The pending live migration `annotation.0004_dataset_review` was applied (dataset review was unusable on the live database before).
+- `research_preflight` still reports `research_ready: false`, as expected before training, calibration and frozen datasets.
 
-Smoke evidence: `data/evaluation/smoke-{embedding,reranker,scope}-20261022.json`.
+## Week-1 pilot (generator only)
 
-Public import evidence: `data/datasets/public-curriculum-v1/curriculum-import-manifest.json`; linked questions are in the same directory. Source/normalization manifests remain in `data/datasets/public/` and `data/datasets/normalized-public-v1/`.
+`data/evaluation/pilot-generator-20261022.json`: 18 calls of the real presupposition and draft prompts under their JSON schemas, served model attested against the hashed GGUF. Pilot measurements, not benchmark results.
 
-The generator download is partial and resumable; a `.partial` file never counts as an installed model. Other large verifier/evaluator weights are not yet prepared. Resume setup explicitly from `backend`:
+| Measure | Pilot | Proposal estimate |
+| --- | --- | --- |
+| Generated tokens/s | 53.6 mean (57.3 median) | 35–55 |
+| Prompt tokens/s | 470 mean, on short 120–240-token prompts | 800–1,500 |
+| Latency per call | 1.24 s mean; drafts 1.80 s mean, 2.45 s p95 | — |
+| Valid constrained JSON / log-probabilities | 18 of 18 / 18 of 18 | required |
+| GPU-0 device total during the run | 2.47 GB (about 0.29 GB of it display/idle) | 2.6–2.8 GB subtotal |
 
-```powershell
-.\.venv\Scripts\python.exe manage.py prepare_research_models --role generator --download
-.\.venv\Scripts\python.exe manage.py research_preflight
-```
+**Fixed during the pilot:** `LLM_SERVER_URL` pointed at `localhost`. On this Windows machine that tries IPv6 `::1` first and costs about 2.05 s per request before falling back to `127.0.0.1`, where the server listens (16 ms). It tripled call latency (3.50 s mean; kept as `pilot-generator-20261022-localhost-ipv6-fallback.json`) and would have added 6–10 s to every question. The default, `.env.example`, the local `.env` and the client default now use `127.0.0.1`.
 
-Do not enable real/strict research mode until the remaining prerequisites pass. The observed laptop has roughly 7.4 GiB RAM and a 4 GiB GPU: staged capacity testing is required, and no other user applications are closed automatically.
+## Decisions taken in this update (review them)
 
-See [research-ready-runbook.md](research-ready-runbook.md) for review, training, calibration, evaluator validation and study commands.
+1. **OpenBookQA splits.** Its open book is shared by every official split by design, so a shared fact is no longer leakage; questions are checked individually. Without this, S2 had 19 test questions.
+2. **Complete-syllabus corpus.** The frozen corpus defaults to the whole syllabus minus deliberate hold-outs, with hash-bound upstream provenance instead of a per-chunk human approval. The earlier policy (only lessons behind approved questions) remains as `--corpus-scope approved-evidence`; it makes retrieval much easier than the proposal's setting.
+3. **Targeted claim repair.** The repair prompt now names the unsupported sentences, which the proposal's "rewrite or delete only the unsupported sentences" requires and which makes the whole-regeneration ablation meaningful. This changes the pipeline identity; nothing was trained on the old prompt.
+4. **Answer options.** Options are shown to the generator (an earlier implementation choice); the proposal says they are hidden. Decide which one the paper reports.
+
+See [research-ready-runbook.md](research-ready-runbook.md) for the commands.

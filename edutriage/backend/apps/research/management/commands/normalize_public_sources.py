@@ -14,6 +14,12 @@ class Command(BaseCommand):
         parser.add_argument("--output-dir", required=True, help="New output directory; never overwritten.")
         parser.add_argument("--seed", type=int, default=42)
         parser.add_argument("--calibration-fraction", type=float, default=0.2)
+        parser.add_argument(
+            "--held-out-fraction",
+            type=float,
+            default=0.10,
+            help="Share of TQA lessons held out of the corpus for the S4 slice (proposal: 10%%).",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -22,9 +28,12 @@ class Command(BaseCommand):
                 options["output_dir"],
                 seed=options["seed"],
                 calibration_fraction=options["calibration_fraction"],
+                held_out_fraction=options["held_out_fraction"],
             )
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CommandError(str(exc)) from exc
-        self.stdout.write(
-            json.dumps({key: value for key, value in result.items() if key != "sources"}, indent=2)
-        )
+        summary = {
+            key: value for key, value in result.items() if key not in {"sources", "s4_held_out_groups"}
+        }
+        summary["s4_held_out_group_count"] = len(result["s4_held_out_groups"])
+        self.stdout.write(json.dumps(summary, indent=2))

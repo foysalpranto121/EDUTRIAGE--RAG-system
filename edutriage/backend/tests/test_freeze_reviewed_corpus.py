@@ -9,7 +9,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from edutriage_core.datasets.release import canonical_bytes, sha256
 
-from apps.curriculum.models import Chunk, CorpusVersion
+from apps.curriculum.models import CorpusVersion
 from apps.curriculum.retrieval import documents_for_corpus
 from apps.research.models import Dataset
 from tests.factories import AnnotationItemFactory, ChunkFactory, LessonFactory
@@ -19,10 +19,16 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def campaign(review_campaign, settings, tmp_path):
+def campaign(review_campaign, settings, tmp_path):  # noqa: F811 - the imported pytest fixture
     settings.DATA_DIR = tmp_path
     chunk = review_campaign["chunk"]
-    chunk.metadata = {"review_status": "unreviewed_public_curriculum", "qa_fields_excluded": True}
+    chunk.metadata = {
+        "review_status": "unreviewed_public_curriculum",
+        "qa_fields_excluded": True,
+        "content_source": "upstream_textbook_support_or_fact_only",
+        "evidence_text_sha256": sha256(chunk.text.encode("utf-8")),
+        "normalization_manifest_sha256": "n" * 64,
+    }
     chunk.save(update_fields=["metadata"])
     item = review_campaign["item"]
     snapshot = item.payload["public_review"]
@@ -65,13 +71,44 @@ def test_dry_run_uses_reviews_but_never_writes(campaign, tmp_path):
     assert not (tmp_path / "index").exists()
 
 
-def test_new_frozen_corpus_excludes_unreviewed_lessons_and_preserves_original(campaign):
+def test_complete_corpus_keeps_every_lesson_except_the_held_out_ones(campaign):
+    chunk = campaign["chunk"]
+    other = ChunkFactory(lesson=LessonFactory(chapter=chunk.lesson.chapter), text="Unreviewed lesson.")
+    held = ChunkFactory(lesson=LessonFactory(chapter=chunk.lesson.chapter), text="Held-out lesson.")
+    source = CorpusVersion.objects.get(
+        pk=campaign["task"].label_schema["review_protocol"]["corpus_version_id"]
+    )
+    source.held_out_lessons.add(held.lesson_id)
+    campaign["decide"]()
+    result = invoke(campaign)
+    assert result["corpus_scope"] == "complete"
+    assert result["public_corpus_policy"] == "verified-upstream"
+    frozen = CorpusVersion.objects.get(pk=result["corpus_version_id"])
+    assert {doc.chunk_id for doc in documents_for_corpus(frozen)} == {chunk.pk, other.pk}
+    assert set(frozen.held_out_lessons.values_list("pk", flat=True)) == {held.lesson_id}
+
+
+def test_complete_corpus_refuses_public_chunks_without_upstream_provenance(campaign):
+    chunk = campaign["chunk"]
+    ChunkFactory(
+        lesson=LessonFactory(chapter=chunk.lesson.chapter),
+        text="Edited public text.",
+        metadata={"review_status": "unreviewed_public_curriculum", "qa_fields_excluded": True},
+    )
+    campaign["decide"]()
+    before = CorpusVersion.objects.count()
+    with pytest.raises(CommandError, match="upstream curriculum provenance"):
+        invoke(campaign)
+    assert CorpusVersion.objects.count() == before
+
+
+def test_approved_evidence_corpus_excludes_unreviewed_lessons_and_preserves_original(campaign):
     chunk = campaign["chunk"]
     other = ChunkFactory(lesson=LessonFactory(chapter=chunk.lesson.chapter), text="Unreviewed lesson.")
     source = campaign["task"].label_schema["review_protocol"]["corpus_version_id"]
     campaign["decide"]()
     metadata_before = deepcopy(chunk.metadata)
-    result = invoke(campaign)
+    result = invoke(campaign, corpus_scope="approved-evidence")
     frozen = CorpusVersion.objects.get(pk=result["corpus_version_id"])
     assert frozen.pk != source and frozen.status == "ready"
     assert [doc.chunk_id for doc in documents_for_corpus(frozen)] == [chunk.pk]

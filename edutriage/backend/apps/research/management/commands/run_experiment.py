@@ -31,7 +31,7 @@ class Command(BaseCommand):
             "--research", action="store_true", help="Require frozen data and real research components."
         )
         parser.add_argument(
-            "--purpose", choices=["train", "platt_fit", "gate_calibration", "test"], default="test"
+            "--purpose", choices=["train", "platt_fit", "gate_calibration", "dev", "test"], default="test"
         )
         parser.add_argument("--seed", type=int, default=42)
         parser.add_argument(

@@ -741,14 +741,14 @@ Priority labels: **MVP** = needed for the demo or the paper · **Should** = valu
 
 **Goal:** replace the mock with the real pipeline and baselines, without UI changes.
 
-- [ ] llama-server start script, health check and model-name reporting
-- [ ] Generator client with JSON-schema constrained output and log-probabilities
-- [ ] Verifiers (claim support, answer support), premise check, scope check
-- [ ] Triage policy loading (`TriageModel` registry) and conformal gate (`GateCalibration`)
-- [ ] Repair actions and the control loop with budget B
-- [ ] Baselines B1–B9 in `edutriage_core/baselines`, each passing the contract test
-- [ ] Switch the pipeline mode setting to `real`; real signals appear in the inspector
-- [ ] Measure tokens/s, VRAM and latency on the laptop and show them on the health page
+- [x] llama-server start script, health check and model-name reporting — `scripts\start_llama_server.cmd`; strict runs attest the served GGUF
+- [x] Generator client with JSON-schema constrained output and log-probabilities
+- [x] Verifiers (claim support, answer support), premise check, scope check — weights still downloading (see `docs/research-preparation-status.md`)
+- [x] Triage policy loading (`TriageModel` registry) and conformal gate (`GateCalibration`)
+- [x] Repair actions and the control loop with budget B; the ten §7.2 ablations are registered systems
+- [x] Baselines B1–B9 in `edutriage_core/baselines`, each passing the contract test (against the stub server)
+- [ ] Switch the pipeline mode setting to `real`; real signals appear in the inspector — needs the GPU server running
+- [ ] Measure tokens/s, VRAM and latency on the laptop and show them on the health page — measured by `pilot_generator` on 22 Oct 2026 (about 54 tokens/s, 1.8 s per draft, 2.5 GB VRAM); not yet shown on the health page
 
 **Done when:** a student question runs through the real EduTriage pipeline on the GPU, and the inspector shows real signals, triage decisions and the gate score.
 

@@ -224,6 +224,37 @@ def finalize_review(item, actor, labels, rationale):
     )
 
 
+def assert_public_curriculum_provenance(corpus):
+    """Every included public chunk is hash-bound upstream curriculum from one normalization.
+
+    This is the check for a complete-syllabus corpus (proposal §6: the corpus
+    is the source curriculum).  Human review applies to the questions and
+    their labels; the textbook text itself is the verbatim upstream text the
+    normalization hashed, with every question, choice and gold field excluded.
+    """
+    included = (
+        Chunk.objects.filter(lesson__chapter__textbook__in=corpus.textbooks.all())
+        .exclude(lesson__in=corpus.held_out_lessons.all())
+        .filter(
+            Q(metadata__review_status="unreviewed_public_curriculum")
+            | Q(metadata__content_source="upstream_textbook_support_or_fact_only")
+        )
+    )
+    normalizations = set()
+    for metadata in included.values_list("metadata", flat=True).iterator(chunk_size=2000):
+        metadata = metadata or {}
+        if (
+            metadata.get("qa_fields_excluded") is not True
+            or metadata.get("content_source") != "upstream_textbook_support_or_fact_only"
+            or not metadata.get("evidence_text_sha256")
+            or not metadata.get("normalization_manifest_sha256")
+        ):
+            _fail("A public chunk lacks hash-bound upstream curriculum provenance.")
+        normalizations.add(metadata["normalization_manifest_sha256"])
+    if len(normalizations) > 1:
+        _fail("A frozen public corpus cannot mix chunks from different normalizations.")
+
+
 def assert_public_curriculum_reviewed(corpus):
     """Every included public chunk needs a source-bound, independently adjudicated approval."""
     included = (
@@ -256,6 +287,5 @@ def assert_public_curriculum_reviewed(corpus):
             covered.update(row["chunk_id"] for row in snapshot["evidence"])
         if needed <= covered:
             return
-    _fail(
-        f"Public curriculum review is incomplete: {len(needed - covered)} included chunks lack human approval."
-    )
+    missing = len(needed - covered)
+    _fail(f"Public curriculum review is incomplete: {missing} included chunks lack human approval.")

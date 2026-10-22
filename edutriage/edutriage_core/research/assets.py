@@ -29,6 +29,20 @@ CATALOG = {
         "evaluation/judge",
         "qwen2.5-7b-instruct-q4_k_m-0000*-of-00002.gguf",
     ),
+    # Proposal §7.2 generator studies; each runs as its own experiment with its own server.
+    "generator_scale_1_5b": (
+        "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        "models/qwen2.5-1.5b-generator",
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    ),
+    # Qwen publishes no Qwen3-4B-Instruct GGUF; serve this hybrid model non-thinking
+    # (llama-server --reasoning-budget 0) to match the proposal's non-thinking variant.
+    "generator_scale_4b": ("Qwen/Qwen3-4B-GGUF", "models/qwen3-4b-generator", "Qwen3-4B-Q4_K_M.gguf"),
+    "generator_second_family": (
+        "bartowski/Llama-3.2-3B-Instruct-GGUF",
+        "models/llama-3.2-3b-generator",
+        "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+    ),
 }
 
 

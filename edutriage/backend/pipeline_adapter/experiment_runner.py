@@ -209,6 +209,7 @@ def _validate_research_inputs(experiment, items):
         "train": "train",
         "platt_fit": "calibration",
         "gate_calibration": "calibration",
+        "dev": "dev",
         "test": "test",
     }.get(purpose)
     if not items or any(item.dataset.split != required for item in items):
@@ -233,13 +234,15 @@ def _check_source_disjointness(item, provenance, purpose):
     from edutriage_core.artifacts import ResearchConfigurationError
 
     group = str(item.metadata.get("group_key", ""))
-    training = provenance.get("triage_policy", {}).get("training", {})
+    # A triage ablation runs rules or the LLM, but inherits the trained policy's data.
+    inherited = (provenance.get("ablation") or {}).get("inherited_triage_policy")
+    training = (inherited or provenance.get("triage_policy", {})).get("training", {})
     fit = provenance.get("reliability_calibrator", {}).get("fit") or {}
     gate = provenance.get("gate_calibration") or {}
     forbidden = set(training.get("groups", [])) if purpose != "train" else set()
-    if purpose in {"gate_calibration", "test"}:
+    if purpose in {"gate_calibration", "dev", "test"}:
         forbidden.update(fit.get("groups", []))
-    if purpose == "test":
+    if purpose in {"dev", "test"}:
         forbidden.update(gate.get("source_groups", []))
     if group in forbidden:
         raise ResearchConfigurationError("Source group overlaps training, Platt fit or gate-calibration data")

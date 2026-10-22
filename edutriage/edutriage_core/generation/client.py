@@ -29,7 +29,8 @@ from typing import Any
 
 from .errors import LLMError, LLMUnavailable
 
-DEFAULT_BASE_URL = "http://localhost:8080"
+#: IPv4 loopback: on Windows "localhost" tries ::1 first and costs about 2 s per request.
+DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 DEFAULT_MODEL = "qwen2.5-3b-instruct"
 DEFAULT_TIMEOUT = 120.0
 

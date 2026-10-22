@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Metrics } from "@/api/types";
-import { ResearchReadinessNotice, evidenceReadiness } from "./shared";
+import { EvidenceReadinessBadge, ResearchReadinessNotice, evidenceReadiness } from "./shared";
 
 const metrics: Metrics = {
   accuracy: { value: 0.7 },
@@ -22,6 +22,7 @@ describe("experiment evidence readiness", () => {
       researchReady: false,
       status: "unknown",
       reasons: ["provenance_not_recorded"],
+      scope: "test",
     });
   });
 
@@ -43,5 +44,17 @@ describe("experiment evidence readiness", () => {
     expect(screen.getByText(/Do not use these metrics in the paper/)).toBeInTheDocument();
     expect(screen.getByText(/scripted mock pipeline/)).toBeInTheDocument();
     expect(screen.getByText(/rule-based judge/)).toBeInTheDocument();
+  });
+});
+
+describe("ablation (dev) evidence", () => {
+  it("is never presented as a test result", () => {
+    const metrics = {
+      provenance: { status: "research_ready", research_ready: true, reasons: [], evidence_scope: "dev" },
+    } as unknown as Metrics;
+    expect(evidenceReadiness(metrics).scope).toBe("dev");
+    render(<EvidenceReadinessBadge metrics={metrics} />);
+    expect(screen.getByText("Ablation ready (dev)")).toBeInTheDocument();
+    expect(screen.queryByText("Research ready")).not.toBeInTheDocument();
   });
 });

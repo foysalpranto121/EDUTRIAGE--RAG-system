@@ -175,3 +175,22 @@ def test_report_command_preserves_snapshot_provenance_and_blocks_paper_export(tm
             resamples=10,
         )
     assert not target.exists()
+
+
+def test_response_ratings_report_ordinal_krippendorff_alpha():
+    units = [
+        {
+            "task_type": "response_rating",
+            "source_id": f"edutriage-{i}",
+            "system": "edutriage",
+            "blind": True,
+            "ratings_by_rater": {
+                rater: dict.fromkeys(("correctness", "helpfulness", "premise", "grade"), 1 + (i + shift) % 5)
+                for rater, shift in (("a", 0), ("b", 1))
+            },
+        }
+        for i in range(20)
+    ]
+    agreement = human_evaluation_summary(units)["agreement"]
+    assert {row["method"] for row in agreement} == {"krippendorff_alpha_ordinal"}
+    assert len(agreement) == 4

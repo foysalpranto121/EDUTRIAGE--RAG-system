@@ -14,15 +14,30 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--corpus", required=True, type=int)
+        parser.add_argument(
+            "--public-corpus-policy",
+            choices=["reviewed-chunks", "verified-upstream"],
+            default="reviewed-chunks",
+            help=(
+                "reviewed-chunks: every public chunk needs a human approval. verified-upstream: every "
+                "public chunk must be hash-bound upstream curriculum (the complete-syllabus corpus)."
+            ),
+        )
 
     def handle(self, *args, **options):
         corpus = CorpusVersion.objects.filter(pk=options["corpus"]).first()
         if corpus is None:
             raise CommandError("Unknown corpus version")
-        from apps.annotation.review_service import assert_public_curriculum_reviewed
+        from apps.annotation.review_service import (
+            assert_public_curriculum_provenance,
+            assert_public_curriculum_reviewed,
+        )
 
         try:
-            assert_public_curriculum_reviewed(corpus)
+            if options["public_corpus_policy"] == "verified-upstream":
+                assert_public_curriculum_provenance(corpus)
+            else:
+                assert_public_curriculum_reviewed(corpus)
         except ValidationError as exc:
             raise CommandError("; ".join(exc.messages)) from exc
         documents = documents_for_corpus(corpus)

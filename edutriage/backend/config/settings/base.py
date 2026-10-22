@@ -170,7 +170,9 @@ SPECTACULAR_SETTINGS = {
 # Pipeline (plan §7.6).  "mock" serves the scripted demo; "real" serves the
 # EduTriage pipeline and the nine baselines through the local llama-server.
 PIPELINE_MODE = env("PIPELINE_MODE", default="mock")
-LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://localhost:8080")
+# IPv4 loopback, like the frontend's dev proxy: llama-server listens on 127.0.0.1, and on Windows
+# "localhost" tries ::1 first, which costs about two seconds per generator request before falling back.
+LLM_SERVER_URL = env("LLM_SERVER_URL", default="http://127.0.0.1:8080")
 LLM_MODEL = env("LLM_MODEL", default="qwen2.5-3b-instruct")
 LLM_API_KEY = env("LLM_API_KEY", default="")
 LLM_TIMEOUT = env.float("LLM_TIMEOUT", default=120.0)

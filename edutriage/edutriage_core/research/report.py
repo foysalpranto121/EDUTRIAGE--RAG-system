@@ -16,7 +16,7 @@ from itertools import combinations
 from typing import Any
 
 from edutriage_core.metrics import metrics as metric_functions
-from edutriage_core.metrics.agreement import cohens_kappa, krippendorff_alpha_nominal
+from edutriage_core.metrics.agreement import cohens_kappa, krippendorff_alpha, krippendorff_alpha_nominal
 from edutriage_core.metrics.metrics import MetricInput
 
 DEFAULT_RESAMPLES = 10_000
@@ -258,7 +258,10 @@ def human_evaluation_summary(units: Sequence[Mapping[str, Any]]) -> dict:
     agreement = []
     for (task, system, dimension), selected in sorted(dimension_units.items()):
         raters = sorted({rater for unit in selected for rater in unit})
-        if len(raters) == 2:
+        if task == "response_rating":
+            # 1-5 scales are ordinal (proposal §7.4 reports Krippendorff's α).
+            value, method = krippendorff_alpha(selected, level="ordinal"), "krippendorff_alpha_ordinal"
+        elif len(raters) == 2:
             pairs = [(unit[raters[0]], unit[raters[1]]) for unit in selected if set(raters) <= set(unit)]
             value, method = cohens_kappa(pairs), "cohen_kappa"
         else:
@@ -341,6 +344,11 @@ def build_research_report(
     for system, selected in by_system.items():
         if len({run.seed for run in selected}) != len(selected):
             raise ValueError(f"System {system}: more than one experiment uses the same seed.")
+    # Ablations run on the dev split; their evidence never mixes with test results.
+    scopes = {run.provenance.get("evidence_scope", "test") for run in runs}
+    if len(scopes) > 1:
+        reasons.append("mixed_test_and_dev_evidence")
+    evidence_scope = scopes.pop() if len(scopes) == 1 else "mixed"
     comparisons, p_values = [], {}
     for left_name, right_name in combinations(sorted(by_system), 2):
         left, right = by_system[left_name], by_system[right_name]
@@ -388,12 +396,18 @@ def build_research_report(
     human = human_evaluation_summary(human_units)
     return {
         "schema_version": 1,
+        "evidence_scope": evidence_scope,
         "runtime_evidence_ready": not reasons,
         "runtime_evidence_reasons": sorted(set(reasons)),
         "human_evaluation": human,
         "statistical_requirements_complete": resamples >= DEFAULT_RESAMPLES,
-        "paper_evidence_complete": not reasons
+        "paper_evidence_complete": evidence_scope == "test"
+        and not reasons
         and human["human_evaluation_complete"]
+        and resamples >= DEFAULT_RESAMPLES,
+        # The ablation table (proposal section 7.2): dev-split runs, no human study.
+        "ablation_evidence_complete": evidence_scope == "dev"
+        and not reasons
         and resamples >= DEFAULT_RESAMPLES,
         "statistics": {
             "bootstrap_resamples": resamples,

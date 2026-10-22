@@ -19,6 +19,7 @@ from .schemas import (
     REFLECTION_SCHEMA,
     REPAIR_SCHEMA,
     SELF_CRITIQUE_SCHEMA,
+    SELF_VERIFY_SCHEMA,
     TRIAGE_SCHEMA,
 )
 
@@ -163,9 +164,19 @@ def build_presupposition_messages(question: str) -> list[dict[str, str]]:
 
 
 def build_repair_messages(
-    action: str, question: str, passages: list[dict], draft: dict
+    action: str,
+    question: str,
+    passages: list[dict],
+    draft: dict,
+    unsupported_indexes: list[int] | None = None,
 ) -> list[dict[str, str]]:
-    """A repair rewrite for one of the seven corrective actions."""
+    """A repair rewrite for one of the seven corrective actions.
+
+    ``unsupported_indexes`` names the explanation sentences the verifier found
+    unsupported, so claim repair touches only those sentences (proposal
+    Table 2, "Repair claims").  ``"regenerate"`` is the whole-answer
+    regeneration of the claim-repair ablation: it gets no such pointer.
+    """
     instructions = {
         "reground": (
             "The answer is not supported by the passages. Answer again using only the "
@@ -185,16 +196,29 @@ def build_repair_messages(
             "The answer uses ideas that are outside what the student has studied. Say the "
             "same thing using only the in-scope passages and simple words."
         ),
+        "regenerate": (
+            "The current answer may contain statements the passages do not support. Discard "
+            "it and write a completely new answer from the passages: a one-line short answer "
+            "and 2 to 4 explanation sentences, each citing its chunk id."
+        ),
     }
     instruction = instructions.get(
         action,
         "Improve the answer so that it is supported by the textbook passages.",
     )
+    targeted = action == "repair_claims" and bool(unsupported_indexes)
+    if targeted:
+        numbers = ", ".join(f"[{index}]" for index in sorted(set(unsupported_indexes)))
+        instruction = (
+            f"The explanation sentences {numbers} are not supported by the passages they "
+            "cite. Rewrite or delete only those sentences; keep every other sentence "
+            "unchanged. List the indexes of the sentences you dropped."
+        )
     user = (
         f"Textbook passages:\n\n{_passage_block(passages)}\n\n"
         f"Student question: {question}\n\n"
         f"Current answer: {draft.get('short_answer', '')}\n"
-        f"Current explanation: {_render_sentences(draft.get('explanation', []))}\n\n"
+        f"Current explanation: {_render_sentences(draft.get('explanation', []), numbered=targeted)}\n\n"
         f"Task: {instruction}"
     )
     return [
@@ -212,6 +236,23 @@ def build_self_critique_messages(question: str, passages: list[dict], draft: dic
         f"Current explanation: {_render_sentences(draft.get('explanation', []))}\n\n"
         "Is this answer correct and supported by the passages? Say what is wrong with "
         "it, and give a corrected short answer."
+    )
+    return [
+        {"role": "system", "content": SYSTEM_CRITIQUE},
+        {"role": "user", "content": user},
+    ]
+
+
+def build_self_verify_messages(question: str, passages: list[dict], draft: dict) -> list[dict[str, str]]:
+    """The self-critique ablation: the generator verifies its own answer, claim by claim."""
+    user = (
+        f"Textbook passages:\n\n{_passage_block(passages)}\n\n"
+        f"Student question: {question}\n\n"
+        f"Current answer: {draft.get('short_answer', '')}\n"
+        f"Current explanation: {_render_sentences(draft.get('explanation', []), numbered=True)}\n\n"
+        "Is the short answer correct according to the passages? Which numbered "
+        "explanation sentences are not supported by the passages they cite? Give their "
+        "indexes, or an empty list if every sentence is supported."
     )
     return [
         {"role": "system", "content": SYSTEM_CRITIQUE},
@@ -261,11 +302,12 @@ def build_triage_messages(signals: dict, question: str) -> list[dict[str, str]]:
     ]
 
 
-def _render_sentences(sentences: list[dict]) -> str:
+def _render_sentences(sentences: list[dict], numbered: bool = False) -> str:
     lines = []
-    for sentence in sentences:
+    for index, sentence in enumerate(sentences):
         citations = ", ".join(str(citation.get("chunk_id")) for citation in sentence.get("citations", []))
-        lines.append(f"- {sentence.get('text', '')} [chunks: {citations}]")
+        marker = f"[{index}]" if numbered else "-"
+        lines.append(f"{marker} {sentence.get('text', '')} [chunks: {citations}]")
     return "\n".join(lines) if lines else "- (none)"
 
 
@@ -276,6 +318,7 @@ SCHEMA_FOR_PROMPT = {
     "presupposition": PRESUPPOSITION_SCHEMA,
     "repair": REPAIR_SCHEMA,
     "self_critique": SELF_CRITIQUE_SCHEMA,
+    "self_verify": SELF_VERIFY_SCHEMA,
     "reflection": REFLECTION_SCHEMA,
     "triage": TRIAGE_SCHEMA,
     "decomposition": DECOMPOSITION_SCHEMA,

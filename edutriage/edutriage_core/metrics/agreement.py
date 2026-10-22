@@ -1,8 +1,11 @@
 """Inter-annotator agreement (plan §6.3).
 
-Cohen's κ for two annotators, Krippendorff's α (nominal) for more.  Both are
-computed from plain Python structures, so the annotation app can use them
-without a scientific stack.
+Cohen's κ for two annotators of a categorical label, and Krippendorff's α at
+the nominal, ordinal or interval level for any number of annotators.  The 1-5
+response ratings of the human study (proposal §7.4) are ordinal, so they use
+ordinal α; a nominal statistic would count a 4-versus-5 split as a full
+disagreement.  Everything is computed from plain Python structures, so the
+annotation app can use it without a scientific stack.
 """
 
 from __future__ import annotations
@@ -34,24 +37,42 @@ def cohens_kappa(pairs: Sequence[tuple[str, str]]) -> float | None:
     return (observed - expected) / (1 - expected)
 
 
+KRIPPENDORFF_LEVELS = ("nominal", "ordinal", "interval")
+
+
 def krippendorff_alpha_nominal(units: Sequence[dict]) -> float | None:
-    """Krippendorff's α (nominal) for units like ``{rater_id: label}``.
+    """Krippendorff's α (nominal) for units like ``{rater_id: label}``."""
+    return krippendorff_alpha(units, level="nominal")
 
-    Units with fewer than two labels are ignored, as the definition requires.
 
-    The implementation follows the coincidence-matrix formulation:
+def krippendorff_alpha(units: Sequence[dict], level: str = "nominal") -> float | None:
+    """Krippendorff's α for units like ``{rater_id: value}``.
 
-    * ``o[v][v']`` counts the ordered pairs of different positions in a unit
-      that carry the values ``v`` and ``v'``, weighted by ``1 / (m_u - 1)``;
-    * ``n_v`` is the number of values ``v`` in the pairable units and ``n`` the
-      total number of pairable values;
-    * the expected coincidences are ``e[v][v'] = n_v n_v' / (n - 1)``.
+    Units with fewer than two values are ignored, as the definition requires,
+    so raters may skip items.  The implementation follows the
+    coincidence-matrix formulation (Krippendorff 2011, "Computing
+    Krippendorff's Alpha-Reliability"):
 
-    For the nominal metric ``δ(v, v')`` is 1 when the values differ, so
+    * ``o[c][k]`` counts the ordered pairs of different positions in a unit
+      that carry the values ``c`` and ``k``, weighted by ``1 / (m_u - 1)``;
+    * ``n_c`` is the number of values ``c`` in the pairable units and ``n``
+      the total number of pairable values;
 
-        α = 1 - (Σ_{v≠v'} o[v][v']) / (Σ_{v≠v'} e[v][v'])
+        α = 1 - (n - 1) Σ o[c][k] δ²(c, k) / Σ n_c n_k δ²(c, k)
+
+    with ``δ²`` = 1 for different nominal values, ``(c - k)²`` at the
+    interval level, and at the ordinal level the squared rank distance
+    ``(Σ_{g=c..k} n_g - (n_c + n_k) / 2)²``.  Ordinal and interval values
+    must be numbers (or numeric strings such as ``"4"``).
     """
-    coincidence: dict[tuple[str, str], float] = {}
+    if level not in KRIPPENDORFF_LEVELS:
+        raise ValueError(f"level must be one of {KRIPPENDORFF_LEVELS}")
+    if level != "nominal":
+        try:
+            units = [{rater: float(value) for rater, value in unit.items()} for unit in units]
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{level} α needs numeric ratings") from exc
+    coincidence: dict[tuple, float] = {}
     pairable = 0
     for unit in units:
         values = list(unit.values())
@@ -70,26 +91,42 @@ def krippendorff_alpha_nominal(units: Sequence[dict]) -> float | None:
         return None
 
     # Marginals: how often each value occurs in the pairable units.
-    marginals: dict[str, float] = {}
+    marginals: dict = {}
     for (value_a, _), count in coincidence.items():
         marginals[value_a] = marginals.get(value_a, 0.0) + count
     n = sum(marginals.values())
+    delta = _delta_squared(level, marginals)
 
-    # Observed disagreement: the off-diagonal part of the coincidence matrix.
-    observed = sum(count for (value_a, value_b), count in coincidence.items() if value_a != value_b)
+    # Observed disagreement: the coincidences weighted by their distance.
+    observed = sum(count * delta(value_a, value_b) for (value_a, value_b), count in coincidence.items())
 
-    # Expected disagreement: every ordered pair of different values that the
-    # marginals allow for.
+    # Expected disagreement: every ordered pair of values the marginals allow for.
     expected = 0.0
     for value_a, count_a in marginals.items():
         for value_b, count_b in marginals.items():
-            if value_a == value_b:
-                continue
-            expected += count_a * count_b
+            if value_a != value_b:
+                expected += count_a * count_b * delta(value_a, value_b)
     expected /= n - 1
     if expected <= 0:
         return None
     return 1 - observed / expected
+
+
+def _delta_squared(level: str, marginals: dict):
+    """The squared difference function δ² of Krippendorff's α at a level."""
+    if level == "nominal":
+        return lambda a, b: 0.0 if a == b else 1.0
+    if level == "interval":
+        return lambda a, b: (a - b) ** 2
+    ordered = sorted(marginals)
+    position = {value: index for index, value in enumerate(ordered)}
+
+    def ordinal(a, b):
+        low, high = sorted((position[a], position[b]))
+        between = sum(marginals[ordered[index]] for index in range(low, high + 1))
+        return (between - (marginals[a] + marginals[b]) / 2) ** 2
+
+    return ordinal
 
 
 def label_distribution(units: Sequence[dict]) -> list[dict]:

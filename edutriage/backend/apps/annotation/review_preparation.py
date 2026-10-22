@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import islice
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from edutriage_core.datasets.release import canonical_bytes, sha256
 
 from apps.curriculum.ingest import _chunk_text
 from apps.curriculum.models import Chapter, Chunk, CorpusVersion
-from apps.curriculum.public_import import verify_normalized_bundle
+from apps.curriculum.public_import import evidence_belongs_to, shared_corpus_sources, verify_normalized_bundle
 
 from .models import AnnotationItem, AnnotationTask, Assignment
 
@@ -68,6 +68,7 @@ def verify_imported_public_bundle(directory, normalized_directory=None) -> dict:
     normalized, original_questions, evidence = verify_normalized_bundle(normalized_dir)
     if normalized.get("manifest_sha256") != expected_normalized:
         raise ValueError("Normalized evidence belongs to a different public curriculum import")
+    shared = shared_corpus_sources(normalized)
     original_by_id = {(row["source"], row["external_id"]): row for row in original_questions}
     if len(original_by_id) != len(original_questions):
         raise ValueError("Original public question identifiers are duplicated")
@@ -172,9 +173,7 @@ def verify_imported_public_bundle(directory, normalized_directory=None) -> dict:
             or row.get("scope_max_chapter") != first["chapter_number"]
             or metadata.get("scope_max_chapter_id") != first["chapter_id"]
             or metadata.get("linked_evidence_lesson_ids") != [entry["lesson_id"] for entry in entries]
-            or any(
-                entry["source"] != row["source"] or entry["group_id"] != row["group_id"] for entry in entries
-            )
+            or any(not evidence_belongs_to(row, entry, shared) for entry in entries)
         ):
             raise ValueError("Public question curriculum scope/linkage changed after import")
     if seen != set(original_by_id):
@@ -253,9 +252,23 @@ def prepare_dataset_review(
     activate=False,
     dry_run=False,
     created_by=None,
+    quotas=None,
 ) -> dict:
+    """Create a dataset-review campaign over imported public questions.
+
+    ``quotas`` maps ``"S1:test"``-style slice/split keys to item counts, so a
+    campaign reviews the proposal's slice mix instead of a uniform sample of
+    a source-heavy pool.  Selection within each stratum follows the same
+    seeded hash order, never model outcomes.  Set quotas above the targets:
+    reviewers reject unusable items.
+    """
     if type(seed) is not int or (limit is not None and (type(limit) is not int or limit < 1)):
         raise ValueError("Use an integer seed and a positive optional limit")
+    quotas = dict(quotas or {})
+    for key, count in quotas.items():
+        slice_, _, split = str(key).partition(":")
+        if slice_ not in {"S1", "S2", "S3", "S4", "S5"} or not split or type(count) is not int or count < 1:
+            raise ValueError("Quotas look like S1:test=1300 with a positive count")
     users = _annotators(annotator_emails)
     if activate and len(users) < 2:
         raise ValueError("Activating dataset review requires at least two distinct active reviewers")
@@ -271,6 +284,17 @@ def prepare_dataset_review(
             row["external_id"],
         ),
     )
+    available = {}
+    if quotas:
+        taken = defaultdict(int)
+        stratified = []
+        for row in records:
+            key = f"{row.get('slice')}:{row.get('split')}"
+            available[key] = available.get(key, 0) + 1
+            if taken[key] < quotas.get(key, 0):
+                taken[key] += 1
+                stratified.append(row)
+        records = stratified
     if limit is not None:
         records = records[:limit]
     selection_hash = sha256(canonical_bytes([sha256(canonical_bytes(row)) for row in records]))
@@ -283,8 +307,14 @@ def prepare_dataset_review(
         "seed": seed,
         "limit": limit,
         "selection_sha256": selection_hash,
-        "selection_method": "sha256_seed_source_original_id_no_model_outcomes",
+        "selection_method": (
+            "sha256_seed_stratified_slice_split_quota_v1"
+            if quotas
+            else "sha256_seed_source_original_id_no_model_outcomes"
+        ),
     }
+    if quotas:
+        protocol["quotas"] = dict(sorted(quotas.items()))
     protocol["campaign_sha256"] = sha256(canonical_bytes(protocol))
     title = (
         title or f"Public dataset review {manifest['manifest_sha256'][:12]} ({limit or 'all'}, seed {seed})"
@@ -302,6 +332,14 @@ def prepare_dataset_review(
         "dry_run": dry_run,
         "source_question_count": len(verified["records"]),
         "selected_count": len(records),
+        "selected_by_stratum": dict(
+            sorted(Counter(f"{row.get('slice')}:{row.get('split')}" for row in records).items())
+        ),
+        "quota_shortfalls": {
+            key: {"quota": count, "available": available.get(key, 0)}
+            for key, count in sorted(quotas.items())
+            if available.get(key, 0) < count
+        },
         "title": title,
         "status": "active" if activate else "draft",
         "annotator_count": len(users),
@@ -329,13 +367,19 @@ def prepare_dataset_review(
             created_by=created_by,
             description="Review source gold, learner scope, answerability, premises and S1–S5 labels.",
             guidelines=(
-                "Review each original public question against the displayed source evidence. "
+                "Review each public question against the displayed source evidence. "
                 "Confirm or correct the answer, learner scope, answerability, "
                 "false-premise statement and S1–S5 slice. "
                 "Source chapter numbering is mechanical, not a validated pedagogical syllabus. "
-                "Do not infer approval from an upstream answer key or a provisional S5 label. "
-                "Give a rationale; reject unusable questions. At least two real reviewers and researcher "
-                "adjudication are required before export. No labels or approvals are generated automatically."
+                "Every prefilled slice is a provisional candidate; do not infer approval from it or from "
+                "an upstream answer key. "
+                "S3 (false premise): approve only if the statement is false according to the textbook "
+                "and the question really takes it for granted; correct the gold answer to the textbook fact. "
+                "S4 (out of syllabus): the question's lesson is held out of the corpus; approve only after "
+                "searching the remaining corpus and confirming it cannot answer the question. "
+                "Give a rationale; reject unusable or unnatural questions. At least two real reviewers and "
+                "researcher adjudication are required before export. No labels or approvals are generated "
+                "automatically."
             ),
             label_schema={"kind": REVIEW_TYPE, "allow_comment": True, "review_protocol": protocol},
             blind=False,

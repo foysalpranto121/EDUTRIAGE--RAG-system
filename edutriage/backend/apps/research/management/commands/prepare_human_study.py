@@ -132,6 +132,8 @@ def _plan(experiments, seed):
         assessment = assess_experiment(experiment)
         if not assessment.research_ready:
             raise ValueError("Persisted study runs are no longer eligible: " + ", ".join(assessment.reasons))
+        if assessment.provenance.get("evidence_scope") != "test":
+            raise ValueError("The human study rates TEST runs only, not development-split ablations")
         if experiment.seed in by_system.setdefault(key, {}):
             raise ValueError("Provide only one experiment per system/generation seed")
         results = list(

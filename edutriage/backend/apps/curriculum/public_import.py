@@ -68,12 +68,31 @@ def _read_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+#: Evidence of a declared shared-corpus source (OpenBookQA's open book) belongs to no single split.
+SHARED_CORPUS_SPLIT = "shared_corpus"
+
+
+def shared_corpus_sources(manifest: dict) -> frozenset[str]:
+    """Sources whose evidence every official split shares by benchmark design (schema 2)."""
+    return frozenset(manifest.get("shared_corpus_sources") or ())
+
+
+def evidence_belongs_to(row: dict, entry: dict, shared: frozenset[str]) -> bool:
+    """A question cites evidence of its own source group, or anywhere in a declared shared book."""
+    if entry["source"] != row.get("source"):
+        return False
+    return entry["group_id"] == row.get("group_id") or row.get("source") in shared
+
+
 def verify_normalized_bundle(directory: str | Path) -> tuple[dict, list[dict], list[dict]]:
     root = Path(directory)
     manifest = json.loads((root / "normalization-manifest.json").read_text(encoding="utf-8"))
     body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if manifest.get("manifest_sha256") != sha256(canonical_bytes(body)):
         raise ValueError("Normalization manifest checksum mismatch")
+    if manifest.get("schema_version", 1) not in {1, 2}:
+        raise ValueError("Unsupported normalization schema version")
+    shared = shared_corpus_sources(manifest)
     if set(manifest.get("files", {})) != INPUT_FILES:
         raise ValueError("Normalization manifest must describe the three expected data files")
     for filename in sorted(INPUT_FILES):
@@ -128,13 +147,17 @@ def verify_normalized_bundle(directory: str | Path) -> tuple[dict, list[dict], l
         selected = [ids.get(identifier) for identifier in metadata["evidence_ids"]]
         if any(entry is None for entry in selected):
             raise ValueError("Question refers to missing evidence")
+        if any(not evidence_belongs_to(row, entry, shared) for entry in selected):
+            raise ValueError("Question evidence must remain within its original source group")
         if any(
-            entry["source"] != row.get("source") or entry["group_id"] != row.get("group_id")
+            entry["official_split"] != metadata.get("official_split")
+            and not (row.get("source") in shared and entry["official_split"] == SHARED_CORPUS_SPLIT)
             for entry in selected
         ):
-            raise ValueError("Question evidence must remain within its original source group")
-        if any(entry["official_split"] != metadata.get("official_split") for entry in selected):
             raise ValueError("Question and evidence disagree about the original split")
+    held_out = set(manifest.get("s4_held_out_groups") or ())
+    if held_out - {f"{entry['source']}:{entry['group_id']}" for entry in evidence}:
+        raise ValueError("A declared held-out lesson group has no curriculum evidence")
     return manifest, questions, evidence
 
 
@@ -259,6 +282,14 @@ def import_public_curriculum(
             name=corpus_name, chunk_size_words=chunk_words, status=CorpusVersion.Status.DRAFT
         )
         corpus.textbooks.set(books.values())
+        # S4: the lessons the normalization held out of the syllabus stay out of retrieval.
+        held_out_groups = set(manifest.get("s4_held_out_groups") or ())
+        held_out_lessons = [
+            evidence_to_lesson[entry["evidence_id"]]
+            for entry in evidence
+            if f"{entry['source']}:{entry['group_id']}" in held_out_groups
+        ]
+        corpus.held_out_lessons.set(held_out_lessons)
         mapping = []
         for entry in evidence:
             lesson = evidence_to_lesson[entry["evidence_id"]]
@@ -310,7 +341,8 @@ def import_public_curriculum(
             "textbook_ids": {source: book.pk for source, book in books.items()},
             "corpus_version_id": corpus.pk,
             "normalization_manifest_sha256": manifest["manifest_sha256"],
-            "counts": counts,
+            "counts": {**counts, "held_out_lessons": len(held_out_lessons)},
+            "held_out_lesson_ids": sorted(lesson.pk for lesson in held_out_lessons),
             "files": {mapping_info["file"]: mapping_info, linked_info["file"]: linked_info},
             "research_ready": False,
             "status": "new_provisional_evidence_only_curriculum",

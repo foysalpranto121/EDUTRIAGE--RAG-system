@@ -1,4 +1,12 @@
-"""Freeze a new, evidence-only corpus restricted to actual human approvals."""
+"""Freeze a new corpus for the reviewed questions of a dataset-review campaign.
+
+``--corpus-scope complete`` (the default) freezes the whole source syllabus
+minus the deliberate S4 hold-outs: retrieval then faces every lesson a learner
+could have studied, and out-of-syllabus means held out, not unreviewed.
+``--corpus-scope approved-evidence`` freezes only the lessons that back an
+approved question, the stricter earlier policy; it makes retrieval easier
+than the proposal's setting and should be reported as such if used.
+"""
 
 import io
 import json
@@ -26,6 +34,13 @@ class Command(BaseCommand):
         parser.add_argument("--name", required=True)
         parser.add_argument("--allow-partial", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
+        parser.add_argument(
+            "--corpus-scope",
+            choices=["complete", "approved-evidence"],
+            default="complete",
+            help="complete: the whole source syllabus minus held-out lessons (default); "
+            "approved-evidence: only lessons that back an approved question.",
+        )
 
     def handle(self, *args, **options):
         name = options["name"].strip()
@@ -43,10 +58,12 @@ class Command(BaseCommand):
             source = CorpusVersion.objects.filter(pk=protocol.get("corpus_version_id")).first()
             if source is None:
                 raise ValidationError("The source review corpus no longer exists")
+            complete = options["corpus_scope"] == "complete"
             source_books = set(source.textbooks.values_list("pk", flat=True))
-            books = {row["textbook_id"] for row in records}
-            if not books or not books <= source_books:
+            reviewed_books = {row["textbook_id"] for row in records}
+            if not reviewed_books or not reviewed_books <= source_books:
                 raise ValidationError("Reviewed questions refer to books outside their original corpus")
+            books = source_books if complete else reviewed_books
             approved_lessons = set()
             for row in records:
                 metadata = row.get("metadata", {})
@@ -68,8 +85,12 @@ class Command(BaseCommand):
             if not approved_lessons <= all_lessons:
                 raise ValidationError("Approved evidence lessons are missing or outside the selected books")
             source_held_out = set(source.held_out_lessons.values_list("pk", flat=True))
-            included_lessons = approved_lessons - source_held_out
-            held_out = (all_lessons - approved_lessons) | (source_held_out & all_lessons)
+            if complete:
+                included_lessons = all_lessons - source_held_out
+                held_out = source_held_out & all_lessons
+            else:
+                included_lessons = approved_lessons - source_held_out
+                held_out = (all_lessons - approved_lessons) | (source_held_out & all_lessons)
             chunks = list(
                 Chunk.objects.filter(lesson_id__in=included_lessons)
                 .select_related("lesson__chapter")
@@ -96,8 +117,11 @@ class Command(BaseCommand):
                 "task_id": task.pk,
                 "source_corpus_version_id": source.pk,
                 "name": name,
+                "corpus_scope": options["corpus_scope"],
+                "public_corpus_policy": "verified-upstream" if complete else "reviewed-chunks",
                 "textbook_ids": sorted(books),
                 "approved_question_count": len(records),
+                "approved_evidence_lesson_count": len(approved_lessons),
                 "included_lesson_ids": sorted(included_lessons),
                 "held_out_lesson_ids": sorted(held_out),
                 "preserved_source_held_out_lesson_ids": sorted(source_held_out & all_lessons),
@@ -109,7 +133,11 @@ class Command(BaseCommand):
                 "dry_run": options["dry_run"],
                 "writes_performed": not options["dry_run"],
                 "notes": [
-                    "Only lessons backed by independently approved records are included.",
+                    (
+                        "Every lesson of the source syllabus is included except the held-out lessons."
+                        if complete
+                        else "Only lessons backed by independently approved records are included."
+                    ),
                     "Every original held-out lesson remains held out.",
                     "The provisional corpus and chunk review metadata were not changed.",
                     "No Dataset, model, calibration or human rating was created.",
@@ -117,7 +145,10 @@ class Command(BaseCommand):
                 ],
             }
             if not options["dry_run"]:
-                from apps.annotation.review_service import assert_public_curriculum_reviewed
+                from apps.annotation.review_service import (
+                    assert_public_curriculum_provenance,
+                    assert_public_curriculum_reviewed,
+                )
 
                 with transaction.atomic():
                     # Serializes repeat preparations against this source corpus.
@@ -140,8 +171,16 @@ class Command(BaseCommand):
                         )
                     corpus.textbooks.set(books)
                     corpus.held_out_lessons.set(held_out)
-                    assert_public_curriculum_reviewed(corpus)
-                    call_command("freeze_corpus", corpus=corpus.pk, stdout=io.StringIO())
+                    if complete:
+                        assert_public_curriculum_provenance(corpus)
+                    else:
+                        assert_public_curriculum_reviewed(corpus)
+                    call_command(
+                        "freeze_corpus",
+                        corpus=corpus.pk,
+                        public_corpus_policy=result["public_corpus_policy"],
+                        stdout=io.StringIO(),
+                    )
                     corpus.refresh_from_db()
                     frozen = read_index_artifact(corpus.pk)
                     if (

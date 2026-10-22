@@ -7,7 +7,7 @@ The app has two jobs:
 1. **Demo system.** A student asks a question about a textbook and gets one of three verified responses: an answer with citations, a correction of a misconception in the question, or a polite deferral to the teacher with a pointer to the nearest textbook section.
 2. **Research workbench.** It lets the team inspect every step of the pipeline, run experiments over the EduRel datasets, compare systems, and collect human annotations for the paper.
 
-> **Current state (21 October 2026).** Phases 0–7 are implemented: the Django backend, React frontend, mock pipeline with real retrieval, experiment runner, metrics module and annotation tools work against PostgreSQL. Phase 8 is **partially scaffolded**: there is a llama-server client, contract-compatible EduTriage and B1–B9 control loops, a configurable triage-policy loader, a release-gate interface exercised against a stub server, and local labelled-checkpoint verification. The verifier safely falls back to lexical checks when compatible model weights are unavailable; semantic scope embeddings, bundled model weights and a measured GPU run remain unfinished. The default deployment remains `PIPELINE_MODE=mock`, and the rule-based judge is not a paper evaluator. Do not treat current experiment numbers as research results.
+> **Current state (22 October 2026).** Phases 0–7 are implemented, and the Phase 8 research code is in place: the real EduTriage control loop, B1–B9, the ten §7.2 ablations, training/calibration/report commands, the EduRel candidate pipeline (schema 2, S1–S4 candidates over the complete syllabus) and a llama-server launcher with a week-1 pilot command. Nothing has been trained, calibrated, reviewed or measured on the GPU yet, and the default deployment remains `PIPELINE_MODE=mock`. Do not treat current experiment numbers as research results. Status and next steps: [`docs/research-preparation-status.md`](docs/research-preparation-status.md) and [`docs/research-ready-runbook.md`](docs/research-ready-runbook.md).
 
 ## Layout
 
@@ -18,7 +18,7 @@ edutriage/
 ├── edutriage_core/   pure Python, no Django imports: contract, mock pipeline, retrieval, metrics
 ├── docs/             decision notes (ADRs) and contract notes
 ├── data/             git-ignored: datasets, indexes, uploads, backups, the Huey queue file
-└── scripts/          start_dev.cmd, backup_db.ps1
+└── scripts/          start_dev.cmd, start_llama_server.cmd, backup_db.ps1
 ```
 
 ## Setup

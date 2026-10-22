@@ -59,11 +59,14 @@ def apply_action(
     runtime: Runtime,
     pipeline_input: Any = None,
     corrected_draft: dict[str, Any] | None = None,
+    claim_repair: str = "claims",
 ) -> ActionOutcome:
     """Apply one corrective action and return what changed.
 
     ``draft`` may be None (there was nothing to repair); the action then
     reports ``changed=False`` so the control loop can accept the current state.
+    ``claim_repair="whole"`` turns claim repair into whole-answer regeneration
+    (the claim-repair ablation).
     """
     if pipeline_input is not None:
         runtime = runtime_for_input(pipeline_input, runtime)
@@ -82,6 +85,8 @@ def apply_action(
         return _decompose(
             question=question, passages=passages, runtime=runtime, pipeline_input=pipeline_input
         )
+    if action == ACTION_REPAIR_CLAIMS and claim_repair == "whole":
+        return _regenerate_whole(question=question, passages=passages, draft=draft, runtime=runtime)
     if action == ACTION_REPAIR_CLAIMS:
         return _repair_claims(
             question=question, passages=passages, draft=draft, claim_scores=claim_scores, runtime=runtime
@@ -224,12 +229,44 @@ def _repair_claims(
     """Rewrite or delete the sentences that the evidence does not support."""
     if not draft:
         return ActionOutcome(summary="There is no draft to repair.", changed=False)
+    unsupported = (
+        sorted({score.sentence_index for score in claim_scores if not score.supported})
+        if claim_scores is not None
+        else None
+    )
     data, _ = generate(
-        runtime, prompts.build_repair_messages("repair_claims", question, passages, draft), REPAIR_SCHEMA
+        runtime,
+        prompts.build_repair_messages("repair_claims", question, passages, draft, unsupported),
+        REPAIR_SCHEMA,
     )
     return ActionOutcome(
         draft=data,
-        summary="Repaired the unsupported sentences.",
+        summary=(
+            f"Repaired the unsupported sentences {unsupported}."
+            if unsupported
+            else "Repaired the unsupported sentences."
+        ),
+        llm_calls=1,
+        changed=True,
+    )
+
+
+def _regenerate_whole(
+    *,
+    question: str,
+    passages: list[dict],
+    draft: dict[str, Any] | None,
+    runtime: Runtime,
+) -> ActionOutcome:
+    """The claim-repair ablation: rewrite the whole answer, with no pointer to the bad claims."""
+    if not draft:
+        return ActionOutcome(summary="There is no draft to regenerate.", changed=False)
+    data, _ = generate(
+        runtime, prompts.build_repair_messages("regenerate", question, passages, draft), REPAIR_SCHEMA
+    )
+    return ActionOutcome(
+        draft=data,
+        summary="Regenerated the whole answer.",
         llm_calls=1,
         changed=True,
     )

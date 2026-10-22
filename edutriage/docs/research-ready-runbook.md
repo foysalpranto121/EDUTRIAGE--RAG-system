@@ -41,11 +41,21 @@ RETRIEVAL_BACKEND=semantic
 VERIFIER_BACKEND=neural
 RESEARCH_MEASURE_GPU=true
 EVALUATION_FAITHFULNESS_BACKEND=alignscore
-LLM_SERVER_URL=http://localhost:8080
+LLM_SERVER_URL=http://127.0.0.1:8080
 LLM_MODEL=qwen2.5-3b-instruct
-EVALUATION_JUDGE_URL=http://localhost:8081
+EVALUATION_JUDGE_URL=http://127.0.0.1:8081
 EVALUATION_JUDGE_MODEL=YOUR_SEPARATE_OFFLINE_JUDGE_ALIAS
 ```
+
+`scripts\start_llama_server.cmd` starts the generator (port 8080, all layers on the GPU) and `scripts\start_llama_server.cmd judge` the offline judge (port 8081, partial offload); never run both at once on the 4 GB GPU. The script uses `LLAMA_SERVER_EXE`, or the newest build under `data\tools\llama.cpp\<build>\bin`; build `b11493` (Windows CUDA 13.4 x64, release digests checked) is the pinned one. Then run the week-1 pilot against the running server:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py pilot_generator --rounds 3 --attest
+```
+
+It times the real draft and presupposition prompts under their JSON schemas and writes `data/evaluation/pilot-generator-YYYYMMDD.json` (tokens/s, latency, JSON validity, logprobs, device VRAM) next to the proposal's estimates. It is a pilot, not a benchmark.
+
+Use `127.0.0.1`, never `localhost`, in `LLM_SERVER_URL` and `EVALUATION_JUDGE_URL`. The server listens on IPv4 only; on Windows `localhost` tries `::1` first and pays about 2 s per request before falling back. The first pilot measured it: 2,050 ms per `/health` request via `localhost` against 16 ms via `127.0.0.1`, which would add 6–10 s to every question.
 
 The generator server must report the configured alias and an absolute GGUF `model_path` through `/props`. Start both local servers with absolute model paths; strict execution hashes that reported file and compares it to the configured artifact. Do not replace weight files while a server is running. Point `GENERATOR_MODEL_PATH` at the actual Qwen2.5-3B-Instruct Q4_K_M GGUF being served. Configure the other paths as needed; defaults are:
 
@@ -91,22 +101,53 @@ The reference export must contain at least eight distinct real cases covering sh
 
 ### Public-source preparation already performed
 
-Official public TQA text annotations, OpenBookQA and SciQ were downloaded with source manifests and license attribution. The TQA archive was read with byte ranges to avoid downloading the large image payload. The real normalization output is `data/datasets/normalized-public-v1`: **25,616 retained questions, 16,798 evidence passages and 20,280 quarantined questions**. Counts are preparation counts, not achieved proposal quotas or evaluation results.
+Official public TQA text annotations, OpenBookQA and SciQ were downloaded with source manifests and license attribution. The TQA archive was read with byte ranges to avoid downloading the large image payload.
 
-Unsupported diagram questions, missing/unresolved records, duplicate questions and source/evidence groups crossing official splits are quarantined. Official DEV/TEST membership is preserved; only original TRAIN groups supply reserved Platt/CRC calibration groups. The resulting rows are provisional S5 with `requires_slice_review=true`: upstream answer keys do not establish curriculum answerability, premise correctness or EduRel taxonomy. Strict execution rejects unreviewed rows.
+The current normalization is **schema 2**, `data/datasets/normalized-public-v2-20261022` (manifest `9cc34f4b…`): **31,125 retained questions, 18,568 evidence passages and 17,191 quarantined questions**. Against schema 1 (`normalized-public-v1`, superseded) it:
+
+- keeps the **whole syllabus** as evidence: all 1,076 TQA lessons (5,001 topics), all 1,326 OpenBookQA book facts from `Data/Main/openbook.txt` and all SciQ support paragraphs, whether or not a question about them survives quarantine;
+- treats OpenBookQA's open book as one corpus that every official split shares by design (`shared_corpus_sources`), keeps its official splits and checks leakage per question. Schema 1 had quarantined 481 of 500 OpenBookQA test questions for sharing book facts;
+- rephrases TQA true/false statements as "Is it true that …?" (Yes/No) and matching definitions as 'What term means "…"?', keeping the upstream text, options and gold in metadata;
+- carries **provisional slice candidates** instead of a blanket S5: S1 (TQA, SciQ), S2 (OpenBookQA), S3 (template "Why is it that …?" questions over TQA statements whose upstream gold is *false*, with the correction "It is not true that …" as provisional gold) and S4 (the questions of a seeded 10% of TQA lessons held out of the corpus).
+
+Retained test-split candidates: S1 2,246 · S2 472 · S3 222 · S4 204 (targets 1,000 · 500 · 300 · 300 + 100 far). S3 is bounded by TQA's 257 verified-false test statements; S4 by the 10% hold-out (`--held-out-fraction` changes it, before any review). The far out-of-syllabus set is not built; supply it as a reviewed release file. Counts are preparation counts, not achieved quotas or results.
+
+Unsupported diagram questions, missing/unresolved records, duplicate questions and source/evidence groups crossing official splits are quarantined. Official DEV/TEST membership is preserved; only original TRAIN groups supply reserved Platt/CRC calibration groups. Every row keeps `requires_slice_review=true`: upstream answer keys and template candidates do not establish curriculum answerability, premise correctness or EduRel taxonomy. Strict execution rejects unreviewed rows.
+
+The schema-2 import is `data/datasets/public-curriculum-v2-20261022`: draft corpus **6**, textbooks 9–11, 21,996 chunks and **437 held-out lesson records** (the 90 held-out TQA lessons, excluded from retrieval).
 
 For a fresh preparation directory, the repeatable workflow is:
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py prepare_public_sources
 .\.venv\Scripts\python.exe manage.py normalize_public_sources --source-root ..\data\datasets\public --output-dir ..\data\datasets\normalized-public-NEW
-.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v1 --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW" --dry-run
-.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v1 --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW"
+.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-NEW --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW" --dry-run
+.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-NEW --output-dir ..\data\datasets\linked-public-NEW --prefix "Public Sources NEW"
 ```
 
 The curriculum importer creates only a new namespaced Subject/Textbooks/Chapters/Lessons/Chunks and draft corpus, plus linked question files. Evidence contains no question, choices or gold-answer fields. It creates no research Dataset rows, refuses prefix/output reuse, and retains review-required flags. Chapter order is mechanical, not a validated teaching sequence. Review scope, grade, premise/answerability/slice labels and intended release sampling before separately freezing and importing the research release. SciQ is noncommercial; preserve the distinct upstream licenses rather than assigning one blanket license to the combined bundle.
 
-The actual initial import is retained under `data/datasets/public-curriculum-v1`: draft corpus ID **5**, 25,616 linked questions and 20,057 evidence chunks. It remains unreviewed and is not a frozen research release. Do not rerun into the same namespace or output directory.
+The schema-1 import is retained under `data/datasets/public-curriculum-v1` (draft corpus 5). Neither import is reviewed or frozen. Do not rerun into the same namespace or output directory.
+
+### Human review campaign
+
+Review the slice candidates in proportion to the proposal, not as a uniform sample of a SciQ-heavy pool. `--quota SLICE:SPLIT=N` takes the first N candidates of each stratum in a seeded hash order; set quotas above the targets because reviewers reject items. A dry run prints `selected_by_stratum` and `quota_shortfalls`:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 --dry-run `
+  --quota S1:test=1250 --quota S2:test=500 --quota S3:test=300 --quota S4:test=300 `
+  --quota S1:dev=310 --quota S2:dev=160 --quota S3:dev=100 --quota S4:dev=100 `
+  --quota S1:calibration=330 --quota S2:calibration=160 --quota S3:calibration=100 --quota S4:calibration=100 `
+  --quota S1:train=950 --quota S2:train=470 --quota S3:train=230 --quota S4:train=230
+```
+
+That selection is 5,388 questions (two reviewers each). Drop `--dry-run`, add `--annotator EMAIL` twice and `--activate` to create the campaign. S3 reviewers confirm the statement is false per the textbook and correct the gold; S4 reviewers confirm the remaining corpus cannot answer the question. Then `export_reviewed_dataset` and:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py freeze_reviewed_corpus --task TASK_ID --name "EduRel reviewed corpus v1"
+```
+
+`--corpus-scope complete` (the default) freezes the whole source syllabus minus the held-out lessons and checks each chunk's hash-bound upstream provenance. `--corpus-scope approved-evidence` freezes only lessons behind approved questions: retrieval then has almost no distractors and out-of-syllabus partly means "unreviewed", so report it as a deviation if used.
 
 ### Reviewed research release
 
@@ -164,6 +205,18 @@ Repeat these phases for B9 with `--system B9` and `fit_reliability --variant gen
 
 Use matching test item IDs/seeds for every compared system. Multiple seeds quantify seed variation; the report labels single-seed intervals as item-only. `accuracy` in paired comparisons means unconditional correct release, including deferrals as false; selective accuracy is separate. Each experiment also records `correct_release_rate` explicitly alongside the legacy scored-answer accuracy. Research risk curves use uncensored candidate harmfulness, exclude intrinsic no-candidate deferrals, and retain the all-question coverage denominator.
 
+### Ablations on the development split
+
+The ten ablations of proposal §7.2 are registered systems (`abl_no_premise`, `abl_no_scope`, `abl_no_gate`, `abl_rules_triage`, `abl_llm_triage`, `abl_self_critique`, `abl_whole_regen`, `abl_b0`, `abl_b1`, `abl_b3`). Each one is the full method with one part removed: it inherits `edutriage`'s parameters, trained policy, Platt calibrator and certified λ̂, and its strict checks compare that inherited stack (`family_identity`) with the one the calibrator and gate were fitted on. Run them, and `edutriage` itself, with the `dev` purpose on the same DEV items and seed:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py run_experiment --system edutriage --dataset DEV_ID --corpus CORPUS_ID --research --purpose dev --seed 42
+.\.venv\Scripts\python.exe manage.py run_experiment --system abl_no_premise --dataset DEV_ID --corpus CORPUS_ID --research --purpose dev --seed 42
+.\.venv\Scripts\python.exe manage.py export_research_report --experiment EDUTRIAGE_DEV_UUID --experiment ABL_DEV_UUID --output ..\data\ablation-report-v1.json --paper-ready
+```
+
+Dev runs are `evidence_scope: "dev"`: the UI shows them as "Ablation ready (dev)", a report refuses to mix them with test runs, and the human study accepts test runs only. The gate's guarantee is certified for the full method; under an ablation that changes the reliability distribution the realized risk is a measurement, not a bound. The LLM-triage ablation never falls back to rules in strict mode: an unusable decision is counted and becomes `accept`. Claim repair now names the unsupported sentences to the generator; the whole-regeneration ablation rewrites without that pointer. The verifier swap, generator-scale and second-family studies change the model stack, so they are separate experiments with a different generator or verifier configuration, not system keys. The study generators are pinned catalog roles (`prepare_research_models --role generator_scale_1_5b --role generator_scale_4b --role generator_second_family --download`, about 5.6 GB); serve one by setting `GENERATOR_MODEL_PATH` and `LLM_MODEL` before `start_llama_server.cmd`, with `LLAMA_EXTRA_ARGS=--reasoning-budget 0` for Qwen3-4B so it runs non-thinking. Each study needs its own trained policy and calibration if EduTriage's gate is part of the comparison.
+
 Use repeated `--metric` for additional citation, claim-support, token, readability or VRAM bootstrap comparisons. Undefined metrics remain null. Full-study export with `--paper-ready` requires recorded eligible runtime evidence, 10,000 resamples, real blinded 150-response ratings for each of B3/B9/EduTriage and 200 resolved automatic-versus-human judge-validation pairs; attach actual annotation tasks with `--annotation-task`. Targets/assignments do not count as completed human work. No paper-quality numbers or human labels were fabricated in this implementation.
 
 ### Prepare the real blinded human study
@@ -177,7 +230,7 @@ After completing eligible aligned TEST experiments for B3, B9 and EduTriage:
 
 The default is a read-only deterministic plan. `--create` explicitly creates two draft, blinded, unassigned tasks: 150 paired questions/system (450 responses, including deferrals) and 200 randomly selected scored released answers for judge validation. Automatic verdicts and system identities are not placed in annotator payloads. Frozen source text, corpus evidence, generation seeds, model attestations and current persisted readiness are checked; a stale metric snapshot cannot make an ineligible run pass. Duplicate creation is refused. No human ratings are generated.
 
-To assign work, repeat `--annotator EMAIL` for two or three actual active annotator accounts; each receives the full overlapping task so agreement can be assessed. `--activate` additionally requires `--create` and explicit annotators. Keep the sampling seed predeclared, complete independent ratings and adjudication, then export with the two returned task IDs. Ratings for correctness, helpfulness, premise handling and grade appropriateness use 1–5 scales; judge validation is an independent binary correctness decision against the supplied reference and learner scope.
+To assign work, repeat `--annotator EMAIL` for two or three actual active annotator accounts; each receives the full overlapping task so agreement can be assessed. `--activate` additionally requires `--create` and explicit annotators. Keep the sampling seed predeclared, complete independent ratings and adjudication, then export with the two returned task IDs. Ratings for correctness, helpfulness, premise handling and grade appropriateness use 1–5 scales and are reported with ordinal Krippendorff's α (checked against Krippendorff's 2011 worked example); judge validation is an independent binary correctness decision against the supplied reference and learner scope, reported with Cohen's κ.
 
 ## References for implementation choices
 

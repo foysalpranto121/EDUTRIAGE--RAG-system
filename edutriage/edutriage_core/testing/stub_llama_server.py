@@ -95,6 +95,12 @@ def _response_for(prompt: str, schema: dict[str, Any] | None) -> dict[str, Any]:
             "critique": "The answer is supported by the passage.",
             "revised_short_answer": _draft_for(prompt)["short_answer"],
         }
+    if "unsupported_sentence_indexes" in properties:
+        return {
+            "answer_correct": True,
+            "unsupported_sentence_indexes": [],
+            "reason": "Every sentence is supported by the passage it cites.",
+        }
     if "relevant" in properties:
         return {
             "relevant": True,

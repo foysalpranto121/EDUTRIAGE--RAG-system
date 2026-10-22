@@ -80,6 +80,20 @@ SELF_CRITIQUE_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+#: The self-critique ablation (proposal §7.2): the generator checks its own
+#: answer and each numbered explanation sentence, in place of the external
+#: verifiers.
+SELF_VERIFY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "answer_correct": {"type": "boolean"},
+        "unsupported_sentence_indexes": {"type": "array", "items": {"type": "integer"}},
+        "reason": {"type": "string"},
+    },
+    "required": ["answer_correct", "unsupported_sentence_indexes"],
+    "additionalProperties": False,
+}
+
 #: The Self-RAG reflection tokens.
 REFLECTION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -144,6 +158,7 @@ ALL_SCHEMAS: dict[str, dict[str, Any]] = {
     "presupposition": PRESUPPOSITION_SCHEMA,
     "repair": REPAIR_SCHEMA,
     "self_critique": SELF_CRITIQUE_SCHEMA,
+    "self_verify": SELF_VERIFY_SCHEMA,
     "reflection": REFLECTION_SCHEMA,
     "triage": TRIAGE_SCHEMA,
     "decomposition": DECOMPOSITION_SCHEMA,

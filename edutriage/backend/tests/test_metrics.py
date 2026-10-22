@@ -358,3 +358,41 @@ def test_interpret_kappa():
     assert "perfect" in interpret_kappa(1.0).lower()
     assert interpret_kappa(None).startswith("Not enough")
     assert interpret_kappa(-0.5).startswith("Worse")
+
+
+# Krippendorff (2011), "Computing Krippendorff's Alpha-Reliability", the
+# four-observer, twelve-unit example with missing values.
+KRIPPENDORFF_2011 = [
+    [1, 1, None, 1],
+    [2, 2, 3, 2],
+    [3, 3, 3, 3],
+    [3, 3, 3, 3],
+    [2, 2, 2, 2],
+    [1, 2, 3, 4],
+    [4, 4, 4, 4],
+    [1, 1, 2, 1],
+    [2, 2, 2, 2],
+    [None, 5, 5, 5],
+    [None, None, 1, 1],
+    [None, None, 3, None],
+]
+
+
+@pytest.mark.parametrize(("level", "expected"), [("nominal", 0.743), ("ordinal", 0.815), ("interval", 0.849)])
+def test_krippendorff_alpha_levels_match_the_reference_example(level, expected):
+    from edutriage_core.metrics.agreement import krippendorff_alpha
+
+    units = [
+        {rater: v for rater, v in zip("ABCD", row, strict=True) if v is not None} for row in KRIPPENDORFF_2011
+    ]
+    assert krippendorff_alpha(units, level=level) == pytest.approx(expected, abs=0.0005)
+
+
+def test_ordinal_alpha_credits_near_misses_that_nominal_alpha_does_not():
+    from edutriage_core.metrics.agreement import krippendorff_alpha
+
+    # Raters disagree only by one scale point.
+    units = [{"a": 4, "b": 5}, {"a": 2, "b": 2}, {"a": 1, "b": 1}, {"a": 5, "b": 4}, {"a": 3, "b": 3}]
+    assert krippendorff_alpha(units, level="ordinal") > krippendorff_alpha(units, level="nominal")
+    with pytest.raises(ValueError, match="numeric"):
+        krippendorff_alpha([{"a": "yes", "b": "no"}], level="ordinal")

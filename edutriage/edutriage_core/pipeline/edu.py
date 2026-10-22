@@ -38,10 +38,15 @@ from edutriage_core.gate.release import release_decision
 from edutriage_core.gate.reliability import platt_scale
 from edutriage_core.generation import prompts
 from edutriage_core.generation.errors import LLMError, LLMUnavailable
-from edutriage_core.generation.schemas import DRAFT_SCHEMA, PRESUPPOSITION_SCHEMA, REPAIR_SCHEMA
+from edutriage_core.generation.schemas import (
+    DRAFT_SCHEMA,
+    PRESUPPOSITION_SCHEMA,
+    REPAIR_SCHEMA,
+    SELF_VERIFY_SCHEMA,
+)
 from edutriage_core.triage.policy import GENERIC_SIGNAL_NAMES
 from edutriage_core.triage.signals import TriageSignals, extract_signals
-from edutriage_core.verification.types import PremiseVerdict, ScopeCheck
+from edutriage_core.verification.types import AnswerSupport, ClaimScore, PremiseVerdict, ScopeCheck
 
 from .actions import (
     ACTION_CORRECT_PREMISE,
@@ -243,7 +248,13 @@ def run_edu_pipeline(
         # ---------------------------------------------------------------
         started = time.perf_counter()
         claim_scores, answer_support, scope = _verify(
-            runtime, question, draft, passages, vocabulary, scope_check=variant.scope_check
+            runtime,
+            question,
+            draft,
+            passages,
+            vocabulary,
+            scope_check=variant.scope_check,
+            verifier=variant.verifier,
         )
         order += 1
         emit(
@@ -356,6 +367,7 @@ def run_edu_pipeline(
                 runtime=runtime,
                 pipeline_input=pipeline_input,
                 corrected_draft=corrected_draft,
+                claim_repair=variant.claim_repair,
             )
             calls += outcome.llm_calls
             order += 1
@@ -383,7 +395,13 @@ def run_edu_pipeline(
 
             verify_started = time.perf_counter()
             claim_scores, answer_support, scope = _verify(
-                runtime, question, draft, passages, vocabulary, scope_check=variant.scope_check
+                runtime,
+                question,
+                draft,
+                passages,
+                vocabulary,
+                scope_check=variant.scope_check,
+                verifier=variant.verifier,
             )
             order += 1
             emit(
@@ -423,6 +441,9 @@ def run_edu_pipeline(
                 key: value for key, value in final_features.items() if key in GENERIC_SIGNAL_NAMES
             }
         reliability = platt_scale(final_features, runtime.calibrator)
+        if not variant.gate:
+            # The no-gate ablation: every final candidate is released.
+            lambda_hat = 0.0
         released, reason = release_decision(reliability, lambda_hat)
         order += 1
         gate_decision = GateDecision(
@@ -438,7 +459,9 @@ def run_edu_pipeline(
             order,
             "gate",
             (
-                f"Gate passed (r={reliability:.2f} >= lambda={lambda_hat:.2f}). Answer released."
+                f"Gate disabled for this ablation (r={reliability:.2f}). Answer released."
+                if not variant.gate
+                else f"Gate passed (r={reliability:.2f} >= lambda={lambda_hat:.2f}). Answer released."
                 if released
                 else (
                     f"Gate blocked (r={reliability:.2f} < lambda={lambda_hat:.2f}). Deferring to the teacher."
@@ -540,31 +563,75 @@ def _verify(
     vocabulary: set[str],
     *,
     scope_check: bool = True,
+    verifier: str = "external",
 ) -> tuple[list[Any], Any, Any]:
-    """Run the four verifiers over a draft."""
-    claim_scores = []
-    for index, sentence in enumerate(draft.get("explanation") or []):
-        text = (sentence.get("text") or "").strip()
-        if not text:
-            continue
-        citations = sentence.get("citations") or []
-        cited_ids = [int(citation.get("chunk_id", 0)) for citation in citations]
-        cited_texts = [chunk_text_for(passages, chunk_id) for chunk_id in cited_ids]
-        chunk_id = next((chunk_id for chunk_id in cited_ids if chunk_text_for(passages, chunk_id)), 0)
-        chunk_text = "\n".join(text for text in cited_texts if text)
-        claim_scores.append(runtime.verifier.claim_support(text, chunk_text, chunk_id, index))
+    """Run the four verifiers over a draft.
 
+    ``verifier="self_critique"`` is the RQ2 ablation: the generator judges its
+    own claims and answer instead of the external verifiers.  That call is a
+    verification, not a repair, so it does not count against the repair
+    budget; the measured client still records its cost.
+    """
     answer_text = (draft.get("short_answer") or "").strip()
-    answer_support = runtime.verifier.answer_support(
-        question,
-        answer_text,
-        evidence_texts(supporting_passages(passages, claim_scores)) or evidence_texts(passages),
-    )
+    if verifier == "self_critique":
+        claim_scores, answer_support = _self_verify(runtime, question, draft, passages)
+    else:
+        claim_scores = []
+        for index, sentence in enumerate(draft.get("explanation") or []):
+            text = (sentence.get("text") or "").strip()
+            if not text:
+                continue
+            citations = sentence.get("citations") or []
+            cited_ids = [int(citation.get("chunk_id", 0)) for citation in citations]
+            cited_texts = [chunk_text_for(passages, chunk_id) for chunk_id in cited_ids]
+            chunk_id = next((chunk_id for chunk_id in cited_ids if chunk_text_for(passages, chunk_id)), 0)
+            chunk_text = "\n".join(text for text in cited_texts if text)
+            claim_scores.append(runtime.verifier.claim_support(text, chunk_text, chunk_id, index))
+
+        answer_support = runtime.verifier.answer_support(
+            question,
+            answer_text,
+            evidence_texts(supporting_passages(passages, claim_scores)) or evidence_texts(passages),
+        )
     if scope_check:
         scope = runtime.verifier.scope_check(answer_text, vocabulary, runtime.glossary_terms)
     else:
         scope = ScopeCheck(osr=0.0, out_of_scope_terms=(), in_scope_vocabulary_size=len(vocabulary))
     return claim_scores, answer_support, scope
+
+
+def _self_verify(
+    runtime: Runtime, question: str, draft: dict, passages: list[dict]
+) -> tuple[list[ClaimScore], AnswerSupport]:
+    """The generator's own verdict on its answer and on each explanation sentence."""
+    data, _ = generate(
+        runtime, prompts.build_self_verify_messages(question, passages, draft), SELF_VERIFY_SCHEMA
+    )
+    unsupported = {
+        index for index in (data.get("unsupported_sentence_indexes") or []) if isinstance(index, int)
+    }
+    claim_scores = []
+    for index, sentence in enumerate(draft.get("explanation") or []):
+        if not (sentence.get("text") or "").strip():
+            continue
+        cited_ids = [int(citation.get("chunk_id", 0)) for citation in sentence.get("citations") or []]
+        chunk_id = next((chunk_id for chunk_id in cited_ids if chunk_text_for(passages, chunk_id)), 0)
+        supported = index not in unsupported
+        claim_scores.append(
+            ClaimScore(
+                sentence_index=index,
+                chunk_id=chunk_id,
+                supported=supported,
+                support_score=1.0 if supported else 0.0,
+            )
+        )
+    correct = data.get("answer_correct") is True
+    answer_support = AnswerSupport(
+        score=1.0 if correct else 0.0,
+        hypothesis="self-critique: the generator judged its own answer",
+        supported=correct,
+    )
+    return claim_scores, answer_support
 
 
 def _vocabulary_from(passages: list[dict]) -> set[str]:

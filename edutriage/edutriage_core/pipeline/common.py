@@ -63,16 +63,25 @@ EDUCATION_ACTIONS = ("correct_premise", "rescope")
 class Variant:
     """Which parts of the method a run uses.
 
-    The full pipeline and the ``B9 generic triage`` baseline share one control
-    loop; the variant says which stages and which actions the run may use.
-    That keeps the comparison honest: the two systems differ in the method,
-    not in the code that runs them.
+    The full pipeline, the ``B9 generic triage`` baseline and the ablations of
+    proposal section 7.2 share one control loop; the variant says which stages
+    and which actions the run may use.  That keeps the comparison honest: the
+    systems differ in the method, not in the code that runs them.
+
+    ``gate`` False releases every final candidate (the no-gate ablation).
+    ``verifier`` ``"self_critique"`` replaces the external claim and answer
+    verifiers with the generator judging its own answer (the RQ2 ablation).
+    ``claim_repair`` ``"whole"`` replaces targeted claim repair with
+    regenerating the whole answer.
     """
 
     name: str = "edutriage"
     premise_check: bool = True
     scope_check: bool = True
     allowed_actions: tuple[str, ...] = ALL_ACTIONS
+    gate: bool = True
+    verifier: str = "external"
+    claim_repair: str = "claims"
 
     @property
     def education_specific(self) -> bool:

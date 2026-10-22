@@ -21,6 +21,14 @@ class Readiness:
 
 
 def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
+    """Whether every persisted run of an experiment is eligible research evidence.
+
+    ``evidence_scope`` is ``"test"`` for the main comparisons and ``"dev"`` for
+    the ablation study (proposal section 7.2), which runs on the development
+    split.  Dev evidence can never stand in for a test result.
+    """
+    from edutriage_core.pipeline.ablations import ablation_for, method_family
+
     from .models import ItemResult
     from .protocol import canonical_hash
 
@@ -32,6 +40,11 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
     ]
     reasons = set()
     key = experiment.system_config.key
+    family = method_family(key)
+    ablation = ablation_for(key)
+    evidence_scope = (
+        "dev" if snapshots and all(row.get("research_purpose") == "dev" for row in snapshots) else "test"
+    )
     if key == "mock":
         reasons.add("mock_pipeline")
     if not snapshots or any(row.get("pipeline_mode") != "real" for row in snapshots):
@@ -51,9 +64,11 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
             reasons.add("frozen_dataset_release_not_attested")
         if dataset.get("metadata", {}).get("requires_slice_review"):
             reasons.add("curriculum_scope_and_slice_review_required")
-        if dataset.get("split") != "test":
-            reasons.add("not_a_test_split_run")
-        if row.get("research_purpose", "test") != "test":
+        if dataset.get("split") != evidence_scope:
+            reasons.add(
+                "not_a_test_split_run" if evidence_scope == "test" else "dev_purpose_on_non_dev_split"
+            )
+        if row.get("research_purpose", "test") != evidence_scope:
             reasons.add("calibration_or_training_run_not_test_evidence")
         if row.get("research_strict") is not True:
             reasons.add("strict_research_execution_not_attested")
@@ -91,17 +106,29 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
                 reasons.add("rrf_reranker_not_attested")
         if retrieval.get("fallbacks") or verifier.get("fallback_checks"):
             reasons.add("runtime_fallback_used")
-        if key in {"edutriage", "B9"}:
-            required = {"claim_support", "answer_support"}
-            if key == "edutriage":
-                required.add("premise_check")
+        if family is not None:
+            required = set(_required_inference(key))
+            if family == "full" and (ablation is None or ablation.variant.scope_check):
                 if not verifier.get("scope", {}).get("executed") or "scope_check" not in verifier.get(
                     "available_checks", []
                 ):
                     reasons.add("semantic_scope_check_not_attested")
             if not required <= set(verifier.get("executed_checks", [])):
                 reasons.add("actual_neural_verifier_checks_not_attested")
-            policy = row.get("triage_policy", {})
+            ran_policy = row.get("triage_policy", {})
+            ablation_row = row.get("ablation") or {}
+            if ablation is not None and ablation_row.get("key") != key:
+                reasons.add("ablation_configuration_not_attested")
+            if ablation is not None and ablation.triage == "rules" and ran_policy.get("name") != "rule_based":
+                reasons.add("ablation_triage_policy_not_attested")
+            if (
+                ablation is not None
+                and ablation.triage == "llm"
+                and (ran_policy.get("model_type") != "llm_triage" or not ran_policy.get("strict"))
+            ):
+                reasons.add("ablation_triage_policy_not_attested")
+            # The trained policy the family inherits; a triage ablation does not run it.
+            policy = ablation_row.get("inherited_triage_policy") or ran_policy
             training = policy.get("training", {})
             if (
                 policy.get("model_type") != "lightgbm_multiclass"
@@ -117,7 +144,8 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
             if key == "B9" and row.get("reliability_calibrator", {}).get("variant") != "generic":
                 reasons.add("separate_generic_reliability_not_attested")
             gate = row.get("gate_calibration") or {}
-            if not gate.get("certified") or gate.get("method") != "joint_harm_crc_v1":
+            uses_gate = ablation is None or ablation.variant.gate
+            if uses_gate and (not gate.get("certified") or gate.get("method") != "joint_harm_crc_v1"):
                 reasons.add("certified_gate_not_attested")
             group = str(dataset.get("metadata", {}).get("group_key", ""))
             fit = row.get("reliability_calibrator", {}).get("fit") or {}
@@ -164,13 +192,7 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         for row in snapshots
     ):
         reasons.add("test_source_group_leakage")
-    required_inference = (
-        {"claim_support", "answer_support", "premise_check"}
-        if key == "edutriage"
-        else {"claim_support", "answer_support"}
-        if key == "B9"
-        else set()
-    )
+    required_inference = set(_required_inference(key))
     if not required_inference <= actual_checks:
         reasons.add("actual_neural_verifier_checks_not_attested")
     if key == "B9" and any(
@@ -207,5 +229,21 @@ def assess_experiment(experiment, *, judge_sources=()) -> Readiness:
         "judge_sources": sorted({source for source in judge_sources if source}),
         "assessment_basis": "persisted_per_run_execution_only",
         "n_recorded_runs": len(results),
+        "evidence_scope": evidence_scope,
+        "ablation": first.get("ablation"),
     }
     return Readiness(not reasons, tuple(sorted(reasons)), provenance)
+
+
+def _required_inference(key: str) -> frozenset[str]:
+    """The neural verifier checks a strict run of this system must execute."""
+    from edutriage_core.pipeline.ablations import ablation_for
+
+    ablation = ablation_for(key)
+    if ablation is not None:
+        return ablation.required_inference
+    if key == "edutriage":
+        return frozenset({"claim_support", "answer_support", "premise_check"})
+    if key == "B9":
+        return frozenset({"claim_support", "answer_support"})
+    return frozenset()

@@ -141,6 +141,9 @@ class DatasetReviewDecision(models.Model):
     class Meta:
         ordering = ["item_id"]
 
+    def __str__(self):
+        return f"Review decision on item {self.item_id}"
+
     def save(self, *args, **kwargs):
         if self.pk:
             from django.core.exceptions import ValidationError

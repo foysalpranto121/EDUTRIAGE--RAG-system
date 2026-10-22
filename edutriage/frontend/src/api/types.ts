@@ -379,6 +379,8 @@ export interface ExperimentProvenance {
   status: "research_ready" | "development_only";
   research_ready: boolean;
   reasons: string[];
+  /** "dev" for ablation runs on the development split (proposal §7.2). */
+  evidence_scope?: "test" | "dev";
   pipeline_mode?: string;
   system_key?: string;
   generator_model?: string | null;

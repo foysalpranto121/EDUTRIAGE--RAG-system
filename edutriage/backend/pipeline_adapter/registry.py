@@ -10,8 +10,8 @@ calling the core.
 ``PIPELINE_MODE`` decides what is available:
 
 * ``mock``  - only the scripted mock.  The default, so the app always starts.
-* ``real``  - the mock plus EduTriage and the nine baselines, all served by
-  the local llama-server.
+* ``real``  - the mock plus EduTriage, the nine baselines and the ablations of
+  proposal section 7.2, all served by the local llama-server.
 """
 
 from __future__ import annotations
@@ -44,6 +44,15 @@ _CORE_ENTRY_POINTS: dict[str, str] = {
     "B8": "edutriage_core.baselines.b8_main_rag.run_b8_main_rag",
     "B9": "edutriage_core.baselines.b9_generic_triage.run_b9_generic_triage",
 }
+
+
+def _ablation_entry_points() -> dict[str, str]:
+    from edutriage_core.pipeline.ablations import ABLATIONS
+
+    return dict.fromkeys(ABLATIONS, "edutriage_core.pipeline.edu.run_edu_pipeline")
+
+
+_CORE_ENTRY_POINTS.update(_ablation_entry_points())
 
 
 def register(key: str, fn: PipelineCallable) -> None:
@@ -135,6 +144,13 @@ def _make_entry(key: str, fn) -> PipelineCallable:
             "gpu_measurement": memory,
             "latency_ms": output.cost.latency_ms,
         }
+        if hasattr(runtime.policy, "invalid_decisions"):
+            # The LLM-triage ablation: record how often the generator's decision was unusable.
+            output.provenance["triage_policy"] = {
+                **output.provenance.get("triage_policy", {}),
+                "decisions": runtime.policy.decisions,
+                "invalid_decisions": runtime.policy.invalid_decisions,
+            }
         if runtime.strict_research:
             from edutriage_core.artifacts import ResearchConfigurationError
 
@@ -162,16 +178,28 @@ def _params_for(key: str) -> dict:
     return dict(system.params or {})
 
 
+def _ablation_callable(variant):
+    from edutriage_core.pipeline.edu import run_edu_pipeline
+
+    def run(pipeline_input, trace_sink, fast=False, runtime=None):
+        return run_edu_pipeline(pipeline_input, trace_sink, fast=fast, runtime=runtime, variant=variant)
+
+    return run
+
+
 def _register_all() -> None:
-    """Register the mock, EduTriage and the nine baselines."""
+    """Register the mock, EduTriage, the nine baselines and the ablations."""
     from edutriage_core.baselines import BASELINES
     from edutriage_core.mock.pipeline import run_mock_pipeline
+    from edutriage_core.pipeline.ablations import ABLATIONS
     from edutriage_core.pipeline.edu import run_edu_pipeline
 
     register("mock", run_mock_pipeline)
     register("edutriage", _make_entry("edutriage", run_edu_pipeline))
     for key, fn in BASELINES.items():
         register(key, _make_entry(key, fn))
+    for key, ablation in ABLATIONS.items():
+        register(key, _make_entry(key, _ablation_callable(ablation.variant)))
 
 
 _register_all()

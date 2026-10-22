@@ -174,8 +174,15 @@ class Command(BaseCommand):
             raise CommandError("An experiment ID does not exist.") from exc
         except (ValueError, TypeError, ValidationError) as exc:
             raise CommandError(str(exc)) from exc
-        if options["paper_ready"] and not report["paper_evidence_complete"]:
-            reasons = report["runtime_evidence_reasons"] + report["human_evaluation"]["reasons"]
+        # The ablation table is dev-split evidence and has no human study.
+        ablation_report = report["evidence_scope"] == "dev"
+        complete = (
+            report["ablation_evidence_complete"] if ablation_report else report["paper_evidence_complete"]
+        )
+        if options["paper_ready"] and not complete:
+            reasons = list(report["runtime_evidence_reasons"])
+            if not ablation_report:
+                reasons += report["human_evaluation"]["reasons"]
             if not report["statistical_requirements_complete"]:
                 reasons.append("bootstrap_resamples_below_10000")
             raise CommandError("Paper-ready export refused: " + "; ".join(reasons))
