@@ -32,7 +32,8 @@ STORED_PASSAGE_CHARS = 700
 
 GUIDELINE_NOTE = (
     "\n\nModel suggestions: each question may show a suggested decision, labels and rationale from a "
-    "local language model, together with the closest passages from the learner corpus. They are aids, "
+    "language model (named under each suggestion), together with the closest passages from the learner "
+    "corpus. They are aids, "
     "not labels. Check every field against the passages yourself; the two verification boxes are never "
     "filled for you. The release records that reviewers saw these suggestions."
 )

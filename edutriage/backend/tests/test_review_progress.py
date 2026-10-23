@@ -90,3 +90,27 @@ def test_far_check_progress_counts_unanimous_confirmations():
     assert progress["stages"] == {"confirmed": 1, "not_unanimous": 1, "partly_reviewed": 1}
     assert progress["labels"][0] == {"label": "Out of syllabus", "count": 4}
     assert progress["export_ready"] is False
+
+
+def test_a_far_label_chosen_in_the_app_counts_as_out_of_syllabus(client_as):
+    """The option the workspace submits is the label itself, so the release can match it."""
+    task = AnnotationTask.objects.create(
+        type="oos_verification",
+        title="Far check",
+        status="active",
+        label_schema={"labels": ["Out of syllabus", "In syllabus", "Unclear"]},
+    )
+    item = AnnotationItem.objects.create(task=task, payload={"external_id": "0", "question": "Q?"})
+    for _ in range(2):
+        checker = UserFactory(role="annotator")
+        Assignment.objects.create(task=task, annotator=checker)
+        client = client_as(checker)
+        options = client.get(f"/api/v1/annotation-tasks/{task.pk}/").json()["label_schema"]["options"]
+        chosen = next(option for option in options if option["label"] == "Out of syllabus")
+        response = client.post(
+            f"/api/v1/annotation-items/{item.pk}/annotations/",
+            {"labels": {"label": chosen["value"]}, "time_spent_ms": 900},
+            format="json",
+        )
+        assert response.status_code == 201
+    assert campaign_progress(task)["stages"] == {"confirmed": 1}

@@ -65,10 +65,11 @@ class AnnotationTaskSerializer(serializers.ModelSerializer):
         if not schema:
             return DEFAULT_LABEL_SCHEMA
         if "kind" not in schema:
-            # The old format {labels: [...]} means a choice task.
+            # The old format {labels: [...]} means a choice task.  The stored value is the
+            # label itself: the far check compares it with "Out of syllabus" exactly.
             labels = schema.get("labels") or []
             options = [
-                {"value": str(label).lower(), "label": str(label), "shortcut": str(index + 1)}
+                {"value": str(label), "label": str(label), "shortcut": str(index + 1)}
                 for index, label in enumerate(labels)
             ]
             return {
