@@ -87,6 +87,7 @@ npx playwright test
 | [`../EduTriage_Implementation_Plan.md`](../EduTriage_Implementation_Plan.md) | The master plan. Section 9 holds the phase checklists; section 6 holds the pipeline contract |
 | [`docs/adr/0001-frontend-backend-gap.md`](docs/adr/0001-frontend-backend-gap.md) | Why the backend was aligned to the frontend's types, why retrieval is pure Python, why the judge is rule-based (decisions D1–D5) |
 | [`docs/contract/pipeline-contract-v1.3.md`](docs/contract/pipeline-contract-v1.3.md) | The one contract amendment so far: `PipelineInput.documents` |
+| [`docs/two-laptop-review.md`](docs/two-laptop-review.md) | Reviewers on their own laptops: install, restore a database copy, send a colour-coded .xlsx; the researcher imports, compares and decides |
 | [`../EduTriage_Research_Proposal.docx`](../EduTriage_Research_Proposal.docx) | The research design: experiments, datasets, benchmark |
 
 ## Conventions

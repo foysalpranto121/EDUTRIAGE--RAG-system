@@ -121,6 +121,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - name: ordering
         required: false
@@ -160,6 +164,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       tags:
       - annotation-tasks
       requestBody:
@@ -197,6 +205,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -228,6 +240,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -256,6 +272,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnnotationTaskWrite'
+          description: ''
+  /api/v1/annotation-tasks/{id}/accept-agreed/:
+    post:
+      operationId: annotation_tasks_accept_agreed_create
+      description: Record a final decision for the next batch of questions both reviewers
+        agree on.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptAgreedRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AcceptAgreedRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AcceptAgreedRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptAgreedResult'
           description: ''
   /api/v1/annotation-tasks/{id}/agreement/:
     get:
@@ -293,6 +344,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -323,6 +378,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/AnnotationTask'
           description: ''
+  /api/v1/annotation-tasks/{id}/comparison-file/:
+    get:
+      operationId: annotation_tasks_comparison_file_retrieve
+      description: Every question with each reviewer's labels side by side and the
+        final decisions so far.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/v1/annotation-tasks/{id}/export/:
     get:
       operationId: annotation_tasks_export_retrieve
@@ -337,6 +416,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -355,6 +438,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/AnnotationTask'
           description: ''
+  /api/v1/annotation-tasks/{id}/import-reviews/:
+    post:
+      operationId: annotation_tasks_import_reviews_create
+      description: Check (``dry_run``) or add a reviewer's workbook; all its reviews
+        or none.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReviewImportRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewImportSummary'
+          description: ''
   /api/v1/annotation-tasks/{id}/items/import/:
     post:
       operationId: annotation_tasks_items_import_create
@@ -369,6 +481,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -423,6 +539,30 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/annotation-tasks/{id}/my-reviews-file/:
+    get:
+      operationId: annotation_tasks_my_reviews_file_retrieve
+      description: Every review the current user gave in this task, as a workbook
+        to send to the researcher.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this annotation task.
+        required: true
+      tags:
+      - annotation-tasks
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/v1/annotation-tasks/{id}/next-item/:
     get:
       operationId: annotation_tasks_next_item_retrieve
@@ -437,6 +577,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -469,6 +613,10 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
       - in: path
         name: id
@@ -501,7 +649,23 @@ paths:
         GET    /annotation-tasks/{id}/progress/     – progress per annotator
         GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
         GET    /annotation-tasks/{id}/export/       – CSV export
+        GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+        POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+        GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+        POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
       parameters:
+      - in: query
+        name: filter
+        schema:
+          type: string
+          enum:
+          - agree
+          - all
+          - decided
+          - disagree
+          - waiting
+        description: 'agree/disagree: both reviews in, no final decision; waiting:
+          reviews missing.'
       - in: path
         name: id
         schema:
@@ -2348,6 +2512,57 @@ paths:
           description: ''
 components:
   schemas:
+    AcceptAgreedFailure:
+      type: object
+      properties:
+        item_id:
+          type: integer
+        error:
+          type: string
+      required:
+      - error
+      - item_id
+    AcceptAgreedRequest:
+      type: object
+      properties:
+        rationale:
+          type: string
+          minLength: 1
+          description: Recorded with every accepted decision.
+          maxLength: 10000
+        limit:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+      required:
+      - rationale
+    AcceptAgreedResult:
+      type: object
+      properties:
+        accepted:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: '#/components/schemas/AcceptAgreedFailure'
+        remaining:
+          type: integer
+          description: Agreed questions still without a final decision.
+      required:
+      - accepted
+      - failed
+      - remaining
+    AgreementEnum:
+      enum:
+      - agree
+      - disagree
+      - waiting
+      type: string
+      description: |-
+        * `agree` - agree
+        * `disagree` - disagree
+        * `waiting` - waiting
     Annotation:
       type: object
       properties:
@@ -3113,12 +3328,21 @@ components:
           type: string
         review_count:
           type: integer
+        agreement:
+          $ref: '#/components/schemas/AgreementEnum'
+        differences:
+          type: array
+          items:
+            type: string
+          description: Labels the reviewers differ on.
         decision:
           allOf:
           - $ref: '#/components/schemas/DatasetReviewDecision'
           nullable: true
       required:
+      - agreement
       - decision
+      - differences
       - id
       - position
       - question
@@ -4327,6 +4551,55 @@ components:
       - display_name
       - email
       - password
+    ReviewImportRequest:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The workbook from the reviewer's “Download my reviews”.
+        dry_run:
+          type: boolean
+          default: false
+          description: Check the file without adding anything.
+      required:
+      - file
+    ReviewImportSummary:
+      type: object
+      properties:
+        task_id:
+          type: integer
+        annotator:
+          type: string
+          format: email
+        annotator_name:
+          type: string
+        exported_at:
+          type: string
+          nullable: true
+        in_file:
+          type: integer
+        added:
+          type: integer
+          description: Reviews added (or, in a dry run, that would be added).
+        already_present:
+          type: integer
+        dry_run:
+          type: boolean
+        file_sha256:
+          type: string
+          nullable: true
+          description: Of the archived copy; null in a dry run.
+      required:
+      - added
+      - already_present
+      - annotator
+      - annotator_name
+      - dry_run
+      - exported_at
+      - file_sha256
+      - in_file
+      - task_id
     RoleEnum:
       enum:
       - student

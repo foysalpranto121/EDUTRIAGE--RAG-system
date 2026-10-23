@@ -7,6 +7,7 @@ import { PageContainer } from "@/app/layout";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, Progress, Skeleton } from "@/components/ui/misc";
 import { formatNumber, timeAgo } from "@/lib/utils";
+import { DownloadMyReviewsButton } from "./ReviewFiles";
 import { BlindBadge, TaskTypeBadge } from "./shared";
 
 function TaskCard({ t }: { t: AnnotationTask }) {
@@ -45,6 +46,7 @@ function TaskCard({ t }: { t: AnnotationTask }) {
           </Button>
         )}
       </div>
+      {t.my_done > 0 && <DownloadMyReviewsButton taskId={t.id} size="sm" className="mt-3 w-full" />}
     </div>
   );
 }

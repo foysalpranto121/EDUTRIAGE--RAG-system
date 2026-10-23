@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import io
 import random
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db.models import Count
+from django.http import HttpResponse
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, status, viewsets
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response as DRFResponse
 
@@ -19,8 +24,13 @@ from apps.accounts.models import User
 from apps.common.permissions import role_required
 
 from .models import Annotation, AnnotationItem, AnnotationTask, Assignment, DatasetReviewDecision
+from .review_compare import accept_agreed_reviews, item_states
 from .review_queue import held_item_count, held_slices, without_held
+from .review_transfer import archive_review_file, export_review_file, import_review_file, review_file_name
+from .review_workbook import XLSX_CONTENT_TYPE, comparison_workbook, read_reviewer_workbook, reviewer_workbook
 from .serializers import (
+    AcceptAgreedResultSerializer,
+    AcceptAgreedSerializer,
     AnnotationTaskSerializer,
     AnnotationTaskWriteSerializer,
     AnnotationWriteSerializer,
@@ -31,9 +41,27 @@ from .serializers import (
     DatasetReviewHistorySerializer,
     DatasetReviewStatusSerializer,
     NextItemSerializer,
+    ReviewImportSerializer,
+    ReviewImportSummarySerializer,
 )
 
 CanResearch = role_required(User.Role.RESEARCHER)
+
+#: review-status filters: which questions each one keeps.
+REVIEW_FILTERS = {
+    "agree": lambda state, decided: state == "agree" and not decided,
+    "disagree": lambda state, decided: state == "disagree" and not decided,
+    "waiting": lambda state, decided: state == "waiting" and not decided,
+    "decided": lambda state, decided: decided,
+}
+#: A reviewer's workbook of 1,635 reviews is well under 2 MB.
+MAX_REVIEW_FILE_BYTES = 20 * 1024 * 1024
+
+
+def _xlsx_response(content: bytes, filename: str) -> HttpResponse:
+    response = HttpResponse(content, content_type=XLSX_CONTENT_TYPE)
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 def _next_item_payload(task: AnnotationTask, annotator) -> dict:
@@ -87,6 +115,10 @@ class AnnotationTaskViewSet(
     GET    /annotation-tasks/{id}/progress/     – progress per annotator
     GET    /annotation-tasks/{id}/agreement/    – Cohen's κ or Krippendorff's α
     GET    /annotation-tasks/{id}/export/       – CSV export
+    GET    /annotation-tasks/{id}/my-reviews-file/  – the current reviewer's reviews as a workbook
+    POST   /annotation-tasks/{id}/import-reviews/   – add a reviewer's workbook (researcher)
+    GET    /annotation-tasks/{id}/comparison-file/  – all reviews side by side (researcher)
+    POST   /annotation-tasks/{id}/accept-agreed/    – final decisions for agreed questions (researcher)
     """
 
     permission_classes = [IsAuthenticated]
@@ -94,7 +126,16 @@ class AnnotationTaskViewSet(
     pagination_class = None  # the frontend reads tasks as a plain list
 
     def get_permissions(self):
-        if self.action in {"create", "partial_update", "update", "review_status", "live_progress"}:
+        if self.action in {
+            "create",
+            "partial_update",
+            "update",
+            "review_status",
+            "live_progress",
+            "import_reviews",
+            "comparison_file",
+            "accept_agreed",
+        }:
             return [IsAuthenticated(), CanResearch()]
         return super().get_permissions()
 
@@ -247,7 +288,17 @@ class AnnotationTaskViewSet(
         payload = _next_item_payload(task, request.user)
         return DRFResponse(NextItemSerializer(payload).data)
 
-    @extend_schema(responses=DatasetReviewStatusSerializer)
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "filter",
+                str,
+                enum=["all", *REVIEW_FILTERS],
+                description="agree/disagree: both reviews in, no final decision; waiting: reviews missing.",
+            )
+        ],
+        responses=DatasetReviewStatusSerializer,
+    )
     @action(detail=True, url_path="review-status")
     def review_status(self, request, pk=None):
         task = self.get_object()
@@ -262,6 +313,16 @@ class AnnotationTaskViewSet(
         rejected = DatasetReviewDecision.objects.filter(item__task=task, labels__decision="reject").count()
         ready = items.filter(_reviews__gte=2, review_decision__isnull=True).count()
         total = task.items.count()
+        states = item_states(task)
+        decided = set(DatasetReviewDecision.objects.filter(item__task=task).values_list("item_id", flat=True))
+        keep = REVIEW_FILTERS.get(request.query_params.get("filter", "all"))
+        if keep is not None:
+            items = items.filter(
+                pk__in=[
+                    item_id for item_id, state in states.items() if keep(state["state"], item_id in decided)
+                ]
+            )
+        open_states = [state["state"] for item_id, state in states.items() if item_id not in decided]
         pager = PageNumberPagination()
         pager.page_size, pager.page_size_query_param, pager.max_page_size = 20, "page_size", 100
         selected = pager.paginate_queryset(items, request)
@@ -271,12 +332,14 @@ class AnnotationTaskViewSet(
                 "position": item.display_order,
                 "question": item.payload.get("question", ""),
                 "review_count": item._reviews,
+                "agreement": states[item.pk]["state"],
+                "differences": states[item.pk]["differences"],
                 "decision": getattr(item, "review_decision", None),
             }
             for item in selected
         ]
         body = {
-            "count": total,
+            "count": pager.page.paginator.count,
             "next": pager.get_next_link(),
             "previous": pager.get_previous_link(),
             "results": results,
@@ -284,11 +347,69 @@ class AnnotationTaskViewSet(
                 "total": total,
                 "pending": total - ready - approved - rejected,
                 "ready_for_adjudication": ready,
+                "agreed": open_states.count("agree"),
+                "disagreed": open_states.count("disagree"),
                 "approved": approved,
                 "rejected": rejected,
             },
         }
         return DRFResponse(DatasetReviewStatusSerializer(body).data)
+
+    # --- Reviews made on another laptop (review_transfer, review_workbook) ---
+
+    @extend_schema(responses={(200, XLSX_CONTENT_TYPE): OpenApiTypes.BINARY})
+    @action(detail=True, url_path="my-reviews-file")
+    def my_reviews_file(self, request, pk=None):
+        """Every review the current user gave in this task, as a workbook to send to the researcher."""
+        task = self.get_object()
+        if not task.assignments.filter(annotator=request.user).exists():
+            raise PermissionDenied("Only reviewers assigned to this task can download their reviews.")
+        header, rows = export_review_file(task, request.user)
+        return _xlsx_response(reviewer_workbook(task, header, rows), review_file_name(task, request.user))
+
+    @extend_schema(
+        request={"multipart/form-data": ReviewImportSerializer}, responses=ReviewImportSummarySerializer
+    )
+    @action(detail=True, methods=["post"], url_path="import-reviews", parser_classes=[MultiPartParser])
+    def import_reviews(self, request, pk=None):
+        """Check (``dry_run``) or add a reviewer's workbook; all its reviews or none."""
+        task = self.get_object()
+        serializer = ReviewImportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        upload, dry_run = serializer.validated_data["file"], serializer.validated_data["dry_run"]
+        if upload.size > MAX_REVIEW_FILE_BYTES:
+            raise serializers.ValidationError({"file": ["The file is larger than any review export."]})
+        content = upload.read()
+        try:
+            header, rows = read_reviewer_workbook(io.BytesIO(content))
+            summary = import_review_file(task, header, rows, dry_run=dry_run)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"file": exc.messages}) from exc
+        summary["file_sha256"] = None if dry_run else archive_review_file(task, upload.name, content)
+        return DRFResponse(ReviewImportSummarySerializer(summary).data)
+
+    @extend_schema(responses={(200, XLSX_CONTENT_TYPE): OpenApiTypes.BINARY})
+    @action(detail=True, url_path="comparison-file")
+    def comparison_file(self, request, pk=None):
+        """Every question with each reviewer's labels side by side and the final decisions so far."""
+        task = self.get_object()
+        stamp = timezone.localtime().strftime("%Y%m%d-%H%M")
+        return _xlsx_response(
+            comparison_workbook(task), f"EduTriage-task{task.pk}-review-comparison-{stamp}.xlsx"
+        )
+
+    @extend_schema(request=AcceptAgreedSerializer, responses=AcceptAgreedResultSerializer)
+    @action(detail=True, methods=["post"], url_path="accept-agreed")
+    def accept_agreed(self, request, pk=None):
+        """Record a final decision for the next batch of questions both reviewers agree on."""
+        task = self.get_object()
+        serializer = AcceptAgreedSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = accept_agreed_reviews(task, request.user, **serializer.validated_data)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"detail": exc.messages}) from exc
+        return DRFResponse(AcceptAgreedResultSerializer(result).data)
 
     # --- Live campaign progress (researchers) ---
 

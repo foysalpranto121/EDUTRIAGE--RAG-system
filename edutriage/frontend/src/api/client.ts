@@ -148,18 +148,29 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
 
-/** Download a file (e.g. CSV export) from an authenticated endpoint. */
-export async function downloadFile(path: string, filename: string, retried = false): Promise<void> {
+/**
+ * Download a file (e.g. CSV export) from an authenticated endpoint. Without a `filename`, the
+ * server's Content-Disposition name is used.
+ */
+export async function downloadFile(path: string, filename?: string, retried = false): Promise<void> {
   const res = await fetch(buildUrl(path), {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
   });
   if (res.status === 401 && !retried && (await refreshAccessToken())) return downloadFile(path, filename, true);
-  if (!res.ok) throw new ApiError(res.status, { message: "Download failed." });
+  if (!res.ok) {
+    let parsed: Partial<ApiErrorBody> = {};
+    try {
+      parsed = (await res.json()) as ApiErrorBody;
+    } catch {
+      /* non-JSON error */
+    }
+    throw new ApiError(res.status, { message: parsed.message ?? "Download failed." });
+  }
   const blob = await res.blob();
   const href = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = href;
-  a.download = filename;
+  a.download = filename ?? /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "download";
   document.body.appendChild(a);
   a.click();
   a.remove();

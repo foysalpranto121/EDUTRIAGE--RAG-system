@@ -310,6 +310,10 @@ class DatasetReviewStatusItemSerializer(serializers.Serializer):
     position = serializers.IntegerField()
     question = serializers.CharField()
     review_count = serializers.IntegerField()
+    agreement = serializers.ChoiceField(choices=["agree", "disagree", "waiting"])
+    differences = serializers.ListField(
+        child=serializers.CharField(), help_text="Labels the reviewers differ on."
+    )
     decision = DatasetReviewDecisionSerializer(allow_null=True)
 
 
@@ -319,3 +323,36 @@ class DatasetReviewStatusSerializer(serializers.Serializer):
     previous = serializers.URLField(allow_null=True)
     results = DatasetReviewStatusItemSerializer(many=True)
     summary = serializers.DictField(child=serializers.IntegerField())
+
+
+class ReviewImportSerializer(serializers.Serializer):
+    file = serializers.FileField(help_text="The workbook from the reviewer's “Download my reviews”.")
+    dry_run = serializers.BooleanField(default=False, help_text="Check the file without adding anything.")
+
+
+class ReviewImportSummarySerializer(serializers.Serializer):
+    task_id = serializers.IntegerField()
+    annotator = serializers.EmailField()
+    annotator_name = serializers.CharField()
+    exported_at = serializers.CharField(allow_null=True)
+    in_file = serializers.IntegerField()
+    added = serializers.IntegerField(help_text="Reviews added (or, in a dry run, that would be added).")
+    already_present = serializers.IntegerField()
+    dry_run = serializers.BooleanField()
+    file_sha256 = serializers.CharField(allow_null=True, help_text="Of the archived copy; null in a dry run.")
+
+
+class AcceptAgreedSerializer(serializers.Serializer):
+    rationale = serializers.CharField(max_length=10000, help_text="Recorded with every accepted decision.")
+    limit = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+class AcceptAgreedFailureSerializer(serializers.Serializer):
+    item_id = serializers.IntegerField()
+    error = serializers.CharField()
+
+
+class AcceptAgreedResultSerializer(serializers.Serializer):
+    accepted = serializers.IntegerField()
+    failed = AcceptAgreedFailureSerializer(many=True)
+    remaining = serializers.IntegerField(help_text="Agreed questions still without a final decision.")

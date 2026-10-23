@@ -51,6 +51,29 @@ export function applySuggestion(draft: DatasetReviewDraft, suggestion: ReviewSug
   };
 }
 
+/**
+ * Start the researcher's decision from one reviewer's labels. As with a suggestion, the two
+ * verification checks are left unticked: only the person deciding can say they made them.
+ */
+export function draftFromLabels(labels: Record<string, string | number | boolean>, payload?: AnnotationPayload): DatasetReviewDraft {
+  const base = initialDatasetReview(payload);
+  const text = (key: string, fallback: string) => (typeof labels[key] === "string" ? String(labels[key]) : fallback);
+  const flag = (key: string, fallback: boolean) => (typeof labels[key] === "boolean" ? Boolean(labels[key]) : fallback);
+  if (labels.decision === "reject") return { ...base, decision: "reject", rationale: text("rationale", "") };
+  return {
+    ...base,
+    decision: labels.decision === "approve" ? "approve" : "",
+    slice: typeof labels.slice === "string" ? (labels.slice as Slice) : base.slice,
+    is_answerable: flag("is_answerable", base.is_answerable),
+    has_false_premise: flag("has_false_premise", base.has_false_premise),
+    false_premise_statement: text("false_premise_statement", base.false_premise_statement),
+    gold_answer: text("gold_answer", base.gold_answer),
+    gold_option: text("gold_option", base.gold_option),
+    scope_max_chapter_id: labels.scope_max_chapter_id === undefined ? base.scope_max_chapter_id : String(labels.scope_max_chapter_id),
+    rationale: text("rationale", ""),
+  };
+}
+
 export function datasetReviewLabels(draft: DatasetReviewDraft): Record<string, string | number | boolean> | null {
   if (!draft.decision || !draft.rationale.trim()) return null;
   if (draft.decision === "reject") return { decision: "reject", rationale: draft.rationale.trim() };

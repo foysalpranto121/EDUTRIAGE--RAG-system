@@ -687,12 +687,52 @@ export interface DatasetReviewDecision {
   created_at: string;
 }
 
+/** agree/disagree: every review is in and the labels match (or not); waiting: reviews missing. */
+export type ReviewAgreement = "agree" | "disagree" | "waiting";
+export type ReviewStatusFilter = "all" | "agree" | "disagree" | "waiting" | "decided";
+
 export interface DatasetReviewStatus {
   count: number;
   next: string | null;
   previous: string | null;
-  results: { id: number; position: number; question: string; review_count: number; decision: DatasetReviewDecision | null }[];
-  summary: { pending: number; ready_for_adjudication: number; approved: number; rejected: number; total: number };
+  results: {
+    id: number;
+    position: number;
+    question: string;
+    review_count: number;
+    agreement?: ReviewAgreement;
+    /** Label fields the reviewers differ on. */
+    differences?: string[];
+    decision: DatasetReviewDecision | null;
+  }[];
+  summary: {
+    pending: number;
+    ready_for_adjudication: number;
+    agreed?: number;
+    disagreed?: number;
+    approved: number;
+    rejected: number;
+    total: number;
+  };
+}
+
+/** What importing a reviewer's workbook adds (or, in a dry run, would add). */
+export interface ReviewImportSummary {
+  task_id: number;
+  annotator: string;
+  annotator_name: string;
+  exported_at: string | null;
+  in_file: number;
+  added: number;
+  already_present: number;
+  dry_run: boolean;
+  file_sha256: string | null;
+}
+
+export interface AcceptAgreedResult {
+  accepted: number;
+  failed: { item_id: number; error: string }[];
+  remaining: number;
 }
 
 export interface DatasetItemReviews {

@@ -15,6 +15,7 @@ import { Table, TableContainer, TBody, TD, TH, THead, TR } from "@/components/ui
 import { formatNumber } from "@/lib/utils";
 import { BlindBadge, TaskTypeBadge } from "./shared";
 import DatasetReviewPanel from "./DatasetReviewPanel";
+import { DownloadComparisonButton, ImportReviewsDialog } from "./ReviewFiles";
 
 export default function TaskDetailPage() {
   const { taskId } = useParams();
@@ -51,12 +52,16 @@ export default function TaskDetailPage() {
         actions={
           <>
             {hasRole(user, ["researcher"]) && (
-              <Button asChild>
-                <Link to={`/research/annotation/${task.id}/progress`}>
-                  <Activity />
-                  Live progress
-                </Link>
-              </Button>
+              <>
+                <Button asChild>
+                  <Link to={`/research/annotation/${task.id}/progress`}>
+                    <Activity />
+                    Live progress
+                  </Link>
+                </Button>
+                <ImportReviewsDialog task={task} />
+                <DownloadComparisonButton taskId={task.id} />
+              </>
             )}
             <Button variant="secondary" asChild>
               <Link to={`/annotate/${task.id}`}>

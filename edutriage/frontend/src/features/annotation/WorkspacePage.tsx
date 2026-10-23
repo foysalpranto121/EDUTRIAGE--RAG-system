@@ -16,6 +16,7 @@ import { useHotkeys } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { BlindBadge, TaskTypeBadge } from "./shared";
 import DatasetReviewForm, { applySuggestion, datasetReviewLabels, initialDatasetReview } from "./DatasetReviewForm";
+import { DownloadMyReviewsButton } from "./ReviewFiles";
 import SuggestionPanel from "./SuggestionPanel";
 
 const TONE: Record<NonNullable<LabelOption["tone"]>, string> = {
@@ -208,6 +209,7 @@ export default function WorkspacePage() {
               </div>
             )}
           </div>
+          {task && !!next?.done && <DownloadMyReviewsButton taskId={task.id} size="sm" />}
           <Button variant="secondary" size="sm" onClick={() => setGuidelinesOpen(true)}>
             <BookOpen />
             Guidelines

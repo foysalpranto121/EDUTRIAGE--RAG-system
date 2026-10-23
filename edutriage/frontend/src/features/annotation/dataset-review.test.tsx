@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { AnnotationItem, AnnotationTask, DatasetItemReviews, DatasetReviewStatus } from "@/api/types";
@@ -191,15 +191,29 @@ describe("Dataset review workspace", () => {
   });
 });
 
-function adjudication(annotations: DatasetItemReviews["annotations"], decision: DatasetItemReviews["decision"] = null) {
+function adjudication(annotations: DatasetItemReviews["annotations"], decision: DatasetItemReviews["decision"] = null, differences: string[] = []) {
   const data: DatasetItemReviews = { item, annotations, decision, required_reviewers: 2 };
-  const status: DatasetReviewStatus = { count: 1, next: null, previous: null, results: [{ id: item.id, position: 1, question: item.payload.question, review_count: annotations.length, decision }], summary: { total: 1, pending: annotations.length < 2 ? 1 : 0, ready_for_adjudication: annotations.length >= 2 && !decision ? 1 : 0, approved: decision?.labels.decision === "approve" ? 1 : 0, rejected: decision?.labels.decision === "reject" ? 1 : 0 } };
+  const agreement = annotations.length < 2 ? "waiting" : differences.length ? "disagree" : "agree";
+  const open = annotations.length >= 2 && !decision;
+  const status: DatasetReviewStatus = {
+    count: 1, next: null, previous: null,
+    results: [{ id: item.id, position: 1, question: item.payload.question, review_count: annotations.length, agreement, differences, decision }],
+    summary: {
+      total: 1, pending: annotations.length < 2 ? 1 : 0, ready_for_adjudication: open ? 1 : 0,
+      agreed: open && agreement === "agree" ? 1 : 0, disagreed: open && agreement === "disagree" ? 1 : 0,
+      approved: decision?.labels.decision === "approve" ? 1 : 0, rejected: decision?.labels.decision === "reject" ? 1 : 0,
+    },
+  };
+  const filters: string[] = [];
   server.use(
-    http.get("*/api/v1/annotation-tasks/91/review-status/", () => HttpResponse.json(status)),
+    http.get("*/api/v1/annotation-tasks/91/review-status/", ({ request }) => {
+      filters.push(new URL(request.url).searchParams.get("filter") ?? "");
+      return HttpResponse.json(status);
+    }),
     http.get("*/api/v1/annotation-items/19/reviews/", () => HttpResponse.json(data)),
   );
   renderApp(<DatasetReviewPanel task={task} currentUserId={9} />);
-  return data;
+  return { data, filters };
 }
 
 const reviews: DatasetItemReviews["annotations"] = [1, 2].map((id) => ({ id, annotator: id, annotator_name: `Reviewer ${id}`, labels: { decision: "approve", slice: "S1", rationale: "Evidence checked." }, comment: "", created_at: "2026-10-22T00:00:00Z" }));
@@ -215,7 +229,7 @@ describe("Researcher dataset adjudication", () => {
 
   it("requires a separate explicit final decision and adjudication rationale", async () => {
     const user = userEvent.setup();
-    const data = adjudication(reviews);
+    const { data } = adjudication(reviews);
     let saved: Record<string, unknown> | null = null;
     server.use(http.post("*/api/v1/annotation-items/19/review-decision/", async ({ request }) => {
       saved = await request.json() as Record<string, unknown>;
@@ -233,6 +247,57 @@ describe("Researcher dataset adjudication", () => {
     expect(saved).toMatchObject({ labels: { decision: "approve", scope_verified: true }, rationale: "Both reviewers checked the same supported answer." });
     expect(await screen.findByText("Final decision recorded")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Record final researcher decision" })).not.toBeInTheDocument();
+  });
+
+  it("puts the reviews side by side, marks what differs and copies one reviewer's labels without the checks", async () => {
+    const user = userEvent.setup();
+    const full = { decision: "approve", slice: "S1", is_answerable: true, has_false_premise: false, false_premise_statement: "", gold_answer: "The Sun", gold_option: "A", scope_max_chapter_id: 71, evidence_verified: true, scope_verified: true, rationale: "The passage says so." };
+    adjudication(
+      [{ ...reviews[0], labels: full }, { ...reviews[1], labels: { ...full, slice: "S2", gold_answer: "Sunlight", gold_option: "", rationale: "Reflected light." } }],
+      null,
+      ["slice", "gold_answer", "gold_option"],
+    );
+    expect(await screen.findByText("Differ on: Slice, Gold answer, Gold option")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Where does the Moon/ }));
+    const table = await screen.findByRole("table", { name: "Reviews side by side" });
+    expect(within(table).getAllByText("differs")).toHaveLength(3);
+    expect(within(table).getByText("Sunlight")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Use Reviewer 2's labels" }));
+    expect(screen.getByLabelText("Review decision")).toHaveValue("approve");
+    expect(screen.getByLabelText("Research slice")).toHaveValue("S2");
+    expect(screen.getByLabelText("Reviewed gold answer")).toHaveValue("Sunlight");
+    expect(screen.getByLabelText(/I checked the evidence/)).not.toBeChecked();
+    expect(screen.getByLabelText(/I checked the learner scope/)).not.toBeChecked();
+  });
+
+  it("asks the server for the chosen filter", async () => {
+    const user = userEvent.setup();
+    const { filters } = adjudication(reviews);
+    await user.click(await screen.findByRole("radio", { name: /Disagree/ }));
+    await waitFor(() => expect(filters).toContain("disagree"));
+    expect(filters[0]).toBe("all");
+  });
+
+  it("accepts the agreed questions in batches with the researcher's own rationale", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const batches = [{ accepted: 50, failed: [], remaining: 10 }, { accepted: 10, failed: [], remaining: 0 }];
+    server.use(http.post("*/api/v1/annotation-tasks/91/accept-agreed/", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json(batches[bodies.length - 1]);
+    }));
+    adjudication(reviews);
+    await user.click(await screen.findByRole("button", { name: "Accept agreed (1)" }));
+    const rationale = screen.getByLabelText(/Your rationale/);
+    await user.clear(rationale);
+    await user.type(rationale, "Both reviewers agreed; I checked a sample.");
+    await user.click(screen.getByRole("button", { name: "Accept 1 question" }));
+    expect(await screen.findByText("60 accepted")).toBeInTheDocument();
+    expect(bodies).toEqual([
+      { rationale: "Both reviewers agreed; I checked a sample.", limit: 50 },
+      { rationale: "Both reviewers agreed; I checked a sample.", limit: 50 },
+    ]);
   });
 });
 
