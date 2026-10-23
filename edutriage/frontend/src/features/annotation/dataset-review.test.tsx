@@ -70,7 +70,7 @@ describe("Dataset review workspace", () => {
     expect(screen.getByText("Answers the question, per the model")).toBeInTheDocument();
     expect(screen.getByLabelText("Review decision")).toHaveValue("");
 
-    await user.click(screen.getByRole("button", { name: "Use this suggestion" }));
+    await user.click(screen.getByRole("button", { name: /Use this suggestion/ }));
 
     expect(screen.getByLabelText("Review decision")).toHaveValue("approve");
     expect(screen.getByLabelText("Research slice")).toHaveValue("S1");
@@ -83,6 +83,27 @@ describe("Dataset review workspace", () => {
     await user.click(screen.getByLabelText(/I checked the evidence/));
     await user.click(screen.getByLabelText(/I checked the learner scope/));
     expect(screen.getByRole("button", { name: "Save and next" })).toBeEnabled();
+  });
+
+  it("uses the suggestion with U and ticks both checks only when the reviewer presses V", async () => {
+    const user = userEvent.setup();
+    workspace({ item: suggested, done: 0, total: 1 });
+    await screen.findByRole("heading", { name: /Model suggestion/ });
+    await user.keyboard("u");
+    expect(screen.getByLabelText("Review decision")).toHaveValue("approve");
+    expect(screen.getByLabelText(/I checked the evidence/)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Save and next" })).toBeDisabled();
+    await user.keyboard("v");
+    expect(screen.getByLabelText(/I checked the evidence/)).toBeChecked();
+    expect(screen.getByLabelText(/I checked the learner scope/)).toBeChecked();
+    expect(screen.getByRole("button", { name: "Save and next" })).toBeEnabled();
+  });
+
+  it("says held questions wait for the researcher", async () => {
+    workspace({ item: null, done: 802, total: 1635, held_slices: ["S4"], held: 833 } as never);
+    expect(await screen.findByText("You've reviewed every open question")).toBeInTheDocument();
+    expect(screen.getByText(/833 S4 questions are on hold/)).toBeInTheDocument();
+    expect(screen.getByText(/S4 on hold \(833\)/)).toBeInTheDocument();
   });
 
   it("shows no suggestion panel when the item has none", async () => {

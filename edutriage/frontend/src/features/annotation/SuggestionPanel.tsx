@@ -2,7 +2,7 @@ import { BookOpen, Lightbulb } from "lucide-react";
 import type { ReviewAssistance } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/misc";
+import { Callout, Kbd } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 
 /**
@@ -26,6 +26,7 @@ export default function SuggestionPanel({ assistance, onUse }: { assistance: Rev
         </h2>
         <Button size="sm" variant="secondary" onClick={onUse}>
           Use this suggestion
+          <Kbd className="ml-1">U</Kbd>
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[13px]">

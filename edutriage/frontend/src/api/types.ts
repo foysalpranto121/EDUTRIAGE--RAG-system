@@ -658,6 +658,9 @@ export interface NextItem {
   item: AnnotationItem | null;
   done: number;
   total: number;
+  /** Dataset-review slices the researcher has put on hold; their questions are not offered. */
+  held_slices?: string[];
+  held?: number;
 }
 
 export interface AnnotationInput {

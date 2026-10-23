@@ -180,6 +180,16 @@ S3 reviewers confirm the statement is false per the textbook and correct the gol
 - **S4.** Lesson hold-out leaves most S4 questions answerable, because SciQ, OpenBookQA and the other TQA lessons cover the same science. Either hold out more (a larger `--held-out-fraction` or whole chapters: new normalization, corpus, indexes and campaign) or keep the small S4 slice and report it as a deviation with its wider confidence intervals.
 - **S2.** OpenBookQA stems assume visible choices. If the human audit confirms an error above 10%, re-prepare S2 as `--quota` strata (all 1,040 pool questions reviewed) or drop S2; `build_edurel_release` refuses otherwise.
 
+**Review queue.** `review_queue --task N` sets the order reviewers meet the questions in and holds slices; it never changes the hashed campaign protocol or a review, and a campaign with a hold cannot complete, so no release is built from it. Task 7's queue (23 October) puts the S2 audit first (it decides S2 soonest), then S3 test, the S1 audit, and S3 dev, calibration and train: 802 open questions. **S4 (833) is on hold** pending the S4 decision; the Review progress page lists the hold as a blocker. Release it with `--release S4` once S4 is decided. In the workspace, **U** copies the suggestion, **V** ticks both checks (the reviewer's own attestation, never set by the suggestion) and **Enter** saves.
+
+```powershell
+.\.venv\Scripts\python.exe manage.py review_queue --task 7 --first S2 --first S3:test --first S1 --first S3:dev --first S3:calibration --first S3:train --hold S4
+.\.venv\Scripts\python.exe manage.py review_queue --task 7                  # print the queue
+.\.venv\Scripts\python.exe manage.py review_queue --task 7 --release S4     # after the S4 decision
+```
+
+If S4 is redesigned on a new corpus, the new campaign's questions carry new snapshots, so task 7's S1–S3 reviews do not transfer by themselves; carrying them over (same record, same evidence) needs a reviewed tool, not a copy.
+
 **Far out-of-syllabus set.** `prepare_far_out_of_syllabus` took 100 short, self-contained non-science questions from 15 MMLU subjects (pinned `cais/mmlu` revision, MIT, hashes checked; seeded round-robin; `data/datasets/far-oos-v1-20261022`) and created draft **out-of-syllabus check task 5**. A far question enters the release only when at least two people independently label it "Out of syllabus".
 
 `--corpus-scope complete` (the default) freezes the whole source syllabus minus the held-out lessons and checks each chunk's hash-bound upstream provenance. `--corpus-scope approved-evidence` freezes only lessons behind approved questions: retrieval then has almost no distractors and out-of-syllabus partly means "unreviewed", so report it as a deviation if used.

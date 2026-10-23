@@ -19,6 +19,7 @@ from apps.accounts.models import User
 from apps.common.permissions import role_required
 
 from .models import Annotation, AnnotationItem, AnnotationTask, Assignment, DatasetReviewDecision
+from .review_queue import held_item_count, held_slices, without_held
 from .serializers import (
     AnnotationTaskSerializer,
     AnnotationTaskWriteSerializer,
@@ -42,7 +43,7 @@ def _next_item_payload(task: AnnotationTask, annotator) -> dict:
     )
     remaining = AnnotationItem.objects.filter(task=task).exclude(id__in=labelled_ids)
     if task.type == AnnotationTask.TaskType.DATASET_REVIEW:
-        remaining = remaining.filter(review_decision__isnull=True)
+        remaining = without_held(remaining.filter(review_decision__isnull=True), task)
 
     if task.blind:
         # Blind mode: a stable per-annotator shuffle.
@@ -59,7 +60,13 @@ def _next_item_payload(task: AnnotationTask, annotator) -> dict:
 
     total = task.items.count()
     done = Annotation.objects.filter(item__task=task, annotator=annotator).count()
-    return {"item": item, "done": done, "total": total}
+    return {
+        "item": item,
+        "done": done,
+        "total": total,
+        "held_slices": held_slices(task),
+        "held": held_item_count(task),
+    }
 
 
 class AnnotationTaskViewSet(

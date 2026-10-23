@@ -279,6 +279,8 @@ class NextItemSerializer(serializers.Serializer):
     item = AnnotationItemSerializer(allow_null=True)
     done = serializers.IntegerField()
     total = serializers.IntegerField()
+    held_slices = serializers.ListField(child=serializers.CharField())
+    held = serializers.IntegerField(help_text="Questions in held slices, not offered until released.")
 
 
 class DatasetReviewDecisionSerializer(serializers.ModelSerializer):

@@ -150,11 +150,23 @@ export default function WorkspacePage() {
     );
   }
 
+  function copySuggestion() {
+    const suggestion = item?.payload.assistance?.suggestion;
+    if (!suggestion) return;
+    setReview((draft) => applySuggestion(draft, suggestion));
+    toast("Suggestion copied into your review. Check it against the passages, then tick both checks (V).");
+  }
+
   const hotkeys: Record<string, () => void> = {
     Enter: () => save(false),
     g: () => setGuidelinesOpen(true),
   };
   if (!isReview) hotkeys.s = () => save(true);
+  if (isReview) {
+    hotkeys.u = copySuggestion;
+    // The reviewer's own attestation, as with the two checkboxes: never set by the suggestion.
+    hotkeys.v = () => setReview((draft) => ({ ...draft, evidence_verified: true, scope_verified: true }));
+  }
   if (schema?.kind === "choice") {
     for (const o of schema.options ?? []) hotkeys[o.shortcut] = () => setChoice(o.value);
   } else if (scales.length) {
@@ -191,6 +203,7 @@ export default function WorkspacePage() {
                 <Progress value={pct} className="max-w-xs" label="Task progress" />
                 <span className="tabular text-xs text-muted-foreground">
                   {next.done} of {next.total}
+                  {!!next.held && ` · ${next.held_slices?.join(", ")} on hold (${next.held})`}
                 </span>
               </div>
             )}
@@ -211,8 +224,12 @@ export default function WorkspacePage() {
         ) : !item ? (
           <EmptyState
             icon={PartyPopper}
-            title="You've finished this task"
-            description={`All ${next?.total ?? ""} items are labelled. Thank you.`}
+            title={next?.held ? "You've reviewed every open question" : "You've finished this task"}
+            description={
+              next?.held
+                ? `${next.held} ${next.held_slices?.join(", ")} questions are on hold until the researcher releases them. Thank you.`
+                : `All ${next?.total ?? ""} items are labelled. Thank you.`
+            }
             action={
               <Button asChild>
                 <Link to="/annotate">Back to my tasks</Link>
@@ -227,13 +244,7 @@ export default function WorkspacePage() {
                 <ItemView item={item} task={task} />
               </div>
               {isReview && item.payload.assistance && (
-                <SuggestionPanel
-                  assistance={item.payload.assistance}
-                  onUse={() => {
-                    setReview((draft) => applySuggestion(draft, item.payload.assistance!.suggestion));
-                    toast("Suggestion copied into your review. Check it against the passages, then tick both checks.");
-                  }}
-                />
+                <SuggestionPanel assistance={item.payload.assistance} onUse={copySuggestion} />
               )}
             </div>
             <aside className="grid content-start gap-4 lg:sticky lg:top-20 lg:self-start">
@@ -324,6 +335,9 @@ export default function WorkspacePage() {
                   </Button>
                 </div>
               </div>
+              {isReview && <p className="px-1 text-xs text-muted-foreground">
+                <Kbd>U</Kbd> use the suggestion · <Kbd>V</Kbd> tick both checks once you have made them · <Kbd>Enter</Kbd> save
+              </p>}
               {isReview && <p className="px-1 text-xs text-muted-foreground">Your independent review is one input. Two reviewers and a separate researcher adjudication are required before release.</p>}
               <p className="px-1 text-xs text-faint">Time is recorded per item to report annotation effort.</p>
             </aside>

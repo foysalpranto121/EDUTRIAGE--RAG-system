@@ -33,7 +33,7 @@ TASK_KEYS = {
 
 ITEM_KEYS = {"id", "task_id", "position", "payload"}
 
-NEXT_ITEM_KEYS = {"item", "done", "total"}
+NEXT_ITEM_KEYS = {"item", "done", "total", "held_slices", "held"}
 
 AGREEMENT_KEYS = {"metric", "value", "interpretation", "overlap_items", "label_distribution"}
 

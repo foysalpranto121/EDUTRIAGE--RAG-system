@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from .models import Annotation, AnnotationItem, AnnotationTask, Assignment, DatasetReviewDecision
 from .release_assembly import AUDITED_FIELDS, FAR_LABEL, _same, wilson_upper
+from .review_queue import queue_summary
 
 #: Below this many adjudicated audit items the running error rate is shown but not judged.
 AUDIT_MIN_FOR_STATUS = 10
@@ -181,6 +182,12 @@ def campaign_progress(task: AnnotationTask) -> dict:
         for row in body["audit"] or []:
             if row["state"] == "failed":
                 blockers.append(f"the {row['slice']} audit failed: review that slice in full")
+        queue = body["queue"] = queue_summary(task)
+        if queue["held_items"]:
+            held = ", ".join(queue["held_slices"])
+            blockers.append(
+                f"{held} on hold ({queue['held_items']} questions): release with review_queue --release"
+            )
         body["export_ready"] = not blockers
         body["blockers"] = blockers
     else:
