@@ -527,7 +527,9 @@ def _copy_sentences(text: str) -> set[str]:
     return sentences
 
 
-def _copies_of_held_out(evidence_by_id: dict[str, dict], held_out_ids: set[str]) -> tuple[dict[str, str], int]:
+def _copies_of_held_out(
+    evidence_by_id: dict[str, dict], held_out_ids: set[str]
+) -> tuple[dict[str, str], int]:
     """Evidence outside the held-out lessons that repeats held-out text, with the reason.
 
     Repeated to a fixed point: text held out because it copies a lesson is held-out
@@ -561,7 +563,8 @@ def _copies_of_held_out(evidence_by_id: dict[str, dict], held_out_ids: set[str])
                 found[identifier] = "shares_shingles_with_held_out_text"
         copies.update(found)
         for identifiers in topics.values():
-            if sum(identifier in copies for identifier in identifiers) / len(identifiers) >= COPY_LESSON_SHARE:
+            held = sum(identifier in copies for identifier in identifiers)
+            if held / len(identifiers) >= COPY_LESSON_SHARE:
                 for identifier in identifiers:
                     if identifier not in copies:
                         copies[identifier] = found[identifier] = "topic_of_a_tqa_lesson_mostly_held_out"

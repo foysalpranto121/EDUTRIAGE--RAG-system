@@ -40,7 +40,9 @@ Exit: the task "EduTriage nightly archive" exists (`Get-ScheduledTask "EduTriage
 
 ### Stage 1: review campaign, release, frozen corpus (team, then engineering)
 
-Runbook §2, "Human review campaign" and "Reviewed research release". Review tasks 5 and 6 with at least two annotators each plus a researcher adjudicating; watch the audit meter on the Review progress page. Then run `freeze_reviewed_corpus` → `build_edurel_release` → `import_edurel` → `build_semantic_index` for the frozen corpus.
+Runbook §2, "Human review campaign" and "Reviewed research release". Tasks 7 (1,635 questions) and 5 (100) are active with two reviewers each and a researcher adjudicating; reviewers see model-suggested labels and the closest learner-corpus passages (disclosed in the release). Watch the audit meter on the Review progress page. Then run `freeze_reviewed_corpus --task 7` → `build_edurel_release --task 7` → `import_edurel` → `build_semantic_index` for the frozen corpus.
+
+Task 7 replaces task 6: the schema-2 corpus still contained copies of the held-out S4 lessons (only 30 of 744 S4 candidates were clean), so schema 3 of the normalization holds the copies out too and corpus 7 / task 7 were rebuilt on it (runbook §2).
 
 Exit: research-ready gate boxes 1–2 in [research-preparation-status.md](research-preparation-status.md) are ticked, and the train, calibration (`platt_fit` / `gate_calibration`), dev and test dataset IDs are written down.
 
@@ -128,5 +130,6 @@ Exit: the paper-ready export succeeds, and every number in the paper's tables is
 - [x] Performance hot spots fixed (list and queue N+1, provenance kept off polled endpoints, compare page, run index)
 - [x] Laptop measurements on the health page (Phase 8 leftover)
 - [x] Stage 0 (22 Oct 2026): migration `tutor 0004` applied; "EduTriage nightly archive" registered (daily 02:30) and test-run through Task Scheduler (result 0, 16.9 MB dump); preflight with the research settings reports only the gaps stages 1–4 produce: frozen datasets, trained triage (full, generic), reliability calibrators (full, generic), B7 router, certified gates (EduTriage, B9)
-- [ ] Stage 1 — blocked on people: review tasks 5 and 6 are drafts with no assignments; the two annotator accounts are `@edutriage.dev` demo accounts, not reviewers
+- [x] Stage 1 set-up (23 Oct 2026): S4 copy leak fixed (schema 3, corpus 7, indexes built); review task 7 created and, with task 5, activated for two real reviewers plus a researcher adjudicator; model-suggested labels prepared for reviewers
+- [ ] Stage 1 review — people: set the three passwords, review tasks 7 and 5, adjudicate
 - [ ] Stages 2–10 (team and GPU), each after the one before

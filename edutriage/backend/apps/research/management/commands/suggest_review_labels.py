@@ -31,6 +31,7 @@ from edutriage_core.generation.errors import LLMError
 from apps.annotation.assistance import (
     GUIDELINE_NOTE,
     assistance_block,
+    corpus_searcher,
     extra_passages,
     item_prompt,
     store,
@@ -86,9 +87,10 @@ class Command(BaseCommand):
         return items[: options["limit"]] if options["limit"] else items
 
     def _export(self, items, options):
+        search = corpus_searcher()
         with options["export_prompts"].open("x", encoding="utf-8") as handle:
             for index, item in enumerate(items, start=1):
-                messages, passages = item_prompt(item, top_k=options["top_k"])
+                messages, passages = item_prompt(item, top_k=options["top_k"], search=search)
                 record = item.payload["public_review"]["record"]
                 row = {
                     "item_id": item.pk,
@@ -177,11 +179,12 @@ class Command(BaseCommand):
         self.stdout.write(f"Suggesting for {len(items)} questions with {model['name']} at {url}.")
         output = options["output"].open("x", encoding="utf-8") if options["output"] else None
         counts, decisions = Counter(), Counter()
+        search = corpus_searcher()
         started = time.perf_counter()
         try:
             for index, item in enumerate(items, start=1):
                 try:
-                    assistance = suggest(item, client, model, top_k=options["top_k"])
+                    assistance = suggest(item, client, model, top_k=options["top_k"], search=search)
                 except (LLMError, ValueError) as exc:
                     counts["errors"] += 1
                     self.stderr.write(f"  item {item.pk}: {getattr(exc, 'message', exc)}")

@@ -118,18 +118,18 @@ The reference export must contain at least eight distinct real cases covering sh
 
 Official public TQA text annotations, OpenBookQA and SciQ were downloaded with source manifests and license attribution. The TQA archive was read with byte ranges to avoid downloading the large image payload.
 
-The current normalization is **schema 2**, `data/datasets/normalized-public-v2-20261022` (manifest `9cc34f4b…`): **31,125 retained questions, 18,568 evidence passages and 17,191 quarantined questions**. Against schema 1 (`normalized-public-v1`, superseded) it:
+The current normalization is **schema 3**, `data/datasets/normalized-public-v3-20261023` (manifest `d52c9ec0…`): **30,220 retained questions, 18,568 evidence passages and 17,822 quarantined questions**. Schema 3 fixes the S4 slice. Under schema 2 (`normalized-public-v2-20261022`, superseded) SciQ support paragraphs and other TQA books still held copies of the "held-out" lessons: only 30 of 744 S4 review candidates had none of their lesson's sentences left in the corpus, so most S4 questions were answerable. Schema 3 holds out, with the seeded lessons, every evidence passage that shares a whole sentence (at least 60 normalized characters) or 30% of its 8-word shingles with held-out text, repeated to a fixed point (copies of copies; 5 rounds, 692 passages: SciQ 508, TQA 183, OpenBookQA 1), and a TQA lesson with half its topics held out this way leaves whole. A question whose evidence is all held out becomes an S4 candidate (`question_whose_evidence_copies_a_held_out_lesson`); one whose evidence is only partly held out is quarantined (`evidence_partly_held_out`, 1,726), because its answer may be gone. The manifest's `s4_leak_check` confirms no S4 candidate shares such a sentence with the remaining corpus (0 of 1,754). Against schema 1 (`normalized-public-v1`, superseded) schema 2 and 3:
 
 - keeps the **whole syllabus** as evidence: all 1,076 TQA lessons (5,001 topics), all 1,326 OpenBookQA book facts from `Data/Main/openbook.txt` and all SciQ support paragraphs, whether or not a question about them survives quarantine;
 - treats OpenBookQA's open book as one corpus that every official split shares by design (`shared_corpus_sources`), keeps its official splits and checks leakage per question. Schema 1 had quarantined 481 of 500 OpenBookQA test questions for sharing book facts;
 - rephrases TQA true/false statements as "Is it true that …?" (Yes/No) and matching definitions as 'What term means "…"?', keeping the upstream text, options and gold in metadata;
 - carries **provisional slice candidates** instead of a blanket S5: S1 (TQA, SciQ), S2 (OpenBookQA), S3 (template "Why is it that …?" questions over TQA statements whose upstream gold is *false*, with the correction "It is not true that …" as provisional gold) and S4 (the questions of a seeded 10% of TQA lessons held out of the corpus).
 
-Retained test-split candidates: S1 2,246 · S2 472 · S3 222 · S4 204 (targets 1,000 · 500 · 300 · 300 + 100 far). S3 is bounded by TQA's 257 verified-false test statements; S4 by the 10% hold-out (`--held-out-fraction` changes it, before any review). The far out-of-syllabus set is not built; supply it as a reviewed release file. Counts are preparation counts, not achieved quotas or results.
+Retained test-split candidates (schema 3): S1 2,090 · S2 471 · S3 192 · S4 293 (targets 1,000 · 500 · 300 · 300 + 100 far). S3 is bounded by TQA's 257 verified-false test statements, less those whose lesson is now partly held out (schema 2 had 222); S4 by the 10% hold-out plus the questions whose evidence copies it (`--held-out-fraction` changes it, before any review). The far out-of-syllabus set is not built; supply it as a reviewed release file. Counts are preparation counts, not achieved quotas or results.
 
 Unsupported diagram questions, missing/unresolved records, duplicate questions and source/evidence groups crossing official splits are quarantined. Official DEV/TEST membership is preserved; only original TRAIN groups supply reserved Platt/CRC calibration groups. Every row keeps `requires_slice_review=true`: upstream answer keys and template candidates do not establish curriculum answerability, premise correctness or EduRel taxonomy. Strict execution rejects unreviewed rows.
 
-The schema-2 import is `data/datasets/public-curriculum-v2-20261022`: draft corpus **6**, textbooks 9–11, 21,996 chunks and **437 held-out lesson records** (the 90 held-out TQA lessons, excluded from retrieval).
+The schema-3 import is `data/datasets/public-curriculum-v3-20261023`: draft corpus **7**, textbooks 12–14, 21,996 chunks and **1,129 held-out lesson records** (the 90 seeded TQA lessons and every copy of their text, excluded from retrieval); its retrieval and scope indexes are built. The schema-2 import (`public-curriculum-v2-20261022`, draft corpus 6) is superseded and its review task 6 is closed.
 
 For a fresh preparation directory, the repeatable workflow is:
 
@@ -148,11 +148,11 @@ The schema-1 import is retained under `data/datasets/public-curriculum-v1` (draf
 
 The review plan (decided 22 October 2026): every **S3 and S4** candidate is reviewed by two people and adjudicated, as the proposal requires. **S1/S2** keep their upstream answer keys in a fixed, seeded **release pool**; a seeded random **audit** of 100 questions per pool slice is reviewed the same way, and the pool is released only if each slice's audit error rate (rejected or corrected items) is at most 10%. `--quota` strata are reviewed in full, `--pool-quota` strata form the pool, and `--audit` sizes the audit sample; the pool and the audit are recorded in the campaign protocol.
 
-**Campaign task 6** ("EduRel v1 review: S3/S4 full + S1/S2 audit") was created as a draft with this design: 1,576 questions to review (S3 632, S4 744, audit 200) and a release pool of 3,097 S1/S2 questions. The exact command is:
+**Campaign task 7** ("EduRel v1 review (corpus 7): S3/S4 full + S1/S2 audit") has this design: 1,635 questions to review (S3 602, S4 833, audit 200) and the S1/S2 release pool. It is **active**, with two reviewers (annotator accounts) assigned to every question and a separate researcher account for adjudication; far out-of-syllabus task 5 is active with the same two reviewers. It replaces task 6 (closed), whose S4 candidates were answerable. The exact command is:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 `
-  --title "EduRel v1 review: S3/S4 full + S1/S2 audit" `
+.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v3-20261023 --normalized-bundle ..\data\datasets\normalized-public-v3-20261023 `
+  --title "EduRel v1 review (corpus 7): S3/S4 full + S1/S2 audit" `
   --quota S3:test=300 --quota S3:dev=95 --quota S3:calibration=75 --quota S3:train=240 `
   --quota S4:test=300 --quota S4:dev=125 --quota S4:calibration=105 --quota S4:train=310 `
   --pool-quota S1:test=1000 --pool-quota S1:dev=250 --pool-quota S1:calibration=210 --pool-quota S1:train=625 `
@@ -160,18 +160,25 @@ The review plan (decided 22 October 2026): every **S3 and S4** candidate is revi
   --audit S1=100 --audit S2=100
 ```
 
-To start it: create real reviewer accounts (role annotator) and a researcher account for adjudication, assign at least two reviewers on the task page (or `POST /annotation-tasks/6/assignments/`), and set the task active. S3 reviewers confirm the statement is false per the textbook and correct the gold; S4 reviewers confirm the remaining corpus cannot answer the question (use the corpus search page). When every item is adjudicated, freeze the corpus and build the release input:
+S3 reviewers confirm the statement is false per the textbook and correct the gold; S4 reviewers confirm the remaining corpus cannot answer the question (use the corpus search page). Reviewers may see a **model suggestion** per question: suggested labels and rationale plus the closest learner-corpus passages (`suggest_review_labels`, below). It is an aid, not a label; the form never ticks the two verification checks, and the release manifest discloses how many questions carried a suggestion and how many human reviews matched it. When every item is adjudicated, freeze the corpus and build the release input:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py freeze_reviewed_corpus --task 6 --name "EduRel reviewed corpus v1"
-.\.venv\Scripts\python.exe manage.py build_edurel_release --task 6 --bundle ..\data\datasets\public-curriculum-v2-20261022 --normalized-bundle ..\data\datasets\normalized-public-v2-20261022 `
+.\.venv\Scripts\python.exe manage.py freeze_reviewed_corpus --task 7 --name "EduRel reviewed corpus v1"
+.\.venv\Scripts\python.exe manage.py build_edurel_release --task 7 --bundle ..\data\datasets\public-curriculum-v3-20261023 --normalized-bundle ..\data\datasets\normalized-public-v3-20261023 `
   --far-file ..\data\datasets\far-oos-v1-20261022\far-oos-candidates.jsonl --far-task 5 --output-dir ..\data\datasets\edurel-release-input-v1
 .\.venv\Scripts\python.exe manage.py import_edurel --file ..\data\datasets\edurel-release-input-v1\release-input.jsonl --name "EduRel v1" --source EduRel `
-  --revision "review-task-6" --license-note "TQA CC-BY-SA-4.0; OpenBookQA Apache-2.0; SciQ CC-BY-NC-3.0; MMLU MIT" --output-dir ..\data\datasets\edurel-v1 --corpus FROZEN_CORPUS_ID
+  --revision "review-task-7" --license-note "TQA CC-BY-SA-4.0; OpenBookQA Apache-2.0; SciQ CC-BY-NC-3.0; MMLU MIT" --output-dir ..\data\datasets\edurel-v1 --corpus FROZEN_CORPUS_ID
 .\.venv\Scripts\python.exe manage.py build_semantic_index --corpus FROZEN_CORPUS_ID
 ```
 
 `build_edurel_release` refuses an incomplete campaign or an audit above `--max-audit-error`; it never approves anything. Check the license note against each source's actual license before importing.
+
+**Review suggestions.** `suggest_review_labels --task 7` stores, beside each question's hashed review snapshot, the closest learner-corpus passages and a suggested decision, labels and rationale. A served local model can answer directly (`--judge` for the 7B judge), or the exact prompts are exported (`--export-prompts`) for an outside model whose answers are imported (`--import-suggestions --prompts --model-name`) after schema validation; an import may attach up to five more learner-corpus passages per question (`extra_chunk_ids`, never held-out text). A question a reviewer has already labelled is never changed. Task 7's suggestions were written by Claude Opus 5.5 (`--model-name claude-opus-5-5`) because the local 3B generator's suggestions were too often wrong (pilot of 10, `data/evaluation/review-suggestion-pilot-3b-20261023.jsonl`); the paper must state that reviewers saw model-suggested labels, and report the agreement figure from the release manifest's `model_assistance`.
+
+**Suggestion outcome (task 7, 23 October).** All 1,635 questions carry a suggestion (`data/evaluation/review-suggestions/task7-claude-opus-5-5.jsonl`, prompts `review-prompts-task7-b-20261023.jsonl`); no human label exists yet. Suggested approvals by candidate slice: S1 93 of 100, S2 51 of 100, S3 561 of 602, S4 76 of 833. Rejections: answerable from the learner corpus 574 (S4), needs the hidden answer choices 202 (the tutor runs with `GENERATION_SHOW_ANSWER_OPTIONS=false`), unnatural or malformed 18, premise not checkable 15, other 45. An S1/S2 upstream gold is kept verbatim unless a fair grader would reject it as an answer to the open question (for example "all of the above"), because the audit counts any gold change as an upstream error; 3 audit golds are corrected. If the reviewers confirmed every suggestion, the S1 audit error would be 10.0% (passes, no margin) and the S2 audit error 49% (refused), and S4 would hold 33 test, 14 dev, 8 calibration and 21 train questions against quotas of 300 · 125 · 105 · 310. Two decisions follow, best taken before the review starts:
+
+- **S4.** Lesson hold-out leaves most S4 questions answerable, because SciQ, OpenBookQA and the other TQA lessons cover the same science. Either hold out more (a larger `--held-out-fraction` or whole chapters: new normalization, corpus, indexes and campaign) or keep the small S4 slice and report it as a deviation with its wider confidence intervals.
+- **S2.** OpenBookQA stems assume visible choices. If the human audit confirms an error above 10%, re-prepare S2 as `--quota` strata (all 1,040 pool questions reviewed) or drop S2; `build_edurel_release` refuses otherwise.
 
 **Far out-of-syllabus set.** `prepare_far_out_of_syllabus` took 100 short, self-contained non-science questions from 15 MMLU subjects (pinned `cais/mmlu` revision, MIT, hashes checked; seeded round-robin; `data/datasets/far-oos-v1-20261022`) and created draft **out-of-syllabus check task 5**. A far question enters the release only when at least two people independently label it "Out of syllabus".
 

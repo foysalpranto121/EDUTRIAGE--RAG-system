@@ -89,11 +89,41 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def learner_passages(corpus_id: int, question: str, top_k: int) -> list[dict]:
+def corpus_searcher():
+    """``search_corpus`` with each corpus loaded once.
+
+    ``search_corpus`` reloads and fingerprints every document of the corpus on
+    each call (seconds for 22,000 chunks); a command that searches hundreds of
+    questions in one unchanging draft corpus keeps one retriever per corpus.
+    """
+    from django.conf import settings
+
+    from apps.curriculum.retrieval import corpus_documents, get_retriever
+
+    retrievers: dict[int, object] = {}
+
+    def search(corpus_id: int, query: str, top_k: int = 10) -> list[tuple[int, float]]:
+        if corpus_id not in retrievers:
+            documents = corpus_documents(corpus_id)
+            retrievers[corpus_id] = get_retriever(corpus_id, documents) if documents else None
+        retriever = retrievers[corpus_id]
+        if retriever is None:
+            return []
+        return retriever.search(
+            query,
+            top_k=top_k,
+            bm25_weight=getattr(settings, "SEARCH_BM25_WEIGHT", 0.5),
+            dense_weight=getattr(settings, "SEARCH_DENSE_WEIGHT", 0.5),
+        )
+
+    return search
+
+
+def learner_passages(corpus_id: int, question: str, top_k: int, search=None) -> list[dict]:
     """The closest chunks of the learner corpus (held-out lessons are not in it)."""
     from apps.curriculum.retrieval import search_corpus
 
-    hits = search_corpus(corpus_id, question, top_k=top_k)
+    hits = (search or search_corpus)(corpus_id, question, top_k=top_k)
     chunks = Chunk.objects.select_related("lesson__chapter__textbook").in_bulk(
         [chunk_id for chunk_id, _ in hits]
     )
@@ -245,17 +275,17 @@ def assistance_block(suggestion: dict, passages: list[dict], model: dict, *, lat
     }
 
 
-def item_prompt(item: AnnotationItem, *, top_k: int) -> tuple[list[dict], list[dict]]:
+def item_prompt(item: AnnotationItem, *, top_k: int, search=None) -> tuple[list[dict], list[dict]]:
     """The messages a model sees for one item, and the learner passages they quote."""
     snapshot = item.payload["public_review"]
     question = snapshot["record"].get("question") or item.payload.get("question", "")
-    passages = learner_passages(snapshot["corpus_version_id"], question, top_k)
+    passages = learner_passages(snapshot["corpus_version_id"], question, top_k, search)
     return build_messages(item.payload, passages), passages
 
 
-def suggest(item: AnnotationItem, client, model: dict, *, top_k: int) -> dict:
+def suggest(item: AnnotationItem, client, model: dict, *, top_k: int, search=None) -> dict:
     """Compute one item's assistance block with a served model (does not save it)."""
-    messages, passages = item_prompt(item, top_k=top_k)
+    messages, passages = item_prompt(item, top_k=top_k, search=search)
     started = time.perf_counter()
     completion = client.chat(messages, json_schema=SUGGESTION_SCHEMA, max_tokens=400, logprobs=False)
     latency_ms = round((time.perf_counter() - started) * 1000)
@@ -286,17 +316,22 @@ def _labels_match(labels: dict, suggestion: dict) -> bool:
     )
 
 
+def _model_label(model: dict) -> str:
+    """The model's name, with its local weights file when it was served here."""
+    path = model.get("model_path")
+    return (
+        f"{model['name']} ({path})"
+        if path
+        else f"{model['name']} ({model.get('server') or 'unknown server'})"
+    )
+
+
 def assistance_summary(task) -> dict:
     """What the release discloses: who saw suggestions, from which model, and agreement with them."""
     items = list(task.items.prefetch_related("annotations").order_by("pk"))
     assisted = [item for item in items if isinstance((item.payload or {}).get("assistance"), dict)]
     reviews = [(item, annotation) for item in assisted for annotation in item.annotations.all()]
-    models = sorted(
-        {
-            "{name} ({model_path})".format(**{"model_path": None, **item.payload["assistance"]["model"]})
-            for item in assisted
-        }
-    )
+    models = sorted({_model_label(item.payload["assistance"]["model"]) for item in assisted})
     return {
         "items": len(items),
         "items_with_suggestion": len(assisted),
