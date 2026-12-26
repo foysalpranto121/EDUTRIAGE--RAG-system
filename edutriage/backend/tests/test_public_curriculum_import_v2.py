@@ -1,7 +1,10 @@
 """Schema-2 bundles import with a shared open book and the S4 hold-outs."""
 
+import json
+
 import pytest
 from edutriage_core.datasets.normalize_public import normalize_public_sources
+from edutriage_core.datasets.release import canonical_bytes, sha256
 
 from apps.annotation.review_preparation import verify_imported_public_bundle
 from apps.curriculum.models import CorpusVersion, Lesson
@@ -136,3 +139,120 @@ def test_a_pool_needs_an_audit_and_disjoint_strata(tmp_path):
             pool_quotas={"S1:train": 3},
             audit={"S1": 1},
         )
+
+
+def write_screening(path, linked, outcomes, **changes):
+    """A screening file for a linked bundle; ``outcomes`` maps external ids to ``keep`` or a reason."""
+    questions = {row["external_id"]: row for row in read_jsonl(linked / "linked-questions.jsonl")}
+    value = {
+        "kind": "release_pool_screening_v1",
+        "model": "fixture-model",
+        "created_on": "2026-12-27",
+        "linked_questions_sha256": sha256((linked / "linked-questions.jsonl").read_bytes()),
+        "reasons": {"choices": "Needs the answer choices.", "many": "More than one right answer."},
+        "decisions": [
+            {
+                "source": questions[key]["source"],
+                "external_id": key,
+                "question": questions[key]["question"],
+                "outcome": outcome,
+            }
+            for key, outcome in outcomes.items()
+        ],
+    }
+    path.write_text(json.dumps({**value, **changes}), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def screened_pool(tmp_path):
+    """Dry-run campaigns with an S1:train pool of two, and its candidates in draw order."""
+    from apps.annotation.review_preparation import prepare_dataset_review
+
+    (bundle, _), linked = make_bundle(tmp_path), tmp_path / "linked"
+    import_public_curriculum(bundle, linked, prefix="fixture-public-v2-screening")
+
+    def prepare(**options):
+        return prepare_dataset_review(
+            linked,
+            normalized_directory=bundle,
+            dry_run=True,
+            quotas={"S2:test": 1},
+            pool_quotas={"S1:train": 2},
+            audit={"S1": 1},
+            **options,
+        )
+
+    def screen(outcomes, **changes):
+        return write_screening(tmp_path / "screening.json", linked, outcomes, **changes)
+
+    drawn = sorted(
+        (
+            row
+            for row in read_jsonl(linked / "linked-questions.jsonl")
+            if (row["slice"], row["split"]) == ("S1", "train")
+        ),
+        key=lambda row: sha256(canonical_bytes([42, row["source"], row["external_id"]])),
+    )
+    return prepare, screen, [row["external_id"] for row in drawn]
+
+
+def test_a_screened_pool_passes_over_removed_candidates_before_the_audit(screened_pool):
+    prepare, screen, order = screened_pool
+    path = screen({order[0]: "choices", order[1]: "keep", order[2]: "many", order[3]: "keep"})
+    plain, result = prepare(), prepare(screening=path)
+    pool = result["review_protocol"]["release_pool"]
+    kept = {order[1], order[3]}
+    assert {external_id for _, external_id in pool["record_keys"]} == kept
+    assert {external_id for _, external_id in pool["audit_record_keys"]} <= kept
+    assert result["selected_by_stratum"] == plain["selected_by_stratum"] == {"S1:train": 1, "S2:test": 1}
+    assert result["quota_shortfalls"] == {}
+    # The protocol says who read what, so a release and the paper can report it.
+    assert pool["screening"] == {
+        "kind": "release_pool_screening_v1",
+        "file_sha256": sha256(path.read_bytes()),
+        "model": "fixture-model",
+        "created_on": "2026-12-27",
+        "reasons": {"choices": "Needs the answer choices.", "many": "More than one right answer."},
+        "candidates": {"S1:train": {"read": 4, "kept": 2, "removed": {"choices": 1, "many": 1}}},
+    }
+    assert "with_screened_audited_release_pool" in result["review_protocol"]["selection_method"]
+    unscreened = plain["review_protocol"]
+    assert {external_id for _, external_id in unscreened["release_pool"]["record_keys"]} == set(order[:2])
+    assert "screening" not in unscreened["release_pool"] and "screened" not in unscreened["selection_method"]
+
+
+def test_a_screened_stratum_reports_what_is_left_of_its_quota(screened_pool):
+    prepare, screen, order = screened_pool
+    path = screen({**dict.fromkeys(order, "choices"), order[-1]: "keep"})
+    result = prepare(screening=path)
+    assert result["quota_shortfalls"] == {"S1:train": {"quota": 2, "available": len(order), "kept": 1}}
+    assert result["release_pool_by_stratum"] == {"S1:train": 1}
+
+
+def test_a_screening_must_match_the_questions_it_is_used_on(screened_pool):
+    prepare, screen, order = screened_pool
+    kept = dict.fromkeys(order[:2], "keep")
+    with pytest.raises(ValueError, match="read more S1:train candidates"):
+        prepare(screening=screen({order[0]: "keep"}))
+    with pytest.raises(ValueError, match="different linked bundle"):
+        prepare(screening=screen(kept, linked_questions_sha256="0" * 64))
+    with pytest.raises(ValueError, match="has the kind"):
+        prepare(screening=screen(kept, kind="something_else"))
+    with pytest.raises(ValueError, match="names its model"):
+        prepare(screening=screen(kept, model=""))
+    with pytest.raises(ValueError, match="unknown screening outcome 'maybe'"):
+        prepare(screening=screen({**kept, order[0]: "maybe"}))
+    decisions = json.loads(screen(kept).read_text(encoding="utf-8"))["decisions"]
+    with pytest.raises(ValueError, match="screened twice"):
+        prepare(screening=screen(kept, decisions=decisions + decisions[:1]))
+    changed = [{**decisions[0], "question": "Another question?"}, *decisions[1:]]
+    with pytest.raises(ValueError, match="read a different question"):
+        prepare(screening=screen(kept, decisions=changed))
+
+
+def test_a_screening_needs_a_release_pool(tmp_path):
+    from apps.annotation.review_preparation import prepare_dataset_review
+
+    with pytest.raises(ValueError, match="needs a release pool"):
+        prepare_dataset_review(tmp_path, dry_run=True, quotas={"S1:train": 1}, screening=tmp_path / "s.json")

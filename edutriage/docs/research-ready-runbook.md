@@ -178,7 +178,7 @@ S3 reviewers confirm the statement is false per the textbook and correct the gol
 **Suggestion outcome (task 7, 23 October).** All 1,635 questions carry a suggestion (`data/evaluation/review-suggestions/task7-claude-opus-5-5.jsonl`, prompts `review-prompts-task7-b-20261023.jsonl`); no human label exists yet. Suggested approvals by candidate slice: S1 93 of 100, S2 51 of 100, S3 561 of 602, S4 76 of 833. Rejections: answerable from the learner corpus 574 (S4), needs the hidden answer choices 202 (the tutor runs with `GENERATION_SHOW_ANSWER_OPTIONS=false`), unnatural or malformed 18, premise not checkable 15, other 45. An S1/S2 upstream gold is kept verbatim unless a fair grader would reject it as an answer to the open question (for example "all of the above"), because the audit counts any gold change as an upstream error; 3 audit golds are corrected. If the reviewers confirmed every suggestion, the S1 audit error would be 10.0% (passes, no margin) and the S2 audit error 49% (refused), and S4 would hold 33 test, 14 dev, 8 calibration and 21 train questions against quotas of 300 · 125 · 105 · 310. Two decisions follow, best taken before the review starts:
 
 - **S4.** Lesson hold-out leaves most S4 questions answerable, because SciQ, OpenBookQA and the other TQA lessons cover the same science. **Decided 26 December 2026: whole topics are held out instead** (Schema 4, below).
-- **S2.** OpenBookQA stems assume visible choices. If the human audit confirms an error above 10%, re-prepare S2 as `--quota` strata (all 1,040 pool questions reviewed) or drop S2; `build_edurel_release` refuses otherwise.
+- **S2.** OpenBookQA stems assume visible choices. If the human audit confirms an error above 10%, re-prepare S2 as `--quota` strata (all 1,040 pool questions reviewed) or drop S2; `build_edurel_release` refuses otherwise. **Decided 27 December 2026: the pool is screened before the audit** (Screened S1/S2 pool, below).
 
 **Schema 4: whole topics held out (26 December 2026).** `normalize_public_sources --held-out-topics all` removes every passage, in all three sources, that names one of 12 topics (`HELD_OUT_TOPICS`: fungi, protists, reptiles and dinosaurs, viruses, earthquakes, volcanoes, minerals, the Moon, outer planets, magnetism, electric circuits, nuclear physics). The manifest records the word patterns and confirms that no remaining passage names a topic.
 
@@ -192,9 +192,43 @@ S3 reviewers confirm the statement is false per the textbook and correct the gol
 .\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v4-20261226 --output-dir ..\data\datasets\public-curriculum-v4-20261226 --prefix "Public Sources v4 20261226"
 ```
 
-The import is draft corpus **8** (3,352 held-out lesson records). **Task 8** ("EduRel v1 review (corpus 8): S3/S4 full + S1/S2 audit") was prepared with task 7's quotas and the two new bundle paths, and is a **draft** with no reviewers. Its queue starts with the S2 audit, then S4 test and S3 test. Use task 8 and the v4 paths in the freeze and release commands above.
+The import is draft corpus **8** (3,352 held-out lesson records). Its first campaign, task 8, is closed and replaced by **task 9** (below). Use task 9 and the v4 paths in the freeze and release commands above.
 
-**Online review site (26 December 2026).** Reviewers can work in a browser at https://edutriage-review.netlify.app with a personal link and nothing to install. The researcher adds reviewers and downloads their reviews on its admin page, then imports them with `import_online_reviews`, which runs the same checks as the Excel route below. It serves tasks 8 and 5, without model suggestions. Setup and import steps: [`../review-site/README.md`](../review-site/README.md).
+**Screened S1/S2 pool (27 December 2026).** The S2 audit was set to fail and the S1 audit to land on the limit ("Suggestion outcome", above), mostly because questions need answer choices the tutor never shows. An AI model (Claude Opus 5.6) therefore read the S1/S2 candidates in the seeded draw order, and only the questions it kept can enter the release pool. The audit sample is drawn from that pool afterwards, so the human audit still decides alone whether S1 and S2 are released.
+
+- **Rule.** Keep a question only if it says by itself what is asked, has one clear answer, and its stored answer is right and supported by its own passage. An S2 question must also need a second fact.
+- **Result.** 2,085 S1 and 594 S2 questions are kept; 558 and 2,654 are removed (table below).
+- **Shortfall.** Every S2 test and dev candidate was read, so the present sources hold no more. A score on 95 questions has a 95% margin of up to about ±10 points. More S2 test questions need another two-fact source.
+- **Check.** A second AI reading of a separate random sample (40 S1, 120 S2) found no clearly bad question and about five oddly worded ones. This is an AI estimate, not a human label.
+- **Do not touch the audit sample.** Reading, correcting or re-screening it before the reviewers would bias the audit. If a slice still fails, do not remove the failed questions and audit again: review that slice in full (`--quota`) or drop it.
+- **Report it.** The paper must say that an AI model screened the S1/S2 questions before the human audit, and give the share removed. The release manifest carries the numbers (`pool_screening`). S1/S2 results then describe questions that are clear without choices, not the source datasets as a whole.
+
+| Slice and split | Read | Kept | Needs the choices | Several right answers | Wrong or unsupported answer | Damaged text or needs a figure | One fact is enough |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S1 test | 1,353 | 1,000 | 124 | 108 | 68 | 53 | – |
+| S1 dev | 313 | 250 | 32 | 13 | 11 | 7 | – |
+| S1 calibration | 242 | 210 | 8 | 9 | 10 | 5 | – |
+| S1 train | 735 | 625 | 35 | 32 | 31 | 12 | – |
+| S2 test | 428 | **95** (of 500) | 63 | 184 | 15 | 6 | 65 |
+| S2 dev | 441 | **84** (of 125) | 49 | 243 | 7 | 10 | 48 |
+| S2 calibration | 689 | 105 | 98 | 368 | 23 | 32 | 63 |
+| S2 train | 1,690 | 310 | 260 | 782 | 39 | 47 | 252 |
+
+The decisions are in `data/evaluation/pool-screening/s1-s2-claude-opus-5-6-20261227.json` (one per question); the campaign protocol stores the file's hash. `--screening` refuses a candidate without a decision, or one whose question text has changed.
+
+```powershell
+.\.venv\Scripts\python.exe manage.py prepare_dataset_review --bundle ..\data\datasets\public-curriculum-v4-20261226 --normalized-bundle ..\data\datasets\normalized-public-v4-20261226 `
+  --title "EduRel v1 review (corpus 8, screened pool): S3/S4 full + S1/S2 audit" `
+  --quota S3:test=300 --quota S3:dev=95 --quota S3:calibration=75 --quota S3:train=240 `
+  --quota S4:test=300 --quota S4:dev=125 --quota S4:calibration=105 --quota S4:train=310 `
+  --pool-quota S1:test=1000 --pool-quota S1:dev=250 --pool-quota S1:calibration=210 --pool-quota S1:train=625 `
+  --pool-quota S2:test=500 --pool-quota S2:dev=125 --pool-quota S2:calibration=105 --pool-quota S2:train=310 `
+  --audit S1=100 --audit S2=100 --screening ..\data\evaluation\pool-screening\s1-s2-claude-opus-5-6-20261227.json
+```
+
+**Task 9** ("EduRel v1 review (corpus 8, screened pool): S3/S4 full + S1/S2 audit") is a **draft** with no reviewers: 1,531 questions (S3 607, S4 724, audit 200). Its S3 and S4 questions are the same as task 8's. Its queue starts with the S2 audit, then S4 test, S3 test and the S1 audit.
+
+**Online review site (26 December 2026).** Reviewers can work in a browser at https://edutriage-review.netlify.app with a personal link and nothing to install. The researcher adds reviewers and downloads their reviews on its admin page, then imports them with `import_online_reviews`, which runs the same checks as the Excel route below. It serves tasks 9 and 5, without model suggestions. Setup and import steps: [`../review-site/README.md`](../review-site/README.md).
 
 **Reviewers on their own laptops.** Each reviewer restores a copy of the database (`backup_db.ps1`, then `restore_db.ps1`), reviews there and sends a colour-coded workbook from **Download my reviews**; the researcher adds it with **Import reviewer file** on the task page (or `import_reviews`), which checks every review against the main database and adds all or none. The task page then compares the two reviews of each question (Agree/Disagree lists, a side-by-side view, a comparison workbook with per-label agreement and Cohen's κ) and **Accept agreed** records a final decision for each question both reviewers labelled the same, through the same independent-adjudication checks. Step by step: [`two-laptop-review.md`](two-laptop-review.md).
 

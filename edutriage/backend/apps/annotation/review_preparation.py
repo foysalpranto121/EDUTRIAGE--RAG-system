@@ -17,6 +17,7 @@ from apps.curriculum.models import Chapter, Chunk, CorpusVersion
 from apps.curriculum.public_import import evidence_belongs_to, shared_corpus_sources, verify_normalized_bundle
 
 from .models import AnnotationItem, AnnotationTask, Assignment
+from .pool_screening import PoolScreening
 
 REVIEW_TYPE = "dataset_review"
 LINK_FILES = {"linked-questions.jsonl", "evidence-db-map.jsonl"}
@@ -255,6 +256,7 @@ def prepare_dataset_review(
     quotas=None,
     pool_quotas=None,
     audit=None,
+    screening=None,
 ) -> dict:
     """Create a dataset-review campaign over imported public questions.
 
@@ -269,6 +271,10 @@ def prepare_dataset_review(
     count) puts a seeded random sample of that pool into the campaign.  The
     pool and the audit sample are recorded in the protocol, so a release
     built later can prove the audit was drawn from exactly what it releases.
+
+    ``screening`` is a file with a keep/remove outcome for each pool candidate
+    (see ``pool_screening``).  Removed candidates are passed over before the
+    audit sample is drawn; the other strata are untouched.
     """
     if type(seed) is not int or (limit is not None and (type(limit) is not int or limit < 1)):
         raise ValueError("Use an integer seed and a positive optional limit")
@@ -284,6 +290,8 @@ def prepare_dataset_review(
         raise ValueError("Audit sizes look like S1=100 and must name a slice of the pool")
     if pool_quotas and (limit is not None or not audit or set(audit) != pool_slices):
         raise ValueError("A release pool needs an audit size for each pool slice and no --limit")
+    if screening is not None and not pool_quotas:
+        raise ValueError("A pool screening needs a release pool")
     users = _annotators(annotator_emails)
     if activate and len(users) < 2:
         raise ValueError("Activating dataset review requires at least two distinct active reviewers")
@@ -299,17 +307,22 @@ def prepare_dataset_review(
             row["external_id"],
         ),
     )
-    available, pool, audited = {}, [], []
+    screened = None
+    if screening is not None:
+        screened = PoolScreening(screening, manifest["files"]["linked-questions.jsonl"]["sha256"])
+    available, taken, pool, audited = Counter(), Counter(), [], []
     all_quotas = {**quotas, **pool_quotas}
     if all_quotas:
-        taken = defaultdict(int)
         stratified = []
         for row in records:
             key = f"{row.get('slice')}:{row.get('split')}"
-            available[key] = available.get(key, 0) + 1
-            if taken[key] < all_quotas.get(key, 0):
-                taken[key] += 1
-                (pool if key in pool_quotas else stratified).append(row)
+            available[key] += 1
+            if taken[key] >= all_quotas.get(key, 0):
+                continue
+            if key in pool_quotas and screened and not screened.keeps(row):
+                continue
+            taken[key] += 1
+            (pool if key in pool_quotas else stratified).append(row)
         for slice_, size in sorted(audit.items()):
             candidates = sorted(
                 (row for row in pool if row.get("slice") == slice_),
@@ -335,7 +348,9 @@ def prepare_dataset_review(
         "limit": limit,
         "selection_sha256": selection_hash,
         "selection_method": (
-            "sha256_seed_stratified_quota_with_audited_release_pool_v1"
+            "sha256_seed_stratified_quota_with_screened_audited_release_pool_v1"
+            if screened
+            else "sha256_seed_stratified_quota_with_audited_release_pool_v1"
             if pool_quotas
             else "sha256_seed_stratified_slice_split_quota_v1"
             if quotas
@@ -353,6 +368,8 @@ def prepare_dataset_review(
             "audit_record_keys": sorted([row["source"], row["external_id"]] for row in audited),
             "selection_sha256": sha256(canonical_bytes([sha256(canonical_bytes(row)) for row in pool])),
         }
+        if screened:
+            protocol["release_pool"]["screening"] = screened.record()
     protocol["campaign_sha256"] = sha256(canonical_bytes(protocol))
     title = (
         title or f"Public dataset review {manifest['manifest_sha256'][:12]} ({limit or 'all'}, seed {seed})"
@@ -374,9 +391,10 @@ def prepare_dataset_review(
             sorted(Counter(f"{row.get('slice')}:{row.get('split')}" for row in records).items())
         ),
         "quota_shortfalls": {
-            key: {"quota": count, "available": available.get(key, 0)}
+            key: {"quota": count, "available": available[key]}
+            | ({"kept": taken[key]} if screened and key in pool_quotas else {})
             for key, count in sorted(all_quotas.items())
-            if available.get(key, 0) < count
+            if taken[key] < count
         },
         "release_pool_count": len(pool),
         "release_pool_by_stratum": dict(

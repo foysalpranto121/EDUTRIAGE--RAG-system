@@ -16,11 +16,11 @@ The admin key is the Netlify secret `REVIEW_ADMIN_KEY`; the researcher's copy is
 From `edutriage/backend`, then from `edutriage/review-site`:
 
 ```bash
-.venv/Scripts/python manage.py export_review_site --task "8=Main questions" --task "5=Other subjects" --output-dir ../data/review-site/v1-20261226
+.venv/Scripts/python manage.py export_review_site --task "9=Main questions" --task "5=Other subjects" --output-dir ../data/review-site/v2-20261227
 
-DATA=../data/review-site/v1-20261226
+DATA=../data/review-site/v2-20261227
 netlify blobs:set review-content corpus --input $DATA/corpus.json --force
-netlify blobs:set review-content items/8 --input $DATA/items-8.json --force
+netlify blobs:set review-content items/9 --input $DATA/items-9.json --force
 netlify blobs:set review-content items/5 --input $DATA/items-5.json --force
 netlify blobs:set review-content tasks --input $DATA/tasks.json --force
 netlify deploy --prod
@@ -31,7 +31,7 @@ Running copies of the site keep the questions in memory, so deploy again after c
 ## Bring reviews back
 
 1. On the admin page, use **Download reviews** for each reviewer and list.
-2. The review task must be active in the main database (task 8 starts as a draft).
+2. The review task must be active in the main database (task 9 starts as a draft).
 3. From `edutriage/backend`, check the file, then import it:
 
 ```bash

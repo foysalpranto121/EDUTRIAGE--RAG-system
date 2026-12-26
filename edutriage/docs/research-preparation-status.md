@@ -1,8 +1,10 @@
-# Research preparation status — 26 December 2026 (fifth update)
+# Research preparation status — 27 December 2026 (sixth update)
+
+**Sixth update (27 December).** The S1/S2 release pool is now screened. An AI model read the candidates in draw order and removed those that need the hidden answer choices, have several right answers, or have a wrong or unsupported answer (runbook §2, "Screened S1/S2 pool"). The result is **task 9** (draft, 1,531 questions: S3 607, S4 724, S1/S2 audit 200), which replaces task 8 (closed). The S2 test set shrinks to 95 questions (planned: 500), so its results will be less exact. Reviewers now work online: https://edutriage-review.netlify.app serves tasks 9 and 5. No reviewer has been added yet, and the audit has not started.
 
 **Fifth update (26 December).** S4 is redesigned: schema 4 holds out 12 whole topics (every passage of every source that names one) instead of a random 10% of lessons (runbook §2, "Schema 4"). New bundle `normalized-public-v4-20261226`, draft corpus **8**, and draft review **task 8** (1,531 questions: S3 607, S4 724, S1/S2 audit 200). S4 test candidates are 184 and S3 test candidates 197. In a seeded sample of 45 S4 test questions, read by Claude against the closest remaining passages, about 35 (78%) looked unanswerable; the same share under schema 3 was 9%. That is an AI reading, not a label. Task 7 and its 2 human reviews are untouched and still active.
 
-**Still to do, in order.** (1) Import any reviews made on the reviewers' laptops. (2) Close task 7, assign both reviewers to task 8, activate it, and send the reviewers a fresh database copy. (3) Task 8 has **no** model suggestions yet. (4) Indexes are not built for corpus 8; build them after the freeze. The sections below describe task 7 and corpus 7; read them as task 8 and corpus 8 once the switch is made.
+**Still to do, in order.** (1) Add two reviewers on the review site's admin page, and send each one their link with `EduTriage_Reviewer_Guide.pdf`. (2) Import any task 7 reviews made on the reviewers' laptops, then close task 7. (3) When the reviewers finish, download their reviews, activate task 9, and run `import_online_reviews` with `--dry-run` first ([`../review-site/README.md`](../review-site/README.md)). (4) Adjudicate, freeze corpus 8, build its indexes, then build the release. The sections below describe task 7 and corpus 7; read them as task 9 and corpus 8.
 
 **Fourth update (23 October).** The S4 slice was broken at the source: SciQ support paragraphs and other TQA books still held copies of the "held-out" lessons, so only 30 of the 744 S4 review candidates had none of their lesson's sentences left in the corpus. Schema 3 of the normalization holds those copies out too (runbook §2); in the new corpus 7, 535 of 833 S4 candidates share no sentence with the learner corpus, and the rest share only short generic sentences (2 above a quarter of their lesson). Review task 6 is closed and replaced by task 7, which is **active** with two real reviewers assigned to every question (task 5 likewise) and a researcher account to adjudicate. Reviewers see model-suggested labels (Claude Opus 5.5), disclosed in the release manifest.
 
@@ -35,7 +37,7 @@ The first TEST run waits until every box is ticked.
 - [x] Generator, verifiers and independent evaluators installed, attested and running on this laptop (staged evaluation)
 - [x] Official AlignScore parity validated (re-validate after evaluator code changes)
 - [x] Correctness protocol of proposal §7.3 checked end to end with the real NLI and judge
-- [ ] Review tasks 5 and 7 complete, audit error at most 10% per slice, release built and imported
+- [ ] Review tasks 5 and 9 complete, audit error at most 10% per slice, release built and imported
 - [ ] Corpus frozen; retrieval and scope indexes rebuilt for the frozen corpus
 - [ ] Premise-check false-positive rate measured on dev and the threshold decision recorded
 - [ ] Triage policies trained (full and generic) with every label class and grouped five-fold CV reported
@@ -53,7 +55,7 @@ Warm seconds per question, one at a time, on the six smoke questions (the dev be
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 15–18 | 1.7 | 3.8 | 7.5 | 18.3 | 12.1 | 12.6 | 4.6 | 8.8 | 11.8 |
 
-Planned sizes (review protocol): TEST about 2,026 questions (S1 1,000, S2 500, S3 222, S4 204, far 100), dev about 600 (ablations), TRAIN 1,485 (collection), calibration 495.
+Planned sizes, at most (task 9, 27 December): TEST 1,576 questions (S1 1,000, S2 95, S3 197, S4 184, far 100), dev 554 (ablations), TRAIN 1,485 (collection), calibration 495. The table below was made for 2,026 TEST and about 600 dev questions, so it is an upper limit.
 
 | Phase | Before today's changes | Now | What changed |
 | --- | --- | --- | --- |
@@ -119,7 +121,7 @@ Fixed while getting there (each would have distorted or stalled the research run
 
 **Observed, for the researchers to decide.** The premise check flagged three of the five questions that are not false-premise items (TQA S1, OpenBookQA S2, MMLU) as false premises at 0.99. The checkpoint labels are correct and fp16 matches fp32; the NLI model rates the generator's own guessed presuppositions (for example "The term 'genetic generation' refers to the parental generation") as contradicted by unrelated passages at 0.97, and the check takes the maximum over every statement-passage pair against a fixed 0.5. Measure its false-positive rate on the dev split before training triage, and decide whether to calibrate that threshold on dev or restrict the evidence pairs; this changes the method, so it is not changed here.
 
-**Next human step:** set the reviewers' passwords; the two reviewers review tasks 7 and 5 and the researcher adjudicates. The research runs (training, calibration, experiments) start after the release is imported.
+**Next human step:** "Still to do, in order" at the top of this file. The research runs (training, calibration, experiments) start after the release is imported.
 
 ## Week-1 pilot (generator only)
 

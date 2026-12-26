@@ -43,6 +43,11 @@ class Command(BaseCommand):
             metavar="SLICE=N",
             help="Put a seeded random N questions of each pool slice into the campaign, e.g. S1=100.",
         )
+        parser.add_argument(
+            "--screening",
+            type=Path,
+            help="Pass over the pool candidates this keep/remove file removes, before the audit is drawn.",
+        )
 
     def handle(self, *args, **options):
         creator = None
@@ -69,6 +74,7 @@ class Command(BaseCommand):
                 quotas=quotas,
                 pool_quotas=pool_quotas,
                 audit=audit,
+                screening=options["screening"],
             )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise CommandError(str(exc)) from exc

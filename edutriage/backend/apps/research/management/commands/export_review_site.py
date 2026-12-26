@@ -48,7 +48,7 @@ class Command(BaseCommand):
             action="append",
             required=True,
             metavar="ID=TITLE",
-            help="A task and the short name reviewers see, e.g. 8=Main questions.  Repeat for more tasks.",
+            help="A task and the short name reviewers see, e.g. 9=Main questions.  Repeat for more tasks.",
         )
         parser.add_argument("--output-dir", required=True, help="New directory; never overwritten.")
 

@@ -13,7 +13,7 @@ from apps.annotation.review_preparation import prepare_dataset_review
 from apps.annotation.review_service import finalize_review, public_review_snapshot
 from apps.curriculum.public_import import import_public_curriculum
 from tests.factories import UserFactory
-from tests.test_public_curriculum_import_v2 import make_bundle
+from tests.test_public_curriculum_import_v2 import make_bundle, read_jsonl, write_screening
 
 pytestmark = pytest.mark.django_db
 
@@ -74,6 +74,7 @@ def test_a_clean_audit_releases_the_whole_pool(campaign):
     pool = campaign["result"]["review_protocol"]["release_pool"]
     released = {(row["source"], row["external_id"]) for row in records}
     assert {tuple(key) for key in pool["record_keys"]} <= released
+    assert manifest["pool_screening"] is None
     assert manifest["by_basis"] == {
         "human_reviewed_and_adjudicated_v1": 5,
         "upstream_gold_with_human_audit_v1": 1,
@@ -97,6 +98,41 @@ def test_a_clean_audit_releases_the_whole_pool(campaign):
         source_sha256=sha256(raw),
     )
     assert release.manifest["record_count"] == 6
+
+
+def test_the_release_says_that_a_model_screened_the_pool(campaign, tmp_path):
+    linked, bundle = campaign["linked"], campaign["bundle"]
+    pool = campaign["result"]["review_protocol"]["release_pool"]["record_keys"]
+    removed = next(external_id for source, external_id in pool if source != "OpenBookQA")
+    outcomes = {
+        row["external_id"]: "choices" if row["external_id"] == removed else "keep"
+        for row in read_jsonl(linked / "linked-questions.jsonl")
+    }
+    reviewers = [UserFactory(role="annotator") for _ in range(2)]
+    result = prepare_dataset_review(
+        linked,
+        normalized_directory=bundle,
+        title="Screened",
+        quotas={"S4:train": 1},
+        pool_quotas={"S1:train": 3, "S2:test": 1},
+        audit={"S1": 1, "S2": 1},
+        annotator_emails=[reviewer.email for reviewer in reviewers],
+        activate=True,
+        screening=write_screening(tmp_path / "screening.json", linked, outcomes),
+    )
+    task, actor = AnnotationTask.objects.get(pk=result["task_id"]), UserFactory(role="researcher")
+    for item in task.items.order_by("pk"):
+        for reviewer in reviewers:
+            Annotation.objects.create(item=item, annotator=reviewer, labels=honest_labels(item))
+        finalize_review(item, actor, honest_labels(item), "Synthetic adjudication.")
+    records, manifest = assemble_release(task, linked, bundle)
+    assert manifest["pool_screening"] == result["review_protocol"]["release_pool"]["screening"]
+    assert all(row["external_id"] != removed for row in records)
+    kept = result["release_pool_count"]
+    assert (
+        f"a model (fixture-model) read {kept + 1} S1/S2 candidates in seeded order and removed 1;"
+        in manifest["notes"][1]
+    )
 
 
 def test_a_failed_audit_refuses_the_pool(campaign):

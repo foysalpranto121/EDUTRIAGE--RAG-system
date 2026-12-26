@@ -252,6 +252,7 @@ def assemble_release(
         "source_manifest_sha256": protocol["source_manifest_sha256"],
         "corpus_version_id": protocol["corpus_version_id"],
         "audit": audit_summary,
+        "pool_screening": pool_protocol.get("screening"),
         "far_out_of_syllabus": far_summary,
         "record_count": len(records),
         "by_basis": dict(sorted(Counter(row["metadata"]["review_basis"] for row in records).items())),
@@ -267,6 +268,15 @@ def assemble_release(
         ],
         "model_assistance": assistance,
     }
+    if screening := manifest["pool_screening"]:
+        strata = screening["candidates"].values()
+        read, kept = sum(row["read"] for row in strata), sum(row["kept"] for row in strata)
+        manifest["notes"].insert(
+            1,
+            f"Before the audit sample was drawn, a model ({screening['model']}) read {read} S1/S2 "
+            f"candidates in seeded order and removed {read - kept}; the pool and its audit cover the "
+            f"{kept} it kept.",
+        )
     if assistance["items_with_suggestion"]:
         manifest["notes"].insert(
             1,
