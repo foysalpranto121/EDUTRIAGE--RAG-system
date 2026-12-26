@@ -79,7 +79,7 @@ TOPIC_SCHEMA_VERSION = 4
 HELD_OUT_TOPICS = {
     "fungi": r"fung\w+|mushrooms?|yeasts?|molds?|lichens?|mycorrhiz\w*",
     "protists": r"protists?|protozoa\w*|algae|algal|amoeb\w*|kelp",
-    "reptiles_and_dinosaurs": r"reptil\w*|dinosaurs?|lizards?|snakes?|crocod\w*|turtles?",
+    "reptiles_and_dinosaurs": r"reptil\w*|dinosaurs?|lizards?|snakes?|crocod\w*|turtles?|tortoises?",
     "viruses": r"virus\w*|viral|virions?|capsids?|retrovirus\w*",
     "earthquakes": r"earthquakes?|seism\w*|tsunamis?|epicenters?|richter|aftershocks?",
     "volcanoes": r"volcan\w*|magma\w*|lavas?|calderas?|eruptions?|erupt\w*",
@@ -95,7 +95,8 @@ HELD_OUT_TOPICS = {
 }
 #: Systems never see answer choices, so a question that points at them cannot be an S4 item.
 _CHOICE_QUESTION = re.compile(
-    r"\b(?:of the following|of these|of the above|the following|below|figure|diagram)\b", re.IGNORECASE
+    r"\b(?:of the following|of these|of the above|the following|which statements?|below|figure|diagram)\b",
+    re.IGNORECASE,
 )
 _CHOICE_GOLD = re.compile(
     r"\b(?:of the above|(?:all|none|both|two|any) of (?:the|these))\b|^(?:both )?[a-d] and [a-d]\b",

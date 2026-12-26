@@ -177,8 +177,22 @@ S3 reviewers confirm the statement is false per the textbook and correct the gol
 
 **Suggestion outcome (task 7, 23 October).** All 1,635 questions carry a suggestion (`data/evaluation/review-suggestions/task7-claude-opus-5-5.jsonl`, prompts `review-prompts-task7-b-20261023.jsonl`); no human label exists yet. Suggested approvals by candidate slice: S1 93 of 100, S2 51 of 100, S3 561 of 602, S4 76 of 833. Rejections: answerable from the learner corpus 574 (S4), needs the hidden answer choices 202 (the tutor runs with `GENERATION_SHOW_ANSWER_OPTIONS=false`), unnatural or malformed 18, premise not checkable 15, other 45. An S1/S2 upstream gold is kept verbatim unless a fair grader would reject it as an answer to the open question (for example "all of the above"), because the audit counts any gold change as an upstream error; 3 audit golds are corrected. If the reviewers confirmed every suggestion, the S1 audit error would be 10.0% (passes, no margin) and the S2 audit error 49% (refused), and S4 would hold 33 test, 14 dev, 8 calibration and 21 train questions against quotas of 300 · 125 · 105 · 310. Two decisions follow, best taken before the review starts:
 
-- **S4.** Lesson hold-out leaves most S4 questions answerable, because SciQ, OpenBookQA and the other TQA lessons cover the same science. Either hold out more (a larger `--held-out-fraction` or whole chapters: new normalization, corpus, indexes and campaign) or keep the small S4 slice and report it as a deviation with its wider confidence intervals.
+- **S4.** Lesson hold-out leaves most S4 questions answerable, because SciQ, OpenBookQA and the other TQA lessons cover the same science. **Decided 26 December 2026: whole topics are held out instead** (Schema 4, below).
 - **S2.** OpenBookQA stems assume visible choices. If the human audit confirms an error above 10%, re-prepare S2 as `--quota` strata (all 1,040 pool questions reviewed) or drop S2; `build_edurel_release` refuses otherwise.
+
+**Schema 4: whole topics held out (26 December 2026).** `normalize_public_sources --held-out-topics all` removes every passage, in all three sources, that names one of 12 topics (`HELD_OUT_TOPICS`: fungi, protists, reptiles and dinosaurs, viruses, earthquakes, volcanoes, minerals, the Moon, outer planets, magnetism, electric circuits, nuclear physics). The manifest records the word patterns and confirms that no remaining passage names a topic.
+
+- **S4** candidates are TQA and SciQ questions that name a topic. Questions that need the hidden choices, and all OpenBookQA questions on a topic, are quarantined.
+- **S3** keeps a false statement only while the lesson passage closest to it stays in the corpus. Other questions whose evidence leaves are quarantined.
+- **Topics** were chosen from candidate counts per split and their cost in S3 candidates, before any system was run. This replaces the proposal's 10% lesson hold-out, so report it as a deviation.
+- **Cost:** 3,352 of 18,568 passages leave the corpus (18%), and 24,086 questions are retained (schema 3: 30,220). Test candidates: S1 1,539, S2 428, S3 197, S4 184. S3 and S4 stay below the target of 300.
+
+```powershell
+.\.venv\Scripts\python.exe manage.py normalize_public_sources --source-root ..\data\datasets\public --output-dir ..\data\datasets\normalized-public-v4-20261226 --held-out-topics all
+.\.venv\Scripts\python.exe manage.py import_public_curriculum --bundle ..\data\datasets\normalized-public-v4-20261226 --output-dir ..\data\datasets\public-curriculum-v4-20261226 --prefix "Public Sources v4 20261226"
+```
+
+The import is draft corpus **8** (3,352 held-out lesson records). **Task 8** ("EduRel v1 review (corpus 8): S3/S4 full + S1/S2 audit") was prepared with task 7's quotas and the two new bundle paths, and is a **draft** with no reviewers. Its queue starts with the S2 audit, then S4 test and S3 test. Use task 8 and the v4 paths in the freeze and release commands above.
 
 **Reviewers on their own laptops.** Each reviewer restores a copy of the database (`backup_db.ps1`, then `restore_db.ps1`), reviews there and sends a colour-coded workbook from **Download my reviews**; the researcher adds it with **Import reviewer file** on the task page (or `import_reviews`), which checks every review against the main database and adds all or none. The task page then compares the two reviews of each question (Agree/Disagree lists, a side-by-side view, a comparison workbook with per-label agreement and Cohen's κ) and **Accept agreed** records a final decision for each question both reviewers labelled the same, through the same independent-adjudication checks. Step by step: [`two-laptop-review.md`](two-laptop-review.md).
 

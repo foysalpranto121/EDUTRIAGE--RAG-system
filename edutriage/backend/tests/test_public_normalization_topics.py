@@ -1,12 +1,16 @@
 """Schema 4 of the public normalization: whole topics held out for S4.  Fixtures, not research data."""
 
 import pytest
+from edutriage_core.datasets.normalize_public import (
+    HELD_OUT_TOPICS,
+    _topic_patterns,
+    normalize_public_sources,
+)
+
 from apps.annotation.review_preparation import prepare_dataset_review
 from apps.curriculum.models import CorpusVersion
 from apps.curriculum.public_import import import_public_curriculum
 from apps.curriculum.retrieval import documents_for_corpus
-from edutriage_core.datasets.normalize_public import HELD_OUT_TOPICS, _topic_patterns, normalize_public_sources
-
 from tests.test_public_normalization import (
     create_sources,
     obqa_question,
@@ -35,7 +39,10 @@ def topic_sources(source):
         multiple_choice("RIVER-MC", "What do rivers build at the sea?", "deltas"),
     ]
     lesson["questions"]["nonDiagramQuestions"] = {question["globalID"]: question for question in questions}
-    about = {**sciq_question("train", support="Yeast is a fungus used to bake bread."), "correct_answer": "yeast"}
+    about = {
+        **sciq_question("train", support="Yeast is a fungus used to bake bread."),
+        "correct_answer": "yeast",
+    }
     about["question"] = "Which organism makes bread rise?"
     aside = sciq_question("train", support="Bread is baked in an oven. Some bread is made with yeast.")
     aside["question"] = "Where is bread baked?"
@@ -64,8 +71,14 @@ def test_every_passage_naming_a_topic_leaves_and_its_questions_become_s4(tmp_pat
     held = set(result["s4_held_out_evidence_ids"])
 
     assert result["schema_version"] == 4 and result["s4_held_out_groups"] == []
-    assert held == {i for i, row in evidence.items() if row["metadata"].get("s4_held_out_topics") == ["fungi"]}
-    assert result["s4_topic_hold_out"]["held_out_evidence_by_source"] == {"OpenBookQA": 1, "SciQ": 2, "TQA": 1}
+    assert held == {
+        i for i, row in evidence.items() if row["metadata"].get("s4_held_out_topics") == ["fungi"]
+    }
+    assert result["s4_topic_hold_out"]["held_out_evidence_by_source"] == {
+        "OpenBookQA": 1,
+        "SciQ": 2,
+        "TQA": 1,
+    }
     assert result["s4_topic_hold_out"]["remaining_passages_naming_a_held_out_topic"] == 0
     assert RIVERS in {row["text"] for i, row in evidence.items() if i not in held}
 
@@ -81,7 +94,9 @@ def test_every_passage_naming_a_topic_leaves_and_its_questions_become_s4(tmp_pat
 
 def test_other_questions_that_touch_a_held_out_topic_are_quarantined(tmp_path):
     _, bundle = normalized(tmp_path)
-    reasons = {row["external_id"]: row["quarantine_reasons"] for row in read_jsonl(bundle / "quarantine.jsonl")}
+    reasons = {
+        row["external_id"]: row["quarantine_reasons"] for row in read_jsonl(bundle / "quarantine.jsonl")
+    }
     assert reasons["FUNGI-CHOICES"] == ["held_out_topic_question_needs_answer_choices"]
     assert reasons["OBQA-train"] == ["held_out_topic_question_needs_answer_choices"]
     assert reasons["RIVER-MC"] == reasons["train:1"] == ["evidence_held_out_with_a_topic"]
