@@ -48,8 +48,11 @@ async function readBody(request) {
   throw new HttpError(400, "The request could not be read.");
 }
 
-export function createApp({ content, reviews, adminKey, now = () => new Date() }) {
-  const cache = new Map();
+/**
+ * Make a new app for every request, with stores made for that request: a store carries its request's
+ * access token, which expires in about a minute. Only `cache` (questions and search index) may be kept.
+ */
+export function createApp({ content, reviews, adminKey, now = () => new Date(), cache = new Map() }) {
   /** Exported content never changes while a version is live, so one read per instance is enough. */
   const cached = (key, load) => {
     if (!cache.has(key)) {
@@ -280,7 +283,7 @@ export function createApp({ content, reviews, adminKey, now = () => new Date() }
       if (error instanceof HttpError) return json({ error: error.message }, error.status);
       if (error instanceof RuleError) return json({ error: error.message }, 400);
       console.error(error);
-      return json({ error: "Something went wrong. Your last saved review is safe; please try again." }, 500);
+      return json({ error: "Something went wrong on the server. Everything already saved is safe. Please try again." }, 500);
     }
   };
 }

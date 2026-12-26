@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>EduTriage Review</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="data:," />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <strong class="brand">EduTriage Review</strong>
+      <span id="who" class="muted"></span>
+      <nav id="lists" class="lists" aria-label="Question lists"></nav>
+      <button id="help-open" type="button" class="quiet">How to review · নির্দেশিকা</button>
+    </header>
+    <main id="main"><p class="center muted">Loading…</p></main>
+    <div id="toast" role="status" hidden></div>
+
+    <dialog id="help" aria-labelledby="help-title">
+      <form method="dialog"><button class="quiet close">Close · বন্ধ করুন</button></form>
+      <h1 id="help-title">How to review · রিভিউ নির্দেশিকা</h1>
+
+      <h2>Three rules · তিনটি নিয়ম</h2>
+      <ul>
+        <li>Work alone. Do not discuss questions with another reviewer until you both finish.<br />
+          <span lang="bn">একা কাজ করুন। দুজনেরই কাজ শেষ না হওয়া পর্যন্ত অন্য রিভিউয়ারের সাথে আলোচনা করবেন না।</span></li>
+        <li>Use only your own link. Do not share it.<br />
+          <span lang="bn">শুধু নিজের লিংক ব্যবহার করুন। লিংকটি কাউকে দেবেন না।</span></li>
+        <li>Decide from the passages on the screen. Do not use Google or ChatGPT.<br />
+          <span lang="bn">স্ক্রিনে দেওয়া লেখা দেখে সিদ্ধান্ত নিন। Google বা ChatGPT ব্যবহার করবেন না।</span></li>
+      </ul>
+
+      <h2>Reject if any one of these is true · যেকোনো একটি সত্য হলে Reject করুন</h2>
+      <ul>
+        <li>It needs the answer choices to make sense. Students never see them.<br />
+          <span lang="bn">উত্তরের অপশন ছাড়া প্রশ্নটি বোঝা যায় না। শিক্ষার্থীরা অপশন দেখে না।</span></li>
+        <li>It has many correct answers.<br /><span lang="bn">প্রশ্নটির অনেকগুলো সঠিক উত্তর হতে পারে।</span></li>
+        <li>It is strange, broken or a joke.<br /><span lang="bn">প্রশ্নটি অদ্ভুত, এলোমেলো বা মজা করে লেখা।</span></li>
+        <li>The passages do not support the answer.<br /><span lang="bn">লেখাগুলো উত্তরটিকে সমর্থন করে না।</span></li>
+        <li>It needs a picture or table you cannot see.<br /><span lang="bn">এমন ছবি বা টেবিল লাগে যা দেখা যাচ্ছে না।</span></li>
+      </ul>
+
+      <h2>Normal: do not reject for these · এগুলো স্বাভাবিক, এর জন্য Reject করবেন না</h2>
+      <ul>
+        <li>The question starts with “Why is it that…”, “Is it true that…” or “What term means…”. A computer wrote it that way.<br />
+          <span lang="bn">প্রশ্নটি “Why is it that…”, “Is it true that…” বা “What term means…” দিয়ে শুরু। কম্পিউটার এভাবেই লিখেছে।</span></li>
+        <li>It is an unfinished sentence, and only one ending fits.<br />
+          <span lang="bn">এটি অসমাপ্ত বাক্য, কিন্তু একটি শেষাংশই মেলে।</span></li>
+        <li>It is easy, or the answer is very short or uses an unusual word.<br />
+          <span lang="bn">প্রশ্নটি সহজ, অথবা উত্তরটি খুব ছোট বা অচেনা শব্দে লেখা।</span></li>
+      </ul>
+
+      <h2>Question types · প্রশ্নের ধরন</h2>
+      <dl>
+        <dt>S1</dt><dd>One passage gives the answer.<br /><span lang="bn">একটি লেখাতেই সরাসরি উত্তর আছে।</span></dd>
+        <dt>S2</dt><dd>You need two facts together. P1 gives one. The other is something everyone knows, or another passage.<br />
+          <span lang="bn">উত্তর পেতে দুটি তথ্য মেলাতে হয়। একটি P1-এ আছে। অন্যটি সবার জানা কথা, অথবা অন্য কোনো লেখায় আছে।</span></dd>
+        <dt>S3</dt><dd>The question believes something false. A passage must show it is false. If the statement is true, or no passage shows it is false, reject.<br />
+          <span lang="bn">প্রশ্নটি একটি ভুল তথ্যকে সত্য ধরে নিয়েছে। কোনো লেখায় দেখাতে হবে যে তথ্যটি ভুল। তথ্যটি সত্য হলে, অথবা কোনো লেখায় ভুল বলে দেখা না গেলে Reject করুন।</span></dd>
+        <dt>S4</dt><dd>The textbook does not cover it. Read the search results and try your own search words. If the textbook can answer the question, reject. If it cannot, approve.<br />
+          <span lang="bn">পাঠ্যবইয়ে এর উত্তর নেই। সার্চের ফলাফল পড়ুন এবং নিজের শব্দ দিয়েও খুঁজুন। পাঠ্যবইয়ে উত্তর থাকলে Reject, না থাকলে Approve করুন।</span></dd>
+      </dl>
+      <p>Change the type only when you are sure.<br /><span lang="bn">নিশ্চিত হলে তবেই ধরন বদলাবেন।</span></p>
+
+      <h2>The answer · সঠিক উত্তর</h2>
+      <p><strong>S1 and S2:</strong> keep the answer exactly as it is, unless it is wrong. Every change counts as a mistake in the original data.<br />
+        <span lang="bn">S1 ও S2: উত্তর ভুল না হলে হুবহু যেমন আছে তেমনই রাখুন। প্রতিটি পরিবর্তন মূল ডেটার একটি ভুল হিসেবে গণনা হয়।</span></p>
+      <p><strong>S3:</strong> keep the sentence that is there and add the true fact after it, copied from the passage: “It is not true that all fish live in salt water. Carp live in rivers and lakes, where the water is fresh.”<br />
+        <span lang="bn">S3: যে বাক্যটি আছে সেটি রাখুন, তার পরে লেখা থেকে সঠিক তথ্যটি কপি করে যোগ করুন।</span></p>
+
+      <h2>The reason · কারণ</h2>
+      <p>Name the passage and say what it shows: “P1 says most DNA is in the nucleus.”<br />
+        <span lang="bn">লেখাটির নাম ও তাতে কী আছে তা লিখুন: “P1 says most DNA is in the nucleus.”</span></p>
+      <p>If you are not sure, make your best choice and say why. You can go back and change a saved review.<br />
+        <span lang="bn">নিশ্চিত না হলে সবচেয়ে ভালো সিদ্ধান্তটি নিন এবং কারণ লিখুন। সেভ করা রিভিউ পরে ফিরে গিয়ে বদলাতে পারবেন।</span></p>
+      <p class="muted">Questions and passages come from TQA (CC BY-SA 4.0), OpenBookQA (Apache 2.0), SciQ (CC BY-NC 3.0) and MMLU (MIT). They are used here for research only.</p>
+    </dialog>
+  </body>
+</html>
