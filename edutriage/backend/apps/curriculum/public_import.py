@@ -90,12 +90,12 @@ def verify_normalized_bundle(directory: str | Path) -> tuple[dict, list[dict], l
     body = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if manifest.get("manifest_sha256") != sha256(canonical_bytes(body)):
         raise ValueError("Normalization manifest checksum mismatch")
-    if manifest.get("schema_version", 1) not in {1, 2, 3}:
+    if manifest.get("schema_version", 1) not in {1, 2, 3, 4}:
         raise ValueError("Unsupported normalization schema version")
     if manifest.get("schema_version", 1) >= 3 and not isinstance(
         manifest.get("s4_held_out_evidence_ids"), list
     ):
-        raise ValueError("A schema-3 bundle must list every held-out evidence entry")
+        raise ValueError("A bundle from schema 3 on must list every held-out evidence entry")
     shared = shared_corpus_sources(manifest)
     if set(manifest.get("files", {})) != INPUT_FILES:
         raise ValueError("Normalization manifest must describe the three expected data files")

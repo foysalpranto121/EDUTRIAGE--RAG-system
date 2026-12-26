@@ -3,7 +3,7 @@
 import json
 
 from django.core.management.base import BaseCommand, CommandError
-from edutriage_core.datasets.normalize_public import normalize_public_sources
+from edutriage_core.datasets.normalize_public import HELD_OUT_TOPICS, normalize_public_sources
 
 
 class Command(BaseCommand):
@@ -17,8 +17,15 @@ class Command(BaseCommand):
         parser.add_argument(
             "--held-out-fraction",
             type=float,
-            default=0.10,
-            help="Share of TQA lessons held out of the corpus for the S4 slice (proposal: 10%%).",
+            default=None,
+            help="Share of TQA lessons held out of the corpus for the S4 slice (default and proposal: 10%%).",
+        )
+        parser.add_argument(
+            "--held-out-topics",
+            nargs="+",
+            default=[],
+            choices=[*HELD_OUT_TOPICS, "all"],
+            help="Hold out every passage naming these topics instead of a share of lessons (schema 4).",
         )
 
     def handle(self, *args, **options):
@@ -29,6 +36,9 @@ class Command(BaseCommand):
                 seed=options["seed"],
                 calibration_fraction=options["calibration_fraction"],
                 held_out_fraction=options["held_out_fraction"],
+                held_out_topics=list(HELD_OUT_TOPICS)
+                if "all" in options["held_out_topics"]
+                else options["held_out_topics"],
             )
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CommandError(str(exc)) from exc

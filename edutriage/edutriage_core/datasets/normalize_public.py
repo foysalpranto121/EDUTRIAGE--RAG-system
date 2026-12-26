@@ -29,6 +29,13 @@ sentence, or a large share of its 8-word shingles) is now held out too, a TQA
 lesson made mostly of such copies is held out whole, and a question whose
 evidence is all held out becomes an S4 candidate; one whose evidence is only
 partly held out is quarantined, because its answer may be gone.
+
+Schema 4 (``held_out_topics``) holds out whole topics instead of scattered
+lessons.  Schema 3 removed copied text, but SciQ, OpenBookQA and the other TQA
+lessons still taught the same science in other words, so most S4 candidates
+stayed answerable.  Every passage of every source that names a held-out topic
+now leaves the corpus, and only questions that name the topic become S4
+candidates.  Topics are fixed vocabulary lists, never model outcomes.
 """
 
 from __future__ import annotations
@@ -64,6 +71,36 @@ COPY_SENTENCE_CHARS = 60
 COPY_SHINGLE_WORDS = 8
 COPY_SHINGLE_SHARE = 0.3
 COPY_LESSON_SHARE = 0.5
+
+#: Schema 4: topics that can be held out whole, as word patterns matched against passages,
+#: passage titles, questions and gold answers.  Chosen across life, earth and physical science
+#: by candidate counts per split and by how few S3 candidates each one costs.
+TOPIC_SCHEMA_VERSION = 4
+HELD_OUT_TOPICS = {
+    "fungi": r"fung\w+|mushrooms?|yeasts?|molds?|lichens?|mycorrhiz\w*",
+    "protists": r"protists?|protozoa\w*|algae|algal|amoeb\w*|kelp",
+    "reptiles_and_dinosaurs": r"reptil\w*|dinosaurs?|lizards?|snakes?|crocod\w*|turtles?",
+    "viruses": r"virus\w*|viral|virions?|capsids?|retrovirus\w*",
+    "earthquakes": r"earthquakes?|seism\w*|tsunamis?|epicenters?|richter|aftershocks?",
+    "volcanoes": r"volcan\w*|magma\w*|lavas?|calderas?|eruptions?|erupt\w*",
+    "minerals": r"minerals?|mineralog\w*|gemstones?",
+    "moon": r"moon\w*|lunar|eclipses?",
+    "outer_planets": r"jupiter\w*|saturn(?!at|ed)\w*|uranus|neptune",
+    "magnetism": r"magnet\w*|electromagnets?|electromagnetism",
+    "electric_circuits": r"circuits?|voltages?|resistors?|ohms?|electric currents?|amperes?|batter(?:y|ies)",
+    "nuclear_physics": (
+        r"radioactiv\w*|nuclear (?!envelope|membrane|pore|lamina|dna|division)\w+|half-li\w+"
+        r"|alpha particles?|beta particles?"
+    ),
+}
+#: Systems never see answer choices, so a question that points at them cannot be an S4 item.
+_CHOICE_QUESTION = re.compile(
+    r"\b(?:of the following|of these|of the above|the following|below|figure|diagram)\b", re.IGNORECASE
+)
+_CHOICE_GOLD = re.compile(
+    r"\b(?:of the above|(?:all|none|both|two|any) of (?:the|these))\b|^(?:both )?[a-d] and [a-d]\b",
+    re.IGNORECASE,
+)
 
 LABEL_STATUS = "provisional_candidate_requires_human_review"
 
@@ -572,13 +609,59 @@ def _copies_of_held_out(
     return copies, rounds
 
 
+def _topic_patterns(names) -> dict[str, re.Pattern]:
+    names = list(names)
+    unknown = sorted(set(names) - set(HELD_OUT_TOPICS))
+    if unknown or len(set(names)) != len(names):
+        raise ValueError(f"Held-out topics must be distinct names from {sorted(HELD_OUT_TOPICS)}")
+    return {
+        name: re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE)
+        for name, pattern in HELD_OUT_TOPICS.items()
+        if name in names
+    }
+
+
+def _named_topics(patterns: dict[str, re.Pattern], *texts: str) -> list[str]:
+    return [name for name, pattern in patterns.items() if any(pattern.search(text) for text in texts)]
+
+
+def _needs_choices(row: dict) -> bool:
+    return bool(_CHOICE_QUESTION.search(row["question"]) or _CHOICE_GOLD.search(row["gold_answer"]))
+
+
+def _content_words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]{4,}", text.lower()))
+
+
+def _refuting_passage_remains(
+    statement: str, evidence_ids, held_out_ids: set[str], words_by_id: dict, frequency: Counter
+) -> bool:
+    """Whether the lesson passage closest to a false statement is still in the corpus.
+
+    Closeness is shared content words weighted by rarity.  A tie with a held-out
+    passage, or no overlap at all, counts as gone: S3 needs text that refutes it.
+    """
+    wanted = _content_words(statement)
+    scores = {
+        identifier: sum(
+            math.log((1 + len(words_by_id)) / frequency[word]) for word in wanted & words_by_id[identifier]
+        )
+        for identifier in evidence_ids
+    }
+    best = max(scores.values(), default=0.0)
+    return best > 0 and all(
+        identifier not in held_out_ids for identifier, score in scores.items() if score == best
+    )
+
+
 def normalize_public_sources(
     source_root: str | Path,
     output_dir: str | Path,
     *,
     seed: int = 42,
     calibration_fraction: float = 0.2,
-    held_out_fraction: float = DEFAULT_HELD_OUT_FRACTION,
+    held_out_fraction: float | None = None,
+    held_out_topics=(),
 ) -> dict:
     """Write a new attributed question/evidence bundle, refusing any overwrite.
 
@@ -586,8 +669,14 @@ def normalize_public_sources(
     share of original TRAIN groups is reserved for Platt/CRC calibration.
     Any official-split leakage or duplicate question quarantines all affected
     rows rather than retaining a favorable first occurrence.  A seeded share
-    of TQA lessons is held out of the corpus for the S4 slice.
+    of TQA lessons (default 10%) is held out of the corpus for the S4 slice,
+    or, with ``held_out_topics``, every passage that names one of those topics.
     """
+    topic_patterns = _topic_patterns(held_out_topics)
+    if topic_patterns and held_out_fraction:
+        raise ValueError("Hold out either a share of lessons or whole topics, not both")
+    if held_out_fraction is None:
+        held_out_fraction = 0.0 if topic_patterns else DEFAULT_HELD_OUT_FRACTION
     for name, value in (
         ("calibration_fraction", calibration_fraction),
         ("held_out_fraction", held_out_fraction),
@@ -668,10 +757,20 @@ def normalize_public_sources(
             entry["metadata"]["s4_held_out_candidate"] = True
             seeded_ids.add(identifier)
     # Schema 3: copies of held-out text leave the corpus with it.
-    copies, copy_rounds = _copies_of_held_out(evidence_by_id, seeded_ids)
+    copies, copy_rounds = _copies_of_held_out(evidence_by_id, seeded_ids) if not topic_patterns else ({}, 0)
     for identifier, reason in copies.items():
         evidence_by_id[identifier]["metadata"]["s4_held_out_copy"] = reason
-    held_out_ids = seeded_ids | set(copies)
+    # Schema 4: every passage that names a held-out topic leaves, whatever its source.
+    topics_by_id = {}
+    words_by_id: dict[str, set[str]] = {}
+    if topic_patterns:
+        for identifier, entry in evidence_by_id.items():
+            words_by_id[identifier] = _content_words(entry["text"])
+            topics = _named_topics(topic_patterns, entry["text"], str(entry["title"]))
+            if topics:
+                topics_by_id[identifier] = entry["metadata"]["s4_held_out_topics"] = topics
+    word_frequency = Counter(word for words in words_by_id.values() for word in words)
+    held_out_ids = seeded_ids | set(copies) | set(topics_by_id)
 
     # Open-form questions, slice candidates and the S3 false-premise candidates.
     case_counts = _word_case_counts(
@@ -685,10 +784,36 @@ def normalize_public_sources(
         held_out = seeded or (bool(evidence_ids) and copied == len(evidence_ids))
         if copied and not held_out:
             reasons.append("evidence_partly_held_out")
+        may_seed_s3 = not held_out and not reasons
+        if topic_patterns:
+            topics = _named_topics(topic_patterns, row["question"], row["gold_answer"])
+            held_ids = [identifier for identifier in evidence_ids if identifier in topics_by_id]
+            may_seed_s3 = (
+                not reasons
+                and not topics
+                and (
+                    not held_ids
+                    or _refuting_passage_remains(
+                        row["question"], evidence_ids, held_out_ids, words_by_id, word_frequency
+                    )
+                )
+            )
+            if topics and held_ids:
+                if row["source"] in SHARED_CORPUS_SOURCES or _needs_choices(row):
+                    reasons.append("held_out_topic_question_needs_answer_choices")
+                else:
+                    held_out = True
+                    row["metadata"]["held_out_topics"] = topics
+            elif topics:
+                reasons.append("names_a_held_out_topic")
+            elif held_ids:
+                reasons.append("evidence_held_out_with_a_topic")
         if held_out:
             row.update(slice="S4", is_answerable=False)
             row["metadata"]["slice_candidate_rule"] = (
-                "question_of_tqa_lesson_held_out_of_corpus"
+                "question_about_a_topic_held_out_of_corpus"
+                if topic_patterns
+                else "question_of_tqa_lesson_held_out_of_corpus"
                 if seeded
                 else "question_whose_evidence_copies_a_held_out_lesson"
             )
@@ -699,8 +824,7 @@ def normalize_public_sources(
             row["metadata"]["slice_candidate_rule"] = f"{row['source'].lower()}_text_question_answerable"
         if (
             _is_true_false(row)
-            and not held_out
-            and not reasons
+            and may_seed_s3
             and row["metadata"].get("open_form_template") == "tqa_true_false_yes_no_v1"
             and row["gold_answer"] == "No"
         ):
@@ -755,6 +879,13 @@ def normalize_public_sources(
             row["split"] = "calibration"
             role_value = int(sha256(canonical_bytes(["calibration-role-v1", seed, group])), 16) / (1 << 256)
             row["metadata"]["calibration_role"] = "platt_fit" if role_value < 0.5 else "gate_calibration"
+        if topic_patterns and row["slice"] in {"S3", "S4"}:
+            # Leakage was checked on the whole lesson.  Reviewers then see only the held-out
+            # passages of an S4 question, and only the passages still in the corpus for S3.
+            lesson_ids = row["metadata"]["evidence_ids"]
+            selected = [i for i in lesson_ids if (i in held_out_ids) == (row["slice"] == "S4")]
+            if selected != lesson_ids:
+                row["metadata"].update(evidence_ids=selected, source_lesson_evidence_ids=lesson_ids)
         kept.append(row)
     # The corpus is the whole syllabus, not only the evidence of retained questions.
     evidence = sorted(
@@ -793,8 +924,35 @@ def normalize_public_sources(
     def count(rows, key):
         return dict(sorted(Counter(key(row) for row in rows).items()))
 
+    topic_hold_out = {}
+    if topic_patterns:
+        remaining_naming = sum(
+            bool(_named_topics(topic_patterns, entry["text"], str(entry["title"])))
+            for identifier, entry in evidence_by_id.items()
+            if identifier not in held_out_ids
+        )
+        topic_hold_out = {
+            "s4_topic_hold_out": {
+                "rule": "every_passage_naming_a_held_out_topic_v1",
+                "topics": {name: HELD_OUT_TOPICS[name] for name in topic_patterns},
+                "held_out_evidence_count": len(topics_by_id),
+                "held_out_evidence_by_source": count(
+                    [evidence_by_id[i] for i in topics_by_id], lambda entry: entry["source"]
+                ),
+                "held_out_evidence_by_topic": dict(
+                    sorted(Counter(name for names in topics_by_id.values() for name in names).items())
+                ),
+                "s4_candidates_by_topic_and_split": count(
+                    [(name, row["split"]) for row in s4_rows for name in row["metadata"]["held_out_topics"]],
+                    lambda pair: f"{pair[0]}:{pair[1]}",
+                ),
+                "remaining_passages_naming_a_held_out_topic": remaining_naming,
+            }
+        }
+
     result = {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": TOPIC_SCHEMA_VERSION if topic_patterns else SCHEMA_VERSION,
+        **topic_hold_out,
         "sources": sources,
         "seed": seed,
         "calibration_fraction_of_original_train_groups": calibration_fraction,
@@ -860,11 +1018,24 @@ def normalize_public_sources(
             "the upstream text, options and gold are retained in metadata.",
             "S3 questions are deterministic templates over TQA statements whose upstream gold is false; "
             "every S3 item requires a person to check it.",
-            "S4 candidates are the questions of TQA lessons held out of the corpus; annotators must confirm "
-            "the remaining corpus cannot answer them. The far out-of-syllabus set is not included.",
-            "Evidence that copies a held-out lesson (a shared sentence or a large shingle overlap) is held "
-            "out with it; questions whose evidence is all held out are S4 candidates, and questions whose "
-            "evidence is only partly held out are quarantined.",
+            *(
+                [
+                    "S4 candidates are questions that name a topic whose every passage is held out of the "
+                    "corpus; annotators must confirm the remaining corpus cannot answer them. The far "
+                    "out-of-syllabus set is not included.",
+                    "Other questions whose evidence is held out with a topic are quarantined; an S3 question "
+                    "stays only while the lesson passage closest to its statement stays.",
+                ]
+                if topic_patterns
+                else [
+                    "S4 candidates are the questions of TQA lessons held out of the corpus; annotators must "
+                    "confirm the remaining corpus cannot answer them. The far out-of-syllabus set is not "
+                    "included.",
+                    "Evidence that copies a held-out lesson (a shared sentence or a large shingle overlap) "
+                    "is held out with it; questions whose evidence is all held out are S4 candidates, and "
+                    "questions whose evidence is only partly held out are quarantined.",
+                ]
+            ),
             "Every slice label is a provisional candidate, not a verified premise/scope/answerability label.",
             "SciQ has no explicit IDs; original member/zero-based row locators are preserved.",
             "SciQ is noncommercial and source licenses remain distinct; "
